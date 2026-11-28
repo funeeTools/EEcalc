@@ -522,6 +522,90 @@ const READY: Record<string, Ready> = {
     blurb: 'Charge time for CC/CV Li-ion/LiFePO₄, lead-acid bulk/absorption/float and NiMH/NiCd constant current, with an exponential CV taper, charger losses and energy; solve time, current or capacity.',
     load: () => import('@/calculators/battery-charge-time'),
   },
+  'power/pwm-duty-cycle': {
+    blurb: "PWM frequency, duty cycle and on/off times with average, RMS and AC-RMS; exact RC-filter ripple and settling; solve duty for a target DC, or the filter C or R for a target ripple; MCU timer resolution.",
+    load: () => import('@/calculators/pwm-duty-cycle'),
+  },
+  'power/charge-pump-voltage': {
+    blurb: "Inverter, series-parallel doubler/tripler and N-stage Dickson charge pumps: loaded output from the Seeman–Sanders output resistance, ripple, efficiency and losses; solve the flying capacitor, frequency or load for a target output.",
+    load: () => import('@/calculators/charge-pump-voltage'),
+  },
+  'power/transformer-turns-ratio': {
+    blurb: "Turns ratio, voltages, currents and reflected impedance; solve N₁, N₂, V₁ or V₂ or N₂ for an impedance match; regulation and losses from winding resistance and leakage; magnetising current and a 4.44·f·N·B·A core-flux check.",
+    load: () => import('@/calculators/transformer-turns-ratio'),
+  },
+  'power/voltage-drop': {
+    blurb: "Cable voltage drop for DC, single-phase and three-phase runs: resistance at temperature (Cu/Al), reactance, power factor, parallel conductors and skin effect; IEC 60364 / NEC 3–5 % limits; solve maximum length, minimum size or maximum load.",
+    load: () => import('@/calculators/voltage-drop'),
+  },
+  'power/solar-panel-sizing': {
+    blurb: "Off-grid PV: array power from a load list and peak sun hours with PVWatts losses, NOCT temperature and MPPT/PWM; battery for days of autonomy; solve array, autonomy or supported load.",
+    load: () => import('@/calculators/solar-panel-sizing'),
+  },
+  'power/inrush-current-limiter': {
+    blurb: "NTC or resistor inrush limiting: worst-case peak at high line and hot ambient, energy vs joule or C_test rating, self-heating steady state, hot restart; solve R₂₅ or maximum capacitance.",
+    load: () => import('@/calculators/inrush-current-limiter'),
+  },
+  'power/supercapacitor-backup': {
+    blurb: "Supercap hold-up for constant-power or constant-current loads with ESR, leakage and converter efficiency; series/parallel banks with balancing; solve time, capacitance, minimum or charge voltage.",
+    load: () => import('@/calculators/supercapacitor-backup'),
+  },
+  'power/battery-internal-resistance': {
+    blurb: "Cell and pack DC internal resistance from a two-point load step or datasheet: voltage sag, losses, maximum power, short-circuit bound; solve maximum pulse current or maximum cell resistance.",
+    load: () => import('@/calculators/battery-internal-resistance'),
+  },
+  'emc/emi-filter-lc': {
+    blurb: "Single LC, CL, π or T low-pass with parasitics between a source and load: insertion loss, resonance peak, R–C damping, and L or C sized for a target attenuation.",
+    load: () => import('@/calculators/emi-filter-lc'),
+  },
+  'emc/differential-mode-filter': {
+    blurb: "SMPS input DM filter: exact buck/boost input-current harmonics against CISPR 32 or CISPR 25 conducted limits, L_DM or C_x sized for a margin, Middlebrook stability check.",
+    load: () => import('@/calculators/differential-mode-filter'),
+  },
+  'emc/power-supply-ripple-filter': {
+    blurb: "RC, LC or ferrite-bead post-filter after a switcher: output ripple from triangle, square or sine ripple, resonance peaking and ESR damping, DC drop; C, L or R sized for a target ripple.",
+    load: () => import('@/calculators/power-supply-ripple-filter'),
+  },
+  'emc/conducted-emissions-filter': {
+    blurb: "Switcher DM and CM noise against CISPR 32/11/25 or FCC conducted limits: attenuation needed, CM choke with Y capacitors, X capacitor with DM inductor, Y-capacitor leakage current.",
+    load: () => import('@/calculators/conducted-emissions-filter'),
+  },
+  'emc/emi-margin-budget': {
+    blurb: "dB budget from receiver readings: antenna or LISN factor, cable, preamp, detector, distance scaling, uncertainty and allowances against CISPR / FCC limits; margin per frequency.",
+    load: () => import('@/calculators/emi-margin-budget'),
+  },
+  'emc/radiated-emission-estimate': {
+    blurb: "Loop and cable radiation of a clock’s harmonics against CISPR 32 / FCC limits at 3 or 10 m; solve the largest loop area, common-mode current or cable length.",
+    load: () => import('@/calculators/radiated-emission-estimate'),
+  },
+  'emc/shielding-effectiveness': {
+    blurb: "Metal-wall shielding by Schelkunoff A + R + B for plane-wave, electric or magnetic near fields; slot, vent and waveguide-below-cutoff leakage; solve thickness or longest aperture.",
+    load: () => import('@/calculators/shielding-effectiveness'),
+  },
+  'emc/cable-shield-effectiveness': {
+    blurb: "Transfer impedance of braid (Vance), foil or tube shields, coupled noise voltage from shield current and the pigtail penalty; solve cable length, pigtail length or current.",
+    load: () => import('@/calculators/cable-shield-effectiveness'),
+  },
+  'emc/chassis-resonance': {
+    blurb: "Enclosure cavity modes (TE/TM, dielectric fill), mode table and count below f_max, slot resonance and λ/20 ground stitching; solve the largest box dimension.",
+    load: () => import('@/calculators/chassis-resonance'),
+  },
+  'emc/ferrite-bead': {
+    blurb: "Ferrite bead impedance fitted to datasheet values, DC-bias derating, peaking with the decoupling capacitor and the damping that removes it.",
+    load: () => import('@/calculators/ferrite-bead'),
+  },
+  'emc/esd-tvs-diode': {
+    blurb: "IEC 61000-4-2 discharge into a TVS: clamp voltage with stub inductance, ratings, 8/20 µs energy and the capacitance load on the signal.",
+    load: () => import('@/calculators/esd-tvs-diode'),
+  },
+  'emc/esd-clamp-selection': {
+    blurb: "Compare TVS, polymer and steering-diode protection on clamping, capacitance budget, standoff and leakage, and size the series resistor that protects the IC.",
+    load: () => import('@/calculators/esd-clamp-selection'),
+  },
+  'emc/ground-plane-impedance': {
+    blurb: "Return-path impedance in a ground plane: skin-effect resistance, partial inductance of a strip or a slot detour, ground bounce L·ΔI/t_r.",
+    load: () => import('@/calculators/ground-plane-impedance'),
+  },
 };
 
 /**

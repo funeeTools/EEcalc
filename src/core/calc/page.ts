@@ -167,12 +167,16 @@ function fitSolvedUnit(def: CalcDef<any>, state: Record<string, any>, key: strin
 }
 
 /** The prefixed form of `cur` (same base unit) that shows `value` most readably: 0.1…9999 is kept as is. */
-function readableUnit(units: Record<string, number>, cur: string, value: number): string {
+export function readableUnit(units: Record<string, number>, cur: string, value: number): string {
   if (value === 0 || !Number.isFinite(value)) return cur;
   const mant = (u: string) => Math.abs(value / units[u]);
   if (mant(cur) >= 0.1 && mant(cur) < 1e4) return cur;
-  const base = (u: string) => (u.length > 1 && PREFIXES.includes(u[0]) ? u.slice(1) : u);
-  const same = Object.keys(units).filter((u) => base(u) === base(cur));
+  // "mm" and "µm" share the stem "m", but "mil", "ft" and "m²" are not prefixed units: a leading letter is a
+  // prefix only when the rest is a unit of the table, or another prefixed unit has the same rest (mm, µm).
+  const keys = Object.keys(units);
+  const prefixed = (u: string) => u.length > 1 && PREFIXES.includes(u[0]) && (u.slice(1) in units || keys.some((k) => k !== u && k.length > 1 && PREFIXES.includes(k[0]) && k.slice(1) === u.slice(1)));
+  const base = (u: string) => (prefixed(u) ? u.slice(1) : u);
+  const same = keys.filter((u) => base(u) === base(cur));
   const fits = same.filter((u) => mant(u) >= 1 && mant(u) < 1e4).sort((a, b) => units[b] - units[a]);
   return fits[0] ?? same.sort((a, b) => Math.abs(Math.log10(mant(a)) - 1) - Math.abs(Math.log10(mant(b)) - 1))[0] ?? cur;
 }

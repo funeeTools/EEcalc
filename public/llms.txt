@@ -16,12 +16,139 @@
   - `await eeCalc.getGraphData(id, graphId, {format:'csv'})`
   - Other versions of a calculator have ids `<id>@<key>` (e.g. `power/voltage-divider@basic`), listed under `versions` by `listCalculators` and `otherVersions` by `describe`; every call accepts them.
   - Workbook (the user's saved calculations in this browser): `eeCalc.getWorkbook()`, `await eeCalc.saveCalculation(id?, name?)`, `await eeCalc.loadSaved(savedIdOrName)`
+- When inputs have no answer, a report has `ok: false`, a short plain-English `error` and an `errorDetail` array that explains the electronics and how to fix the inputs.
 - The latest results of the open calculator are mirrored as JSON in `<script id="ee-report" type="application/json">`.
 
 ## Ready calculators
 
-- rf/microstrip-impedance — Z₀, εeff, dispersion, loss; solve for W, H, εr or Z₀
-- rf/noise-figure-cascade — Friis NF, gain, IP3, sensitivity; solve a stage's max NF
-- rf/smith-chart — Γ/VSWR/RL from Z or S11, line rotation, L-network matching
-- signal/filter-designer — Butterworth/Chebyshev LC ladders, LP/HP/BP/BS, min order, E-series
-- power/inrush-overshoot — hot-plug inrush and capacitor overshoot (RLC ODE)
+- antenna/dipole-antenna — Half-wave dipole resonant length (thickness-dependent), feed impedance, directivity, pattern and SWR bandwidth.
+- antenna/eirp-calculator — EIRP and ERP from Tx power, feed loss and dBi/dBd gain; solve power, gain or attenuator; FCC 15.247 and ETSI EN 300 328 checks.
+- antenna/horn-antenna — Pyramidal and sectoral horns (Balanis aperture model): gain, E/H beamwidths, optimum-gain design, length for a target gain.
+- audio/audio-snr — SNR and dynamic range from EIN or noise density, IEC 61672 A/C-weighting and ADC bits; solve for level, noise or bits.
+- audio/power-amplifier-gain — Gain, sensitivity, supply rails and class-B dissipation for a rated power into a speaker, single-ended or BTL.
+- audio/rt60-reverberation — Octave-band reverberation time (Sabine, Eyring, Millington–Sette) with air absorption; sizes treatment for a target RT60.
+- audio/speaker-crossover — Two-way passive crossover L/C values (1st–4th order Butterworth / Linkwitz–Riley), polarity and summed response.
+- emc/cable-shield-effectiveness — Transfer impedance of braid (Vance), foil or tube shields, coupled noise voltage from shield current and the pigtail penalty; solve cable length, pigtail length or current.
+- emc/chassis-resonance — Enclosure cavity modes (TE/TM, dielectric fill), mode table and count below f_max, slot resonance and λ/20 ground stitching; solve the largest box dimension.
+- emc/common-mode-choke — Common-mode choke: turns or core A_L for L, CM/DM impedance with self-resonance, CISPR 17 insertion loss, CM core flux.
+- emc/conducted-emissions-filter — Switcher DM and CM noise against CISPR 32/11/25 or FCC conducted limits: attenuation needed, CM choke with Y capacitors, X capacitor with DM inductor, Y-capacitor leakage current.
+- emc/differential-mode-filter — SMPS input DM filter: exact buck/boost input-current harmonics against CISPR 32 or CISPR 25 conducted limits, L_DM or C_x sized for a margin, Middlebrook stability check.
+- emc/emi-filter-lc — Single LC, CL, π or T low-pass with parasitics between a source and load: insertion loss, resonance peak, R–C damping, and L or C sized for a target attenuation.
+- emc/emi-margin-budget — dB budget from receiver readings: antenna or LISN factor, cable, preamp, detector, distance scaling, uncertainty and allowances against CISPR / FCC limits; margin per frequency.
+- emc/esd-clamp-selection — Compare TVS, polymer and steering-diode protection on clamping, capacitance budget, standoff and leakage, and size the series resistor that protects the IC.
+- emc/esd-tvs-diode — IEC 61000-4-2 discharge into a TVS: clamp voltage with stub inductance, ratings, 8/20 µs energy and the capacitance load on the signal.
+- emc/ferrite-bead — Ferrite bead impedance fitted to datasheet values, DC-bias derating, peaking with the decoupling capacitor and the damping that removes it.
+- emc/ground-plane-impedance — Return-path impedance in a ground plane: skin-effect resistance, partial inductance of a strip or a slot detour, ground bounce L·ΔI/t_r.
+- emc/power-supply-ripple-filter — RC, LC or ferrite-bead post-filter after a switcher: output ripple from triangle, square or sine ripple, resonance peaking and ESR damping, DC drop; C, L or R sized for a target ripple.
+- emc/radiated-emission-estimate — Loop and cable radiation of a clock’s harmonics against CISPR 32 / FCC limits at 3 or 10 m; solve the largest loop area, common-mode current or cable length.
+- emc/shielding-effectiveness — Metal-wall shielding by Schelkunoff A + R + B for plane-wave, electric or magnetic near fields; slot, vent and waveguide-below-cutoff leakage; solve thickness or longest aperture.
+- general/555-timer — NE555/TLC555 astable and monostable timing; solve for f, duty, pulse width, R or C with standard parts.
+- general/bjt-bias-point — BJT DC bias point for divider, fixed and collector-feedback networks, NPN or PNP: region, β and temperature stability, or design the resistors.
+- general/capacitor-energy — Stored energy and charge, usable energy between two voltages, hold-up time at constant power with ESR; solve C or V₁, series/parallel cell banks.
+- general/comparator-hysteresis — Comparator hysteresis: V_TH/V_TL for inverting or non-inverting circuits with push-pull or open-drain output, or solve R₂/R₃ for target thresholds, with E-series pairs.
+- general/crystal-load-capacitance — Pierce crystal load capacitors: C_L1/C_L2 for the specified C_L with stray, E-series pairs, frequency pulling (ppm), gain margin and drive level.
+- general/current-divider — Up to 8 parallel branches fed by a current source, or a voltage source through R_s: branch currents, shares and powers; solve a branch R for a target share or current.
+- general/current-mirror — Current mirrors: BJT basic, degenerated, Wilson and Widlar, MOSFET simple and cascode. R_ref for I_ref, output error from β and Early effect, R_out, compliance, sink or source.
+- general/delta-wye-conversion — Δ↔Y conversion of resistors, or of R–L–C impedances at one frequency, with a terminal-pair equivalence check and the balanced Z_Y = Z_Δ/3 case.
+- general/frequency-ppm-tolerance — ppm ↔ Hz ↔ % ↔ frequency, plus a clock error budget (initial, temperature ± or tuning-fork parabola, ageing) with drift per day and UART/USB link checks.
+- general/inductor-energy — Stored energy and flux linkage, RL current-ramp time, turn-off into a clamp, saturation check; solve L, I or V.
+- general/lc-resonance — f₀, L or C of an LC resonator; Q, bandwidth and impedance of a series RLC or a lossy parallel tank.
+- general/lm317-resistors — LM317/LM337 resistors: R₁/R₂ for a target output with I_ADJ, E-series pairs, worst-case V_out, minimum load, headroom and dissipation.
+- general/mosfet-operating-point — MOSFET operating point by the square law fitted to a datasheet: I_D, V_DS, region, g_m; solve the gate bias or R_D. N or P channel.
+- general/ohms-law — Any two of V, I, R and P give the other two; checks dissipation and voltage against chip and leaded resistor ratings and rounds R to an E-series value.
+- general/opamp-bandwidth — Op-amp bandwidth: closed-loop −3 dB from GBW and noise gain, full-power bandwidth from slew rate, cascades, phase margin, peaking and rise time; solve GBW, gain or slew rate.
+- general/opamp-gain — Inverting, non-inverting and difference amplifiers: resistor values, bandwidth from GBW, Bode plot, CMRR.
+- general/rc-time-constant — RC charge/discharge between any two voltages: τ, time to a threshold, R or C for a target, corner frequency.
+- general/resistor-color-code — Read or make IEC 60062 colour bands (3–6 bands, tolerance, TCR) and SMD codes (3/4-digit, R/K/M, EIA-96), with an E-series check.
+- general/schmitt-trigger — Schmitt RC oscillator: frequency and duty from 74HC14/74LVC1G14 data-sheet thresholds or an op-amp Schmitt trigger; solve R or C, with the part-to-part spread.
+- general/series-parallel-resistor — Up to 8 resistors in series or parallel: R_eq, each part's V, I and P, the tolerance spread, and the one resistor that hits a target R_eq, snapped to E-series.
+- general/transistor-switch — Low-side BJT or MOSFET switch for a relay, LED or resistive load: base resistor and overdrive, or R_DS(on), losses and gate-resistor edge times.
+- general/voltage-regulator-dropout — Linear-regulator headroom: dropout vs load (R_DS(on), two data-sheet points or fixed), ripple valley or battery end-of-discharge, margin, power and efficiency.
+- general/wire-gauge — AWG ↔ mm² ↔ diameter, Cu/Al resistance at temperature, voltage drop and loss, smallest size for a drop limit, NEC 310.16 ampacity guide.
+- general/zener-diode — Shunt zener regulator: series R for an input and load range, worst-case zener/resistor power, line and load regulation (1N47xxA, BZX84C).
+- motor/bldc-efficiency — BLDC/PMSM loss breakdown: copper, iron, friction, inverter; efficiency map slices, top speed on the DC bus.
+- motor/dc-motor-speed — PM brushed DC motor: speed, current, power and efficiency at a load; voltage for a target speed; Kt/Kv.
+- motor/pwm-duty-cycle-motor — PWM brushed DC motor: exact current ripple (CCM/DCM), speed or duty for a target speed, RMS, losses; low-side or H-bridge.
+- pcb/aperture-diagonal — Rectangular pin, tab or cutout through round tools: diagonal, smallest covering hole (IPC-7251 lead clearance), routed opening and corner reliefs; solve L or W for a drill.
+- pcb/asymmetric-stripline — Offset stripline between two planes at unequal distances, with the dual-stripline second layer; solve W, H₁, H₂ or εr.
+- pcb/bga-breakout-width — Traces per channel between BGA lands or vias, the widest trace or largest land/via for N traces, dog-bone and via-in-pad checks, and a signal-layer estimate.
+- pcb/bga-land-pad — BGA land from the ball per IPC-7351B Tables 14-5/14-6 (or IPC-7352 levels, or the package pad), NSMD/SMD mask, range check, and traces between lands.
+- pcb/broadside-coupled-pair — Broadside-coupled stripline pair (traces stacked across a core): Zdiff, Zcm, coupling; solve W, S or H.
+- pcb/conductor-to-pad-width — Trace width where it joins an SMD/BGA land: TI's ≤ 2/3 rule, widest trace or smallest land, neck-down length, exposed copper in the mask opening, and the thermal balance of two-terminal parts.
+- pcb/controlled-impedance — Single-ended Z₀ of bare, solder-mask-coated and embedded microstrip, stripline and grounded CPW; solve W, H, εr or the CPWG gap.
+- pcb/critical-trace-length — When a trace becomes a transmission line: L_crit = t_r/(k·t_pd), knee frequency, solve for the length or rise time.
+- pcb/decoupling-capacitor — Capacitor bank vs target impedance: ESR, ESL and mounting inductance, anti-resonances, and how many capacitors you need.
+- pcb/differential-pair — Edge-coupled microstrip pair: Zdiff, Zcm, odd/even modes and coupling (Kirschning–Jansen); solve W, S or H.
+- pcb/differential-via — Differential via pair: barrel impedance for three return-path models, stub resonance and stub loss, Johnson L/C.
+- pcb/dual-stripline — Impedance of traces on both signal layers between one pair of planes, with layer spacing, delay and the broadside coupling of parallel runs.
+- pcb/edge-coupled-embedded — Differential pair buried under prepreg or mask over one plane: Zdiff, Zcm, odd/even modes, and solve for W or S.
+- pcb/edge-coupled-internal-asymmetric — Differential and common-mode impedance of an edge-coupled pair off-centre between two planes; solve W, S or either height.
+- pcb/edge-coupled-internal-symmetric — Differential and common-mode impedance of a centred edge-coupled stripline pair; solve W, S or b (Cohn).
+- pcb/effective-dielectric-constant — εeff, delay, velocity and wavelength for microstrip (with dispersion), coated or embedded microstrip, stripline and CPWG; εr from a measured delay.
+- pcb/embedded-resistor — Buried thin-film (OhmegaPly, Ticer) or printed-ink resistors: length or width for R, meander corners, untrimmed tolerance, TCR drift and power rating.
+- pcb/fusing-current — Current that melts a PCB trace or wire in a given time (Onderdonk, with Preece for wires), the time to fuse, or the size that fuses.
+- pcb/maximum-pad-diameter — Largest pad a pitch allows with N traces between, or the smallest pitch, largest clearance or widest trace; checked against the IPC-2221 minimum land for a plated hole.
+- pcb/microvia-current-capacity — Laser microvias, conformal or copper filled: IPC-2221 guardrail on the plated area (both curves, N in parallel), resistance, current density and the feeding trace that usually limits first; solve N, D or ΔT, with IPC-T-50/6012 checks.
+- pcb/minimum-conductor-spacing — IPC-2221B Table 6-1 clearance for internal, bare, masked, conformal-coated and lead conductors, with altitude; solve the spacing or the maximum voltage.
+- pcb/padstack-annular-ring — Minimum pad or largest hole per IPC-2221 (a + 2b + c) and IPC-6012 Class 1/2/3 breakout rules.
+- pcb/pcb-crosstalk — NEXT and FEXT between parallel traces from coupled-line L/C; saturation length; solve the gap or run length for a budget.
+- pcb/pcb-trace-inductance — Exact partial self-inductance of a straight trace, or its loop inductance over a ground plane; solve the length or width for a maximum L.
+- pcb/planar-spiral-inductor — Printed spiral inductor (square, hex, octagon, circle): L from Mohan 1999, R_dc, Q, and solve for turns or outer diameter.
+- pcb/power-plane-impedance — Capacitance, spreading inductance, cavity resonances and the port impedance of a power/ground plane pair, compared with the target impedance.
+- pcb/skin-depth-percentage — How much of a trace's copper carries current at f: skin depth, share of current or loss within any depth, copper used and Rac/Rdc; solve depth or frequency.
+- pcb/solder-paste-volume — Stencil aperture area and aspect ratio (IPC-7525), paste volume and solder volume after reflow; solve foil or reduction.
+- pcb/stackup-builder — Build a 2–16 layer stack: thickness against a target, symmetry and copper-balance checks, reference planes and Z₀ per signal layer; solve one dielectric to hit the target.
+- pcb/trace-resistance — DC and AC resistance of a PCB trace (copper weight, temperature, skin effect, roughness), its drop and loss, and the width or length for a resistance or drop limit.
+- pcb/trace-width-current — IPC-2221 trace width vs current and temperature rise, with DC resistance, voltage drop and loss.
+- pcb/via-calculator — Plated via: current capacity, resistance, θ, impedance, L/C and aspect ratio; size the drill, plating or antipad.
+- pcb/via-step-response — A via as a lumped L–C in a Z₀ line: Johnson & Graham C and L, TDR dip and peak, simulated step and rise-time slowdown; solve for the fastest edge or the smallest antipad.
+- pcb/via-stub-resonance — Via stub quarter-wave resonance vs Nyquist (NRZ/PAM4), back-drill target, fastest data rate and the loss notch.
+- pcb/via-thermal-resistance — Thermal via array under an exposed pad: plating, fill and laminate in parallel; vias or drill for a target θ.
+- pcb/via-voltage-drop — DC drop, power and heating of N plated, plugged or copper-filled vias in parallel, with pad spreading and copper at temperature; solve for N, I, drill or plating.
+- power/battery-charge-time — Charge time for CC/CV Li-ion/LiFePO₄, lead-acid bulk/absorption/float and NiMH/NiCd constant current, with an exponential CV taper, charger losses and energy; solve time, current or capacity.
+- power/battery-internal-resistance — Cell and pack DC internal resistance from a two-point load step or datasheet: voltage sag, losses, maximum power, short-circuit bound; solve maximum pulse current or maximum cell resistance.
+- power/battery-life — Battery runtime from a duty-cycled load profile through an LDO or DC-DC: Peukert, depth/temperature/ageing derating and self-discharge; solve runtime, capacity or the average-current budget.
+- power/boost-converter — Boost power stage: duty with switch, DCR and diode losses, CCM/DCM, L for a ripple target, peak and RMS currents (also at Vin,min), output and input ripple, loss budget and right-half-plane zero; solve L, fsw or Cout.
+- power/buck-converter — Buck converter power stage: duty, inductor, ripple, capacitor currents and losses; solve for L, fsw or Cout.
+- power/charge-pump-voltage — Inverter, series-parallel doubler/tripler and N-stage Dickson charge pumps: loaded output from the Seeman–Sanders output resistance, ripple, efficiency and losses; solve the flying capacitor, frequency or load for a target output.
+- power/flyback-converter — Flyback (CCM/DCM): turns ratio, primary inductance, peak/RMS currents, drain and rectifier stress, output ripple and RCD clamp loss.
+- power/inrush-current-limiter — NTC or resistor inrush limiting: worst-case peak at high line and hot ambient, energy vs joule or C_test rating, self-heating steady state, hot restart; solve R₂₅ or maximum capacitance.
+- power/inrush-overshoot — Hot-plug and surge into capacitor banks through lead and PCB inductance (RLC ODE simulation).
+- power/ldo-thermal — LDO dissipation and junction temperature; solve for max load, ambient, Vin or θJA.
+- power/led-resistor — Series resistor for one or more LEDs: standard value, current spread with Vf, resistor power and efficiency.
+- power/mosfet-power-dissipation — Losses and junction temperature of a converter MOSFET: conduction at temperature, gate-charge switching, C_oss, Q_rr, dead time; max current, max f_sw or required R_θ.
+- power/power-factor — Displacement and true power factor (IEEE 1459) and the shunt capacitor for a target PF, single- or three-phase Δ/Y.
+- power/pwm-duty-cycle — PWM frequency, duty cycle and on/off times with average, RMS and AC-RMS; exact RC-filter ripple and settling; solve duty for a target DC, or the filter C or R for a target ripple; MCU timer resolution.
+- power/rc-snubber — RC snubber from two ringing measurements: parasitic L and C, R = Z₀, C_s = n·C_p, resistor power and the resulting overshoot.
+- power/rcd-clamp-snubber — RCD clamp for flyback leakage: clamp voltage vs switch rating, R, C and diode, clamp loss (AN-4147).
+- power/solar-panel-sizing — Off-grid PV: array power from a load list and peak sun hours with PVWatts losses, NOCT temperature and MPPT/PWM; battery for days of autonomy; solve array, autonomy or supported load.
+- power/supercapacitor-backup — Supercap hold-up for constant-power or constant-current loads with ESR, leakage and converter efficiency; series/parallel banks with balancing; solve time, capacitance, minimum or charge voltage.
+- power/switching-regulator-ripple — Input and output ripple of buck, boost and inverting buck-boost: capacitive, ESR and ESL parts, their exact time-aligned sum vs the simple sum and RSS, parallel parts and ceramic DC-bias derating; solve C or ESR for a target.
+- power/three-phase-power — Balanced Y/Δ three-phase power: line↔phase V and I, P/Q/S, per-phase impedance, kVA↔amps, and the 4-wire neutral current.
+- power/transformer-turns-ratio — Turns ratio, voltages, currents and reflected impedance; solve N₁, N₂, V₁ or V₂ or N₂ for an impedance match; regulation and losses from winding resistance and leakage; magnetising current and a 4.44·f·N·B·A core-flux check.
+- power/voltage-divider — Resistive divider: solve Vout, Vin, R₁ or R₂ with optional load, best E-series pair and worst-case tolerance.
+- power/voltage-drop — Cable voltage drop for DC, single-phase and three-phase runs: resistance at temperature (Cu/Al), reactance, power factor, parallel conductors and skin effect; IEC 60364 / NEC 3–5 % limits; solve maximum length, minimum size or maximum load.
+- protocol/clock-jitter — RMS ↔ peak-to-peak jitter at a BER (dual-Dirac), jitter budget, eye margin and ADC SNR limit.
+- protocol/i2c-pullup — I²C pull-up range from UM10204 (Standard, Fast, Fast-mode Plus): recommended value, rise time, max bus capacitance.
+- rf/attenuator-designer — Matched Pi, T, bridged-T and minimum-loss pads with E-series parts, return loss and dissipation.
+- rf/circular-waveguide — Circular waveguide modes from Bessel zeros: cutoffs, λg, impedance, TE₁₁/TM₀₁/TE₀₁ wall loss; solve radius or frequency.
+- rf/coax-impedance — Coax Z₀, C′/L′, velocity factor, loss and the TE₁₁ single-mode limit from D, d and εr.
+- rf/free-space-path-loss — Friis free-space path loss with a link budget: received power, margin and maximum range.
+- rf/microstrip-impedance — Z₀ and εeff of a microstrip line; solve for width, height, εr or Z₀.
+- rf/mixer-spur-calculator — Mixer m×n spur products and spurious responses: which land in the IF band, image, half-IF.
+- rf/noise-figure-cascade — Friis cascade of gain, NF and IP3 through a receiver chain.
+- rf/power-density — RF power density, E/H fields and FCC/ICNIRP exposure limits, with compliance distance.
+- rf/skin-depth — Skin depth, surface resistance and exact round-wire Rac/Rdc for common metals.
+- rf/smith-chart — Load reflection, VSWR, and L-network matching on a Smith chart.
+- rf/waveguide-cutoff — Rectangular waveguide TE/TM cutoffs, λg, velocities, wave impedance, wall and dielectric loss; WR sizes; solve width or frequency.
+- sensor/current-shunt — Shunt sizing for an amp + ADC range: power/rating, ADC code ↔ current, error budget (RSS and worst case), E-series candidates.
+- sensor/lvdt-sensitivity — LVDT output, displacement or sensitivity from mV/V/mm, with demodulation, ADC code and resolution.
+- sensor/ntc-thermistor — NTC R↔T with β or Steinhart–Hart (given or fitted), divider/ADC readout, best series resistor, self-heating.
+- signal/adc-snr — ADC SNR budget: quantization, thermal noise, jitter, oversampling, SINAD/ENOB; solve bits, max jitter or f_in.
+- signal/filter-designer — Butterworth / Chebyshev LC ladder filters (LP, HP, BP, BS) with response plots.
+- thermal/heatsink-calculator — Junction–case–interface–heatsink thermal stack; solve for required θSA, max power or max ambient.
+- thermal/heatsink-selection — From required θSA to a heatsink: cooling class and volume (Lee 1995), plate-fin length/fin count, natural or forced air.
+- unit-conversion/angle-units — Convert degrees, radians, gradians, turns, arcmin/arcsec, DMS and NATO mils; normalise; sin/cos/tan.
+- emc/decoupling-capacitor-emc — opens pcb/decoupling-capacitor
+- emc/pcb-crosstalk-emc — opens pcb/pcb-crosstalk
+- power/linear-regulator-dropout — opens general/voltage-regulator-dropout
