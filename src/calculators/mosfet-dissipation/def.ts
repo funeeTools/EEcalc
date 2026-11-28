@@ -1,7 +1,8 @@
 /** MOSFET power dissipation in a hard-switched converter — definition (inputs, solve-for, report). DOM-free. */
 
 import { invert } from '@/core/calc/solve';
-import type { CalcDef, CalcReport, GraphSeries, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
+import type { CalcDef, CalcReport, ErrorDetailItem, GraphSeries, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
+import { InputError, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_CAP, U_FREQ, U_OHM, withDefault } from '@/core/unitsets';
@@ -151,7 +152,7 @@ const fields: FieldSpec[] = [
       { kind: 'number', key: 'v', symbol: 'V_sw', label: 'Switched voltage', unit: 'V', min: 0.1, max: 2000, help: 'Off-state drain–source voltage: Vin for a buck, Vout (+ diode drop) for a boost. Ringing above it is not included.' },
       { kind: 'number', key: 'iL', symbol: 'I_L', label: 'Inductor current (mean)', unit: 'A', min: 1e-3, max: 1000, solvable: true, help: 'Average inductor current while this FET conducts: Iout for a buck, Iin for a boost. Solve for it to find the largest current that keeps T_J at the target.' },
       { kind: 'number', key: 'dIL', symbol: 'ΔI_L', label: 'Ripple current (p-p)', unit: 'A', min: 0, max: 2000, help: 'Peak-to-peak inductor ripple. The switch turns on at I_L − ΔI_L/2 and off at I_L + ΔI_L/2.' },
-      { kind: 'number', key: 'duty', symbol: 'D', label: 'Control duty cycle', suffix: '%', min: 0.1, max: 99.9, help: 'Duty cycle of the control switch (Vout/Vin for a buck). The synchronous rectifier conducts for 1 − D.' },
+      { kind: 'number', key: 'duty', symbol: 'D', label: 'Control duty cycle', suffix: '%', min: 0.1, max: 99.9, limitNote: 'At 0 % or 100 % one of the two switches never conducts and nothing is converted.', help: 'Duty cycle of the control switch (Vout/Vin for a buck). The synchronous rectifier conducts for 1 − D.' },
       { kind: 'number', key: 'fsw', symbol: 'f_sw', label: 'Switching frequency', units: U_FREQ_K, unitKey: 'fswUnit', unitFamily: 'none', min: 1e3, max: 10e6, solvable: true, help: 'Solve for it to find the highest frequency that keeps T_J at the target.' },
     ],
   },
@@ -224,10 +225,10 @@ const fields: FieldSpec[] = [
         },
       },
       { kind: 'number', key: 'ta', symbol: 'T_A', label: 'Ambient temperature', suffix: '°C', min: -55, max: 150 },
-      { kind: 'number', key: 'rthJA', symbol: 'R_θJA', label: 'Junction–ambient', suffix: '°C/W', min: 1e-3, max: 1e6, solvable: true, visible: (s: any) => s.path === 'ja', help: 'For a board-mounted part this depends on the copper area: the datasheet value is for its test board (here 1 in² of 2 oz copper). Solve for it to get the thermal resistance the layout must achieve.' },
+      { kind: 'number', key: 'rthJA', symbol: 'R_θJA', label: 'Junction–ambient', suffix: '°C/W', min: 1e-3, max: 1e6, limitNote: 'Every real thermal path has some resistance: 0 °C/W would be a perfect heatsink.', solvable: true, visible: (s: any) => s.path === 'ja', help: 'For a board-mounted part this depends on the copper area: the datasheet value is for its test board (here 1 in² of 2 oz copper). Solve for it to get the thermal resistance the layout must achieve.' },
       { kind: 'number', key: 'rthJC', symbol: 'R_θJC', label: 'Junction–case', suffix: '°C/W', min: 0.01, max: 50, visible: (s: any) => s.path === 'jc' },
       { kind: 'number', key: 'rthCS', symbol: 'R_θCS', label: 'Case–sink (interface)', suffix: '°C/W', min: 0, max: 50, visible: (s: any) => s.path === 'jc', help: 'Thermal pad, grease or insulator, plus the PCB if the heatsink is on the other side.' },
-      { kind: 'number', key: 'rthSA', symbol: 'R_θSA', label: 'Heatsink–ambient', suffix: '°C/W', min: 1e-3, max: 1e6, solvable: true, visible: (s: any) => s.path === 'jc', help: 'Solve for it to get the heatsink a design needs.' },
+      { kind: 'number', key: 'rthSA', symbol: 'R_θSA', label: 'Heatsink–ambient', suffix: '°C/W', min: 1e-3, max: 1e6, limitNote: 'Every real thermal path has some resistance: 0 °C/W would be a perfect heatsink.', solvable: true, visible: (s: any) => s.path === 'jc', help: 'Solve for it to get the heatsink a design needs.' },
       {
         kind: 'number',
         key: 'tj',
@@ -277,23 +278,58 @@ export const toInputs = (s: FetState): FetInputs => ({
 
 export const rthTotal = (s: any) => (s.path === 'ja' ? s.rthJA : s.rthJC + s.rthCS + s.rthSA);
 
-const LABEL: Record<FetSolve, string> = { tj: 'Junction temperature', iL: 'Maximum inductor current', fsw: 'Maximum switching frequency', rthJA: 'Required R_θJA', rthSA: 'Required heatsink R_θSA' };
 
 const pct = (x: number, d = 1) => `${(x * 100).toFixed(d)} %`;
 const degC = (t: number) => (Number.isFinite(t) ? `${t.toFixed(Math.abs(t) < 1000 ? 1 : 0)} °C` : '—');
 
+const ID = 'power/mosfet-power-dissipation';
+function labels(fs: FieldSpec[], out: Record<string, string> = {}): Record<string, string> {
+  for (const f of fs) {
+    if (f.kind === 'section' || f.kind === 'group') labels(f.fields, out);
+    else if (f.kind === 'number') out[f.key] = f.label;
+  }
+  return out;
+}
+const NUM_LABEL = labels(fields);
+const POSITIVE: Partial<Record<keyof FetState, string>> = {
+  v: 'The switched voltage is the drain–source voltage the FET blocks when off; the switching and C_oss losses scale with it.',
+  iL: 'The losses are worked out from the inductor current the FET carries; enter the mean current at full load.',
+  fsw: 'The switching losses happen once per cycle, so they scale with the switching frequency; at 0 Hz the FET never switches.',
+  rds25: 'Every MOSFET has some on-resistance; take the maximum R_DS(on) at 25 °C and your gate drive from the datasheet.',
+  gfs: 'The transconductance sets how far the gate must rise above the threshold to carry the current (the Miller plateau); take it from the datasheet.',
+  vth: 'The gate threshold is the gate voltage at which the FET starts to conduct; take it from the datasheet (typically 1–4 V).',
+  rthJA: 'The junction-to-ambient thermal resistance is how many degrees the junction rises per watt; every real package and board has some.',
+  rthJC: 'The junction-to-case thermal resistance is a datasheet value; every package has some.',
+  rthSA: 'The heatsink-to-ambient thermal resistance is the heatsink’s rating; 0 °C/W would be a perfect heatsink.',
+};
+const TJ_EQ = { eq: 'T_J = T_A + P_loss(T_J) × R_θ' };
+
 export function compute(st: FetState): CalcReport {
+  try {
+    return run(st);
+  } catch (err) {
+    return errorReport(ID, err);
+  }
+}
+
+function run(st: FetState): CalcReport {
   const num = ['v', 'iL', 'dIL', 'duty', 'fsw', 'vdsMax', 'rds25', 'vgsSpec', 'alphaPct', 'tjMax', 'vth', 'gfs', 'qg', 'qgs', 'qgd', 'qgth', 'rgInt', 'coss', 'cossOpp', 'vsd', 'vdrv', 'rSrc', 'rSnk', 'rgExt', 'tdt', 'qrr', 'ta', 'rthJA', 'rthJC', 'rthCS', 'rthSA', 'tj'] as const;
-  for (const k of num) if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new Error(`${k} must be a finite number.`);
-  if (!(st.v > 0)) throw new Error('Switched voltage must be > 0.');
-  if (st.solveFor !== 'iL' && !(st.iL > 0)) throw new Error('Inductor current must be > 0.');
-  if (!(st.duty > 0 && st.duty < 100)) throw new Error('Duty cycle must be between 0 and 100 %.');
-  if (st.solveFor !== 'fsw' && !(st.fsw > 0)) throw new Error('Switching frequency must be > 0.');
-  if (!(st.rds25 > 0) || !(st.gfs > 0) || !(st.vth > 0)) throw new Error('R_DS(on), g_fs and V_th must be > 0.');
-  for (const k of ['dIL', 'qg', 'qgs', 'qgd', 'qgth', 'rgInt', 'coss', 'cossOpp', 'rSrc', 'rSnk', 'rgExt', 'tdt', 'qrr', 'alphaPct', 'rthCS'] as const) if (st[k] < 0) throw new Error(`${k} must be ≥ 0.`);
-  if (st.path === 'ja' && st.solveFor !== 'rthJA' && !(st.rthJA > 0)) throw new Error('R_θJA must be > 0.');
-  if (st.path === 'jc' && !(st.rthJC > 0)) throw new Error('R_θJC must be > 0.');
-  if (st.path === 'jc' && st.solveFor !== 'rthSA' && !(st.rthSA > 0)) throw new Error('R_θSA must be > 0.');
+  for (const k of num) if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new InputError(`${NUM_LABEL[k] ?? k} is not a number.`, [`${NUM_LABEL[k] ?? k} needs a finite number, such as 12, 4.7m or 500k.`]);
+  const needPos = (k: keyof typeof POSITIVE) => {
+    if (!((st as any)[k] > 0)) throw new InputError(`${NUM_LABEL[k]} must be more than 0.`, [POSITIVE[k]!]);
+  };
+  needPos('v');
+  if (st.solveFor !== 'iL') needPos('iL');
+  if (!(st.duty > 0 && st.duty < 100)) throw new InputError(`Control duty cycle (${+st.duty.toPrecision(4)} %) must be more than 0 % and less than 100 %.`, ['The duty cycle is the share of each period the control switch is on (V_out/V_in for a buck). At 0 % or 100 % one of the two switches never conducts and nothing is converted.']);
+  if (st.solveFor !== 'fsw') needPos('fsw');
+  needPos('rds25');
+  needPos('gfs');
+  needPos('vth');
+  for (const k of ['dIL', 'qg', 'qgs', 'qgd', 'qgth', 'rgInt', 'coss', 'cossOpp', 'rSrc', 'rSnk', 'rgExt', 'tdt', 'qrr', 'alphaPct', 'rthCS'] as const)
+    if (st[k] < 0) throw new InputError(`${NUM_LABEL[k]} cannot be negative.`, [`${NUM_LABEL[k]} is a datasheet or circuit value: 0 means none (an ideal part), and a negative value has no physical meaning.`]);
+  if (st.path === 'ja' && st.solveFor !== 'rthJA') needPos('rthJA');
+  if (st.path === 'jc') needPos('rthJC');
+  if (st.path === 'jc' && st.solveFor !== 'rthSA') needPos('rthSA');
 
   const s: FetState = { ...st };
   // keep the unknown visible and consistent with the thermal path (an API call may set either)
@@ -301,58 +337,112 @@ export function compute(st: FetState): CalcReport {
   if (s.path === 'jc' && s.solveFor === 'rthJA') s.solveFor = 'rthSA';
   const warnings: string[] = [];
   const notes: string[] = [];
-  const report: CalcReport = { calc: 'power/mosfet-power-dissipation', ok: true, solveFor: s.solveFor, results: [], graphs: [], tables: [], warnings, notes };
+  const report: CalcReport = { calc: ID, ok: true, solveFor: s.solveFor, results: [], graphs: [], tables: [], warnings, notes };
   const at = (patch: Partial<FetState>) => analyze(toInputs({ ...s, ...patch }));
 
   // The gate must hold the FET fully on at the peak current: V_pl(I_pk) < V_drv.
   // Harness "error-after-edit" (medium) on typed I_L = max or V_th ×10 is this error: a typed number that makes
   // the design impossible, which §5a says should be red. Setting switches cannot reach it (presets keep V_drv).
-  const driveMsg = (i: number) => `V_drv = ${si(s.vdrv, 'V', 3)} cannot carry ${si(i, 'A', 3)}: the Miller plateau V_th + I_pk/g_fs = ${si(s.vth + i / s.gfs, 'V', 3)} is at or above the drive voltage, so the FET would stay in its linear region. Raise V_drv or use a FET with higher g_fs / lower V_th.`;
+  const driveErr = (i: number): [string, ErrorDetailItem[]] => {
+    const vpl = s.vth + i / s.gfs;
+    const iMax = iMaxDrive(toInputs(s));
+    return [
+      `The gate drive voltage (${si(s.vdrv, 'V', 3)}) is too low to carry the peak current (${si(i, 'A', 3)}) through this MOSFET.`,
+      [
+        'To carry a current the gate must rise above the threshold by the current divided by the transconductance. It sits at that level (the Miller plateau) while the drain voltage swings, and the driver must be able to pull it higher still:',
+        { eq: `V_plateau = V_th + I_pk / g_fs = ${si(s.vth, 'V', 3)} + ${si(i, 'A', 3)} / ${+s.gfs.toPrecision(4)} S = ${si(vpl, 'V', 3)}` },
+        'At or above the drive voltage the FET never turns fully on: it stays in its linear region and dissipates far more than R_DS(on) predicts.',
+        `To fix it, raise the gate drive above ${si(vpl, 'V', 3)}, use a FET with a higher transconductance or a lower threshold${iMax > 0 ? `, or keep the mean current below ${si(iMax, 'A', 3)}` : ''}.`,
+      ],
+    ];
+  };
   // The synchronous rectifier switches at zero voltage (body diode first), so the limit applies to the control switch only.
-  if (s.role === 'switch' && s.solveFor !== 'iL' && !(s.iL < iMaxDrive(toInputs(s)))) throw new Error(driveMsg(s.iL + s.dIL / 2));
+  if (s.role === 'switch' && s.solveFor !== 'iL' && !(s.iL < iMaxDrive(toInputs(s)))) throw new InputError(...driveErr(s.iL + s.dIL / 2));
+  const fail = (msg: string, detail: ErrorDetailItem[]) => failReport(ID, msg, detail, { solveFor: s.solveFor });
+  const belowAmbient = () =>
+    fail(`The target junction temperature (${degC(s.tj)}) must be above the ambient temperature (${degC(s.ta)}).`, [
+      'A FET that dissipates any power runs hotter than the air around it, so the junction can only reach the target if the target is above the ambient:',
+      TJ_EQ,
+      `To fix it, set the target junction temperature above ${degC(s.ta)}: usually 25 °C or more below the maximum rating.`,
+    ]);
 
   const target = s.tj;
   if (s.solveFor === 'iL' || s.solveFor === 'fsw') {
-    if (!(target > s.ta)) return noSolution(report, s.solveFor, `The target T_J (${degC(target)}) must be above the ambient (${degC(s.ta)}).`);
+    if (!(target > s.ta)) return belowAmbient();
     const key = s.solveFor;
     const hi = key === 'iL' ? (s.role === 'switch' ? Math.min(1000, iMaxDrive(toInputs(s)) * (1 - 1e-9)) : 1000) : 10e6;
     const lo = key === 'iL' ? 1e-3 : 1e3;
-    if (!(hi > lo)) return noSolution(report, key, driveMsg(lo + s.dIL / 2));
+    if (!(hi > lo)) return fail(...driveErr(lo + s.dIL / 2));
     const g = (x: number) => {
       const r = at({ [key]: x });
       return r.runaway ? 1e12 : r.tj;
     };
     const gLo = g(lo);
-    if (gLo > target) return noSolution(report, key, `Even at ${key === 'iL' ? si(lo, 'A', 3) : si(lo, 'Hz', 3)} the junction reaches ${degC(gLo)}, above the ${degC(target)} target${key === 'iL' ? ' (the frequency-dependent losses alone are too high)' : ' (conduction loss alone is too high)'}. Lower the thermal resistance or the ${key === 'iL' ? 'switching frequency' : 'current'}.`);
+    if (gLo > target)
+      return fail(`Even at ${key === 'iL' ? si(lo, 'A', 3) : si(lo, 'Hz', 3)} the junction reaches ${degC(gLo)}, above the target (${degC(target)}): the ${key === 'iL' ? 'switching' : 'conduction'} losses alone are too high.`, [
+        'The junction sits above the ambient by the total loss times the thermal resistance:',
+        TJ_EQ,
+        key === 'iL'
+          ? 'Gate-drive, C_oss and recovery losses are there at any current, and at this frequency they already heat the junction past the target, so no current is small enough.'
+          : 'Conduction loss is there at any frequency, and at this current it already heats the junction past the target, so no frequency is low enough.',
+        `To fix it, lower the thermal resistance (more copper, a heatsink), the ${key === 'iL' ? 'switching frequency' : 'current'} or the ambient, or raise the target.`,
+      ]);
     const gHi = g(hi);
     if (gHi < target) {
-      if (key === 'iL' && hi < 1000) return noSolution(report, key, `The gate drive limits the current before the junction reaches ${degC(target)}: above ${si(hi, 'A', 4)} mean current the Miller plateau at the peak exceeds V_drv = ${si(s.vdrv, 'V', 3)}.`);
-      return noSolution(report, key, `T_J stays below ${degC(target)} up to ${key === 'iL' ? si(hi, 'A', 3) : si(hi, 'Hz', 3)} (the top of the search range): it reaches only ${degC(gHi)}.`);
+      if (key === 'iL' && hi < 1000)
+        return fail(`The gate drive limits the current to ${si(hi, 'A', 4)} before the junction reaches the target (${degC(target)}).`, [
+          `Above ${si(hi, 'A', 4)} mean current the Miller plateau at the peak current rises to the gate drive voltage (${si(s.vdrv, 'V', 3)}), so the FET can no longer be turned fully on:`,
+          { eq: 'V_plateau = V_th + I_pk / g_fs' },
+          `Up to that current the junction stays below the target (${degC(gHi)} at the limit), so the gate drive, not the temperature, sets the maximum. To fix it, raise the gate drive voltage or use a FET with a higher transconductance or a lower threshold.`,
+        ]);
+      return fail(`The junction stays below the target (${degC(target)}) up to ${key === 'iL' ? si(hi, 'A', 3) : si(hi, 'Hz', 3)}, the top of the search range: it reaches only ${degC(gHi)}.`, [
+        'The junction sits above the ambient by the total loss times the thermal resistance:',
+        TJ_EQ,
+        `Even at the top of the range the losses are too small to heat the junction to the target, so the ${key === 'iL' ? 'current' : 'switching frequency'} is not thermally limited here. To find a limit, lower the target or raise the thermal resistance.`,
+      ]);
     }
     const r = invert(g, target, { lo, hi, log: true, samples: 100 });
-    if (!r.ok) return noSolution(report, key, `No ${key === 'iL' ? 'current' : 'frequency'} gives T_J = ${degC(target)}.`);
+    if (!r.ok) return fail(`No ${key === 'iL' ? 'current' : 'switching frequency'} gives the target junction temperature (${degC(target)}).`, ['The junction temperature rises with the current and the frequency, so a solution should exist between the ends of the search range. Change the target slightly, or solve for the junction temperature instead.', TJ_EQ]);
     // T_J(I) steps up where the valley current crosses zero (soft → hard turn-on adds C_oss and Q_rr loss):
     // a target inside that step has no exact answer.
     const root = r.roots.find((x) => Math.abs(g(x) - target) < 1e-6 * Math.max(1, Math.abs(target)));
     if (root == null) {
       const x = r.roots[0];
-      return noSolution(report, key, `T_J jumps past ${degC(target)} at ${key === 'iL' ? `I_L = ΔI_L/2 = ${si(x, 'A', 3)}` : si(x, 'Hz', 3)}, where the valley current turns positive and the control switch starts hard turn-on (C_oss and recovery losses appear). Pick a target outside that step.`);
+      return fail(`The junction temperature jumps past the target (${degC(target)}) at ${key === 'iL' ? si(x, 'A', 3) : si(x, 'Hz', 3)}, so no ${key === 'iL' ? 'current' : 'frequency'} gives exactly the target.`, [
+        'While the inductor current falls to zero or below each cycle, the control switch turns on without current and has no turn-on, C_oss or recovery loss. Once the valley current turns positive (mean current above half the ripple) it switches hard and those losses appear all at once, so the junction temperature steps up.',
+        `Your target lies inside that step. To fix it, choose a target a little below or above it, or solve for the junction temperature at ${key === 'iL' ? si(x, 'A', 3) : si(x, 'Hz', 3)}.`,
+      ]);
     }
     s[key] = root;
   }
   let rthSolved: number | null = null;
   if (s.solveFor === 'rthJA' || s.solveFor === 'rthSA') {
-    if (!(target > s.ta)) return noSolution(report, s.solveFor, `The target T_J (${degC(target)}) must be above the ambient (${degC(s.ta)}).`);
+    if (!(target > s.ta)) return belowAmbient();
     const p = lossAt(toInputs(s), target);
     const need = (target - s.ta) / p;
-    if (!(need <= 1e6)) return noSolution(report, s.solveFor, `The loss at ${degC(target)} is only ${si(p, 'W', 3)}: any thermal resistance up to ${need.toPrecision(3)} °C/W keeps T_J below the target.`);
+    if (!(need <= 1e6))
+      return fail(`The losses are only ${si(p, 'W', 3)}: any thermal resistance keeps the junction below the target (${degC(target)}).`, [
+        'The thermal resistance that just reaches the target is the temperature rise divided by the loss:',
+        { eq: `R_θ = (T_J − T_A) / P = (${degC(target)} − ${degC(s.ta)}) / ${si(p, 'W', 3)} = ${need.toPrecision(3)} °C/W` },
+        'That is above 1 000 000 °C/W, the largest value this calculator accepts, so no heatsink or copper is needed for this target.',
+      ]);
     if (s.solveFor === 'rthJA') {
-      if (!(need >= 1e-3)) return noSolution(report, 'rthJA', `${si(p, 'W', 3)} at T_J = ${degC(target)} would need R_θ = ${need.toPrecision(3)} °C/W, which no thermal path achieves.`);
+      if (!(need >= 1e-3))
+        return fail(`The losses (${si(p, 'W', 3)}) are too high: the target junction temperature (${degC(target)}) would need a thermal resistance of ${need.toPrecision(3)} °C/W.`, [
+          'The thermal resistance that just reaches the target is the temperature rise divided by the loss:',
+          { eq: `R_θ = (T_J − T_A) / P = (${degC(target)} − ${degC(s.ta)}) / ${si(p, 'W', 3)}` },
+          'Below 0.001 °C/W no thermal path exists. To fix it, reduce the losses (a FET with lower R_DS(on) or Q_gd, less current, a lower frequency) or raise the target.',
+        ]);
       rthSolved = need;
       s.rthJA = need;
     } else {
       const sa = need - s.rthJC - s.rthCS;
-      if (!(sa >= 1e-3)) return noSolution(report, 'rthSA', `R_θJC + R_θCS = ${(s.rthJC + s.rthCS).toPrecision(3)} °C/W leaves no room within the ${need.toPrecision(3)} °C/W allowed for ${si(p, 'W', 3)} at T_J = ${degC(target)}: no heatsink is good enough. Reduce the losses, the interface resistance or the ambient.`);
+      if (!(sa >= 1e-3))
+        return fail(`The junction-to-case and case-to-sink resistances (${(s.rthJC + s.rthCS).toPrecision(3)} °C/W) already use up the ${need.toPrecision(3)} °C/W the target allows: no heatsink is good enough.`, [
+          'With a heatsink the heat flows through three resistances in series, and their sum must stay below the temperature rise divided by the loss:',
+          { eq: `R_θJC + R_θCS + R_θSA ≤ (T_J − T_A) / P = (${degC(target)} − ${degC(s.ta)}) / ${si(p, 'W', 3)} = ${need.toPrecision(3)} °C/W` },
+          'The package and the interface alone already exceed that. To fix it, reduce the losses, use a thinner or better interface material, a package with a lower junction-to-case resistance, a lower ambient or a higher target.',
+        ]);
       rthSolved = sa;
       s.rthSA = sa;
     }
@@ -360,14 +450,18 @@ export function compute(st: FetState): CalcReport {
 
   const inp = toInputs(s);
   const o = analyze(inp);
-  if (o.runaway) {
-    return noSolution(
-      report,
-      s.solveFor,
-      `Thermal runaway: R_θ·α·P_cond(25 °C) = ${(inp.rth * inp.alpha * o.cond25).toFixed(2)} ≥ 1, so each degree of heating raises the conduction loss by more than the thermal path can remove. Lower R_θ or the current, or use a FET with lower R_DS(on).`,
-    );
-  }
-  if (o.tj > 1e4) return noSolution(report, s.solveFor, `T_J would exceed 10 000 °C (${si(o.loss.total, 'W', 3)} into ${inp.rth.toPrecision(3)} °C/W): the losses are far beyond what the package can dissipate.`);
+  if (o.runaway)
+    return fail('Thermal runaway: the conduction loss rises with temperature faster than the thermal path can remove the heat.', [
+      'R_DS(on) rises with temperature, so the conduction loss grows as the junction heats up. Each degree of heating adds loss, which adds more heating; when that loop gain reaches 1 the temperature never settles:',
+      { eq: `R_θ × α × P_cond(25 °C) = ${(inp.rth * inp.alpha * o.cond25).toFixed(2)} ≥ 1` },
+      'To fix it, lower the thermal resistance (more copper, a heatsink) or the current, or use a FET with a lower R_DS(on).',
+    ]);
+  if (o.tj > 1e4)
+    return fail(`The junction temperature would exceed 10 000 °C: the losses (${si(o.loss.total, 'W', 3)}) are far too high for the thermal resistance (${inp.rth.toPrecision(3)} °C/W).`, [
+      'The junction sits above the ambient by the total loss times the thermal resistance:',
+      TJ_EQ,
+      'A silicon FET fails above about 175–200 °C. To fix it, reduce the losses (less current or frequency, a better FET) or the thermal resistance, or check the inputs for a missing prefix.',
+    ]);
   if (s.solveFor === 'tj') s.tj = o.tj;
   // the solved T_J is the target in the other modes; recompute exactly from the solved unknown
   const tj = o.tj;
@@ -454,13 +548,6 @@ export function compute(st: FetState): CalcReport {
   report.details = { ...o, inputs: inp };
   report.graphs = graphs(s, o);
   report.status = tj > s.tjMax ? { text: 'OVER T_J,max', tone: 'fail' } : undefined;
-  return report;
-}
-
-function noSolution(report: CalcReport, key: string, msg: string): CalcReport {
-  report.warnings.push(msg);
-  report.status = { text: 'NO SOLUTION', tone: 'fail' };
-  report.results.push({ key, label: LABEL[key as FetSolve] ?? key, value: null, display: '—', primary: true, solved: true });
   return report;
 }
 
@@ -602,7 +689,7 @@ function edgeGraph(s: FetState, o: FetResult): GraphSpec {
 
 export const def: CalcDef<FetState> = {
   id: 'power/mosfet-power-dissipation',
-  version: '0.1.1',
+  version: '0.1.3',
   method:
     'Hard-switched converter MOSFET: conduction loss I_rms²·R_DS(on)(T_J) on the trapezoidal inductor current (Erickson & Maksimović), clamped-inductive switching edges from the gate charges and driver resistances with the Miller plateau V_th + I/g_fs (Balogh, TI SLUA618A eq. 8–14), ½·C_oss·V²·f, Q_rr·V·f, body-diode dead-time and R_G,int gate-drive shares; T_J from T_A + R_θ·P with a linear R_DS(on) tempco solved in closed form (runaway detected). Max current and max f_sw by Brent root finding on the same model; the required R_θ in closed form.',
   fields,

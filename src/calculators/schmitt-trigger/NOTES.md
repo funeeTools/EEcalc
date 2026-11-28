@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `general/schmitt-trigger` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-schmitt-trigger.test.ts`
+**Id:** `general/schmitt-trigger` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-schmitt-trigger.test.ts`
 
 ## Purpose and scope
 The page is an RC relaxation oscillator built from an inverting Schmitt trigger: a logic gate (74HC14, 74LVC1G14 or custom thresholds) or an op-amp Schmitt trigger. It gives the frequency and duty from R and C, or solves R or C for a frequency.
@@ -52,3 +52,4 @@ The page is an RC relaxation oscillator built from an inverting Schmitt trigger:
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: Schmitt-trigger RC oscillator (74HC14 / 74LVC1G14 data-sheet thresholds or op-amp) with frequency, duty, part spread and R/C solve.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); custom-threshold errors now say which threshold is wrong; limit notes on V_CC and R₁.

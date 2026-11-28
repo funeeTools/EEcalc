@@ -1,6 +1,7 @@
 /** Skin depth percentage — calculator definition (inputs, solve-for, report). DOM-free. */
 
-import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
+import type { CalcDef, CalcReport, ErrorDetailItem, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
+import { InputError, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_FREQ, U_LEN_PCB, U_THICK, withDefault } from '@/core/unitsets';
@@ -178,48 +179,90 @@ function logspace(a: number, b: number, n: number): number[] {
   return Array.from({ length: n }, (_, i) => a * (b / a) ** (i / (n - 1)));
 }
 
-function fail(s: SdpState, key: SdpSolve, why: string, display: string): CalcReport {
-  return {
-    calc: ID, ok: true, solveFor: s.solveFor, warnings: [why], notes: [], graphs: [], tables: [],
-    status: { text: 'NO SOLUTION', tone: 'fail' },
-    results: [{ key, label: { p: 'Share within x', x: 'Depth', f: 'Frequency' }[key], value: null, display, primary: true, solved: true }],
-  };
+/** No answer for these (valid) inputs: short message + Notes explanation (style guide §5b). */
+function fail(s: SdpState, msg: string, detail: ErrorDetailItem[]): CalcReport {
+  return failReport(ID, msg, detail, { solveFor: s.solveFor });
 }
 
+const NAME = { f: 'Frequency', x: 'Depth from surface', p: 'Share within x', t: 'Copper thickness', w: 'Trace width', rho20: 'Resistivity at 20 °C', alpha: 'Tempco at 20 °C', tC: 'Conductor temperature' } as const;
+const SKIN = (what: string) =>
+  `At high frequency the current crowds towards the copper surface: its density falls by e (to 37 %) every skin depth δ, and δ shrinks as the frequency rises. The share of the ${what} within a depth x of the surface is:`;
+const SHARE_EQ = (loss: boolean) => ({ eq: loss ? 'p = 1 − e^(−2x/δ),  δ = √(ρ / (π f μ₀))' : 'p = 1 − e^(−x/δ),  δ = √(ρ / (π f μ₀))' });
+
 export function compute(st: SdpState): CalcReport {
+  try {
+    return run(st);
+  } catch (e) {
+    return { ...errorReport(ID, e), solveFor: st.solveFor };
+  }
+}
+
+function run(st: SdpState): CalcReport {
   for (const k of ['f', 'x', 'p', 't', 'w', 'rho20', 'alpha', 'tC'] as const)
-    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new Error(`${k} must be a finite number.`);
-  if (!['p', 'x', 'f'].includes(st.solveFor)) throw new Error('solveFor must be p, x or f.');
-  if (!['micro', 'strip', 'iso'].includes(st.ret)) throw new Error('Return path must be "micro", "strip" or "iso".');
-  if (st.count !== 'current' && st.count !== 'loss') throw new Error('count must be "current" or "loss".');
-  if (st.model !== 'layer' && st.model !== 'exact') throw new Error('model must be "layer" or "exact".');
+    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new InputError(`${NAME[k]} is not a number.`, [`${NAME[k]} needs a finite number, such as 1 GHz, 5 µm or 90.`]);
+  if (!['p', 'x', 'f'].includes(st.solveFor)) throw new InputError(`Unknown solve-for choice "${String(st.solveFor)}".`, ['Click ◎ beside the share, the depth or the frequency to choose what to solve for.']);
+  if (!['micro', 'strip', 'iso'].includes(st.ret)) throw new InputError(`Unknown return path "${String(st.ret)}".`, ['Choose microstrip, stripline or an isolated conductor from the list.']);
+  if (st.count !== 'current' && st.count !== 'loss') throw new InputError(`Unknown share choice "${String(st.count)}".`, ['Choose whether the share counts current or loss.']);
+  if (st.model !== 'layer' && st.model !== 'exact') throw new InputError(`Unknown model "${String(st.model)}".`, ['Choose the uniform-layer or the exact model.']);
   const s: SdpState = { ...st };
-  if (!(s.t > 0) || !(s.w > 0)) throw new Error('Copper thickness and width must be > 0.');
-  if (!(s.rho20 > 0)) throw new Error('Resistivity must be > 0.');
-  if (s.alpha < 0) throw new Error('The tempco must be ≥ 0.');
+  if (!(s.t > 0)) throw new InputError('Copper thickness must be more than 0.', ['Enter the copper thickness of the trace: 35 µm for 1 oz.']);
+  if (!(s.w > 0)) throw new InputError('Trace width must be more than 0.', ['A trace of zero width carries no current. Enter its width.']);
+  if (!(s.rho20 > 0)) throw new InputError('Resistivity at 20 °C must be more than 0.', ['Every real conductor has some resistance; copper is 17.24 nΩ·m (1.724 µΩ·cm). With 0 the skin depth would be zero.']);
+  if (s.alpha < 0) throw new InputError('Tempco at 20 °C cannot be negative.', ['Metals get more resistive as they warm: copper’s tempco is 0.00393 per °C. Enter 0 to ignore temperature.']);
   const rho = rhoAt(s.rho20, s.alpha, s.tC);
-  if (!(rho > 0)) throw new Error(`At ${s.tC} °C the linear tempco gives a resistivity ≤ 0: raise the temperature or lower α.`);
-  if (s.solveFor !== 'f' && !(s.f > 0)) throw new Error('Frequency must be > 0.');
-  if (s.solveFor !== 'x' && !(s.x > 0)) throw new Error('Depth must be > 0.');
+  if (!(rho > 0))
+    throw new InputError(`At the conductor temperature (${s.tC} °C) the tempco gives a resistivity of 0 or less.`, [
+      'The resistivity is scaled linearly from its 20 °C value:',
+      { eq: `ρ = ρ₂₀ × (1 + α (T − 20 °C)) = ${si(s.rho20, 'Ω·m', 3)} × (1 + ${s.alpha} × (${s.tC} − 20)) ≤ 0` },
+      `A straight line is only a good fit near room temperature. To fix it, raise the temperature above ${(20 - 1 / s.alpha).toFixed(0)} °C or use a smaller tempco.`,
+    ]);
+  if (s.solveFor !== 'f' && !(s.f > 0)) throw new InputError('Frequency must be more than 0.', ['At 0 Hz (DC) the current spreads evenly through the whole conductor, so there is no skin depth. Enter the signal frequency, such as 1 GHz.']);
+  if (s.solveFor !== 'x' && !(s.x > 0)) throw new InputError('Depth from surface must be more than 0.', ['The depth is how far into the copper the share is counted. With 0 the share is always 0 %. Enter a depth, such as 2 µm.']);
   const what = s.count === 'loss' ? 'loss' : 'current';
+  const loss = s.count === 'loss';
 
   // ── solve: closed-form inverses of p = 1 − e^(−m·x/δ(f))
   if (s.solveFor !== 'p') {
-    if (!(s.p > 0)) throw new Error('The target share p must be above 0 %.');
+    if (!(s.p > 0)) throw new InputError('Share within x must be more than 0 %.', [`When you solve for the depth or the frequency, the share is the target: how much of the ${what} must lie within the depth. Enter it, such as 90 %.`]);
     // 100 % is a legal value of p (the analysis reaches it in floating point at high f or deep x), but as a
     // target it needs an infinite depth or frequency. So a round trip from such a state reports no solution;
     // the mode-switch harness flags that as a low "roundtrip-error", which is expected here.
-    if (s.p >= 100) return fail(s, s.solveFor, `All (100 %) of the ${what} is only reached at infinite ${s.solveFor === 'x' ? 'depth' : 'frequency'}: ask for a share below 100 %, e.g. 99.9 %.`, s.solveFor === 'x' ? '∞' : '∞');
+    if (s.p >= 100)
+      return fail(s, `Holding all of the ${what} (100 %) within the depth would need an infinite ${s.solveFor === 'x' ? 'depth' : 'frequency'}.`, [
+        SKIN(what),
+        SHARE_EQ(loss),
+        `The exponential never reaches zero, so some ${what} always flows deeper than any finite depth, however high the frequency.`,
+        'To fix it, ask for a share below 100 %, such as 99 % or 99.9 %.',
+      ]);
     const p = s.p / 100;
     if (s.solveFor === 'x') {
       const x = depthFor(p, skinDepth(s.f, 1 / rho, 1), s.count);
-      if (x < LIM.x[0]) return fail(s, 'x', `${s.p} % of the ${what} lies within ${si(x, 'm', 3)} at ${fmtF(s.f)}, below the 10 nm this page accepts. Ask for a larger share or a lower frequency.`, '< 10 nm');
-      if (x > LIM.x[1]) return fail(s, 'x', `${s.p} % of the ${what} needs a depth of ${si(x, 'm', 3)} at ${fmtF(s.f)}, beyond the 10 mm this page accepts: at this frequency the current is spread through any PCB conductor.`, '> 10 mm');
+      const xd = [SKIN(what), SHARE_EQ(loss)];
+      if (x < LIM.x[0])
+        return fail(s, `${s.p} % of the ${what} lies within ${si(x, 'm', 3)} of the surface at this frequency (${fmtF(s.f)}), less than the 10 nm this page accepts.`, [
+          ...xd,
+          'Depths below 10 nm are thinner than the surface roughness and oxide of real copper, where the model no longer means anything. To fix it, ask for a larger share or use a lower frequency.',
+        ]);
+      if (x > LIM.x[1])
+        return fail(s, `${s.p} % of the ${what} needs a depth of ${si(x, 'm', 3)} at this frequency (${fmtF(s.f)}), more than the 10 mm this page accepts.`, [
+          ...xd,
+          'At this frequency the skin depth is larger than any PCB conductor is thick, so the current spreads through the whole copper. To fix it, ask for a smaller share or use a higher frequency.',
+        ]);
       s.x = x;
     } else {
       const f = freqFor(p, s.x, s.count, rho);
-      if (f < LIM.f[0]) return fail(s, 'f', `${s.p} % of the ${what} lies within ${si(s.x, 'm', 3)} already below 1 kHz (at ${si(f, 'Hz', 3)}). Every frequency from 1 kHz up meets it.`, '< 1 kHz');
-      if (f > LIM.f[1]) return fail(s, 'f', `${s.p} % of the ${what} within ${si(s.x, 'm', 3)} needs ${si(f, 'Hz', 3)}, above the 1 THz this page accepts. Ask for a smaller share or a larger depth.`, '> 1 THz');
+      if (f < LIM.f[0])
+        return fail(s, `${s.p} % of the ${what} lies within ${si(s.x, 'm', 3)} of the surface already at ${si(f, 'Hz', 3)}, below the 1 kHz this page accepts.`, [
+          SKIN(what),
+          SHARE_EQ(loss),
+          'The share grows with frequency, so every frequency from 1 kHz up meets it: the depth is not a limit here. Ask for a larger share or a smaller depth to find a frequency in range.',
+        ]);
+      if (f > LIM.f[1])
+        return fail(s, `${s.p} % of the ${what} within ${si(s.x, 'm', 3)} of the surface needs ${si(f, 'Hz', 3)}, more than the 1 THz this page accepts.`, [
+          SKIN(what),
+          SHARE_EQ(loss),
+          'Above 1 THz the copper no longer behaves as a simple conductor (and no PCB signal gets there). To fix it, ask for a smaller share or a larger depth.',
+        ]);
       s.f = f;
     }
   }
@@ -366,7 +409,7 @@ function graphs(s: SdpState, rho: number, delta: number, ratio: number): GraphSp
 
 export const def: CalcDef<SdpState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Skin depth δ = √(ρ/(π f μ0)) (Ramo, Whinnery & Van Duzer §3.16) with ρ(T) from IEC 60028; share of the current within depth x of a thick conductor 1 − e^(−x/δ) (loss: 1 − e^(−2x/δ)), inverted in closed form for x or f; Rac/Rdc of the trace from the uniform one-δ layer of the trace-resistance page or the exact one-dimensional solution F(Δ) = Δ(sinh 2Δ + sin 2Δ)/(cosh 2Δ − cos 2Δ) (Dowell, Proc. IEE 1966).',
   fields,

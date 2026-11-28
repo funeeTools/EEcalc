@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/skin-depth-percentage` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-skin-depth-percent.test.ts`
+**Id:** `pcb/skin-depth-percentage` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-skin-depth-percent.test.ts`
 
 ## Purpose and scope
 How much of a trace's copper carries the current at frequency f: skin depth δ, the share of the current (or the ohmic loss) within a depth x, the copper actually used, and R_ac/R_dc. Solve for the share p (analysis), the depth x, or the frequency f. Default: 1 GHz, 5 µm depth, 0.3 mm wide 1 oz microstrip, copper at 25 °C (aluminium is also offered).
@@ -42,3 +42,4 @@ Not covered: the plain skin depth of a wire (`skin-depth`), the trace's full DC/
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-25, reviewed 2026-11-25 (three text nits, one label overlap), fixed 2026-11-25.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); NO SOLUTION is now an error (ok: false) instead of a result with a warning.

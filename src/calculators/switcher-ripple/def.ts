@@ -1,7 +1,8 @@
 /** Switching regulator ripple — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import { invert } from '@/core/calc/solve';
-import type { CalcDef, CalcReport, GraphSpec, ResultItem } from '@/core/calc/types';
+import type { CalcDef, CalcReport, ErrorDetailItem, GraphSpec, ResultItem } from '@/core/calc/types';
+import { InputError, errorReport, failReport } from '@/core/calc/types';
 import { bracketE } from '@/core/eseries';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
@@ -89,7 +90,7 @@ const capSection = (side: 'Out' | 'In'): FieldSpec => {
     fields: [
       { kind: 'number', key: `c${side}`, symbol: `C_${sub}`, label: 'Capacitance each', units: U_CAP_U, unitKey: `c${side}Unit`, solvable: true, min: 1e-12, max: 1, help: 'Rated (nominal) value of one capacitor. The effective bank is n·C·(DC-bias retention).' },
       { kind: 'number', key: `n${side}`, symbol: `n_${sub}`, label: 'Number in parallel', min: 1, max: 1000, integer: true, help: 'Identical parts in parallel: C adds, ESR and ESL divide (if each part has its own low-inductance path to the plane).' },
-      { kind: 'number', key: `bias${side}`, symbol: `k_DC`, label: 'Retained at DC bias', suffix: '%', min: 1, max: 100, help: `Share of the rated capacitance left at ${o ? 'Vout' : 'Vin'}, read from the maker’s DC-bias curve (Murata SimSurfing, TDK, Samsung, KEMET tools). Class-II ceramics (X5R/X7R) in small cases often keep only 30–70 % at half their rated voltage; film, polymer and C0G parts ≈ 100 %.` },
+      { kind: 'number', key: `bias${side}`, symbol: `k_DC`, label: 'Retained at DC bias', suffix: '%', min: 1, max: 100, limitNote: 'DC bias can only reduce a capacitor’s value, so at most 100 % of the rated capacitance is left.', help: `Share of the rated capacitance left at ${o ? 'Vout' : 'Vin'}, read from the maker’s DC-bias curve (Murata SimSurfing, TDK, Samsung, KEMET tools). Class-II ceramics (X5R/X7R) in small cases often keep only 30–70 % at half their rated voltage; film, polymer and C0G parts ≈ 100 %.` },
       { kind: 'number', key: `esr${side}`, symbol: `ESR_${sub}`, label: 'ESR each', units: U_MOHM, unitKey: `esr${side}Unit`, solvable: true, min: 0, max: 100, help: 'At the switching frequency (from the impedance/ESR curve). MLCC: a few mΩ; polymer: 5–40 mΩ; wet aluminium: 20 mΩ – 2 Ω.' },
       { kind: 'number', key: `esl${side}`, symbol: `ESL_${sub}`, label: 'ESL each', unit: 'H', min: 0, max: 1e-6, help: 'Series inductance including the mounting (pads, vias). 0402–1206 MLCC: about 0.3–1.2 nH mounted; SMD polymer/aluminium: 1–5 nH.' },
       {
@@ -155,34 +156,83 @@ export const capNet = (s: RippleState, side: 'Out' | 'In'): CapNet => {
 const LABEL: Record<string, string> = { cOut: 'Output capacitance each', esrOut: 'Output ESR each', cIn: 'Input capacitance each', esrIn: 'Input ESR each' };
 const TOPO: Record<Topology, string> = { buck: 'buck', boost: 'boost', buckboost: 'inverting buck-boost' };
 
+const ID = 'power/switching-regulator-ripple';
+const NAME: Record<string, string> = {
+  vin: 'Input voltage', vout: 'Output voltage', iout: 'Output current', fsw: 'Switching frequency', l: 'Inductance', tr: 'Current transition time',
+  cOut: 'Output capacitance', nOut: 'Number of output capacitors', biasOut: 'Output capacitance retained at DC bias', esrOut: 'Output capacitor ESR', eslOut: 'Output capacitor ESL', dvOut: 'Output ripple',
+  cIn: 'Input capacitance', nIn: 'Number of input capacitors', biasIn: 'Input capacitance retained at DC bias', esrIn: 'Input capacitor ESR', eslIn: 'Input capacitor ESL', dvIn: 'Input ripple',
+};
+const POSITIVE: Record<string, string> = {
+  vin: 'The input voltage sets the inductor ripple and the duty cycle; with 0 V there is nothing to convert.',
+  vout: 'Enter the size of the output voltage (for the inverting buck-boost, too); it sets the duty cycle.',
+  iout: 'The capacitor currents are worked out from the load current; for a light-load check enter a small current.',
+  fsw: 'The capacitors charge and discharge once per switching period, so the ripple depends on the frequency.',
+  l: 'The inductor sets the ripple current; with 0 H it would be infinite.',
+  tr: 'The current transition time sets the height of the ESL spikes (ESL × I / t). An instant step would make them infinite; 1–20 ns is typical.',
+  cOut: 'The output capacitors absorb the ripple current; with no capacitance the ripple would be unbounded.',
+  cIn: 'The input capacitors supply the pulsed switch current; with no capacitance the input ripple would be unbounded.',
+  dvOut: 'Zero ripple would need an infinite capacitor with no ESR or ESL. Enter the peak-to-peak ripple the load can accept, such as 10 mV.',
+  dvIn: 'Zero ripple would need an infinite capacitor with no ESR or ESL. Enter the peak-to-peak input ripple you can accept, such as 100 mV.',
+};
+const RIPPLE_PARTS = 'The ripple current flows through the capacitor bank and makes three parts of ripple: the charge on the capacitance (smaller with more capacitance), the drop across the ESR, and spikes across the ESL at each current step. Only the first part shrinks as the capacitance grows:';
+const RIPPLE_EQ = { eq: 'ΔV ≈ ΔQ / C + ESR × ΔI + ESL × I / t_tr' };
+
 export function compute(st: RippleState): CalcReport {
+  try {
+    return run(st);
+  } catch (err) {
+    return errorReport(ID, err);
+  }
+}
+
+function run(st: RippleState): CalcReport {
   const num = ['vin', 'vout', 'iout', 'fsw', 'l', 'tr', 'cOut', 'nOut', 'biasOut', 'esrOut', 'eslOut', 'dvOut', 'cIn', 'nIn', 'biasIn', 'esrIn', 'eslIn', 'dvIn'] as const;
-  for (const k of num) if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new Error(`${k} must be a finite number.`);
-  if (!(st.vin > 0) || !(st.vout > 0) || !(st.iout > 0) || !(st.fsw > 0) || !(st.l > 0) || !(st.tr > 0)) throw new Error('Vin, |Vout|, Iout, fsw, L and t_tr must be > 0.');
-  if (st.topo === 'buck' && st.vout >= st.vin) throw new Error(`A buck steps down: Vout (${si(st.vout, 'V', 3)}) must be below Vin (${si(st.vin, 'V', 3)}).`);
-  if (st.topo === 'boost' && st.vout <= st.vin) throw new Error(`A boost steps up: Vout (${si(st.vout, 'V', 3)}) must be above Vin (${si(st.vin, 'V', 3)}).`);
-  for (const k of ['nOut', 'nIn'] as const) if (!(st[k] >= 1)) throw new Error('The capacitor count must be ≥ 1.');
-  for (const k of ['biasOut', 'biasIn'] as const) if (!(st[k] > 0 && st[k] <= 100)) throw new Error('DC-bias retention must be in 1–100 %.');
-  for (const k of ['esrOut', 'esrIn', 'eslOut', 'eslIn'] as const) if (st[k] < 0) throw new Error(`${k} must be ≥ 0.`);
-  if (!OUT_SOLVES.includes(st.solveFor) && !IN_SOLVES.includes(st.solveFor) && st.solveFor !== 'dvOut') throw new Error('Unknown solve-for option.');
-  if (st.solveFor !== 'cOut' && !(st.cOut > 0)) throw new Error('Output capacitance must be > 0.');
-  if (st.solveFor !== 'cIn' && !(st.cIn > 0)) throw new Error('Input capacitance must be > 0.');
-  if (OUT_SOLVES.includes(st.solveFor) && !(st.dvOut > 0)) throw new Error('Target output ripple must be > 0.');
-  if (IN_SOLVES.includes(st.solveFor) && !(st.dvIn > 0)) throw new Error('Target input ripple must be > 0.');
+  for (const k of num) if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new InputError(`${NAME[k]} is not a number.`, [`${NAME[k]} needs a finite number, such as 12, 22µ or 500k.`]);
+  const needPos = (k: keyof typeof POSITIVE) => {
+    if (!((st as any)[k] > 0)) throw new InputError(`${NAME[k]} must be more than 0.`, [POSITIVE[k]]);
+  };
+  for (const k of ['vin', 'vout', 'iout', 'fsw', 'l', 'tr'] as const) needPos(k);
+  if (st.topo === 'buck' && st.vout >= st.vin)
+    throw new InputError(`Output voltage (${si(st.vout, 'V', 3)}) must be lower than the input voltage (${si(st.vin, 'V', 3)}) for a buck converter.`, [
+      'A buck converter steps down: its output is the input times the duty cycle, and the duty cycle cannot exceed 100 %.',
+      { eq: 'V_out = D × V_in' },
+      'To fix it, lower the output voltage or raise the input, or choose the boost topology for an output above the input.',
+    ]);
+  if (st.topo === 'boost' && st.vout <= st.vin)
+    throw new InputError(`Output voltage (${si(st.vout, 'V', 3)}) must be higher than the input voltage (${si(st.vin, 'V', 3)}) for a boost converter.`, [
+      'A boost converter steps up: its output is the input divided by the off-time fraction, which is at most 1, so the output is never below the input (the diode would simply conduct straight through).',
+      { eq: 'V_out = V_in / (1 − D)' },
+      'To fix it, raise the output voltage or lower the input, or choose the buck topology for an output below the input.',
+    ]);
+  for (const k of ['nOut', 'nIn'] as const)
+    if (!(st[k] >= 1)) throw new InputError(`${NAME[k]} must be 1 or more.`, ['The bank is that many identical capacitors in parallel, so it needs at least one.']);
+  for (const k of ['biasOut', 'biasIn'] as const)
+    if (!(st[k] > 0 && st[k] <= 100))
+      throw new InputError(`${NAME[k]} (${+st[k].toPrecision(4)} %) must be more than 0 % and at most 100 %.`, ['This is the share of the rated capacitance left at the working voltage, read from the maker’s DC-bias curve. Bias can only reduce the capacitance, so it is at most 100 %; class-II ceramics often keep 30–70 %.']);
+  for (const k of ['esrOut', 'esrIn', 'eslOut', 'eslIn'] as const)
+    if (st[k] < 0) throw new InputError(`${NAME[k]} cannot be negative.`, ['A real capacitor has some series resistance and inductance; 0 means an ideal part. Take the values at the switching frequency from the datasheet.']);
+  if (!OUT_SOLVES.includes(st.solveFor) && !IN_SOLVES.includes(st.solveFor) && st.solveFor !== 'dvOut')
+    throw new InputError(`Unknown solve-for choice "${String(st.solveFor)}".`, ['Click ◎ beside a capacitance or ESR to choose what to solve for.']);
+  if (st.solveFor !== 'cOut') needPos('cOut');
+  if (st.solveFor !== 'cIn') needPos('cIn');
+  if (OUT_SOLVES.includes(st.solveFor)) needPos('dvOut');
+  if (IN_SOLVES.includes(st.solveFor)) needPos('dvIn');
 
   const s: RippleState = { ...st };
   const warnings: string[] = [];
   const notes: string[] = [];
   const cv = converter({ topo: s.topo, vin: s.vin, vout: s.vout, iout: s.iout, fsw: s.fsw, l: s.l, tr: s.tr });
-  const report: CalcReport = { calc: 'power/switching-regulator-ripple', ok: true, solveFor: s.solveFor, results: [], graphs: [], tables: [], warnings, notes };
+  const report: CalcReport = { calc: ID, ok: true, solveFor: s.solveFor, results: [], graphs: [], tables: [], warnings, notes };
   const rip = (side: 'Out' | 'In', patch: Partial<RippleState> = {}) => {
     const x = { ...s, ...patch };
     return capRipple(side === 'Out' ? cv.out : cv.in, cv.T, capNet(x, side));
   };
 
   // ── solve
+  const fail = (msg: string, detail: ErrorDetailItem[]) => failReport(ID, msg, detail, { solveFor: s.solveFor });
   if (s.solveFor !== 'dvOut') {
     const side: 'Out' | 'In' = OUT_SOLVES.includes(s.solveFor) ? 'Out' : 'In';
+    const which = side === 'Out' ? 'output' : 'input';
     const target = side === 'Out' ? s.dvOut : s.dvIn;
     const key = s.solveFor as 'cOut' | 'esrOut' | 'cIn' | 'esrIn';
     const g = (x: number) => rip(side, { [key]: x }).pp;
@@ -194,8 +244,17 @@ export function compute(st: RippleState): CalcReport {
       const roots = r.roots.filter((x) => Math.abs(g(x) - target) <= 1e-7 * target);
       if (!roots.length) {
         const floor = g(1e9); // C → ∞: ESR and ESL only
-        if (target <= floor * (1 + 1e-6)) return noSolution(report, key, `The ESR and ESL alone give ${si(floor, 'V', 3)} of ${side === 'Out' ? 'output' : 'input'} ripple. Lower the ESR/ESL (more parts in parallel, a lower-ESR type) to get below that.`);
-        return noSolution(report, key, `No capacitance in 1 pF – 1 F gives ${si(target, 'V', 3)} (closest ${si(r.closestValue, 'V', 3)}).`);
+        if (target <= floor * (1 + 1e-6))
+          return fail(`The capacitor ESR and ESL alone give more ${which} ripple (${si(floor, 'V', 3)}) than the target (${si(target, 'V', 3)}).`, [
+            RIPPLE_PARTS,
+            RIPPLE_EQ,
+            `Even with unlimited capacitance the ESR and ESL leave ${si(floor, 'V', 3)}. To fix it, put more parts in parallel (ESR and ESL divide), use a lower-ESR type, or accept at least ${si(floor, 'V', 3)} of ripple.`,
+          ]);
+        return fail(`No capacitance from 1 pF to 1 F gives a ${which} ripple of ${si(target, 'V', 3)} (the closest is ${si(r.closestValue, 'V', 3)}).`, [
+          RIPPLE_PARTS,
+          RIPPLE_EQ,
+          r.closestValue > target ? 'Even 1 F per part leaves more ripple than the target. To fix it, lower the ripple current (a larger inductor or a higher frequency) or the ESR, or accept more ripple.' : 'Even 1 pF per part gives less ripple than the target, so any capacitor meets it. To fix it, ask for less ripple.',
+        ]);
       }
       s[key] = Math.min(...roots);
     } else {
@@ -221,11 +280,21 @@ export function compute(st: RippleState): CalcReport {
         }
         gMin = Math.min(gMin, g((a + b) / 2));
       }
-      if (target < gMin * (1 - 1e-9)) return noSolution(report, key, `No ESR gets below ${si(gMin, 'V', 3)} of ripple (the capacitance and ESL set that floor${kMin > 0 ? `, lowest near ${si(grid[kMin], 'Ω', 2)} per part` : ' at zero ESR'}). Add capacitance (or lower the ESL) to reach ${si(target, 'V', 3)}.`);
+      if (target < gMin * (1 - 1e-9))
+        return fail(`No ESR gets the ${which} ripple below ${si(gMin, 'V', 3)}: the capacitance and ESL alone give more than the target (${si(target, 'V', 3)}).`, [
+          RIPPLE_PARTS,
+          RIPPLE_EQ,
+          `Even ${kMin > 0 ? `the best ESR (about ${si(grid[kMin], 'Ω', 2)} per part)` : 'zero ESR'} leaves ${si(gMin, 'V', 3)}. To fix it, add capacitance or lower the ESL (more parts in parallel, smaller cases close to the switch), or accept more ripple.`,
+        ]);
       const r = invert(g, target, { lo: 1e-9, hi: 100, log: true, samples: 160 });
       const roots = r.roots.filter((x) => Math.abs(g(x) - target) <= 1e-7 * target);
       if (!roots.length) {
-        if (g(100) <= target) return noSolution(report, key, `Any ESR up to 100 Ω meets ${si(target, 'V', 3)}; the ESR does not limit this design.`);
+        if (g(100) <= target)
+          return fail(`Any ESR up to 100 Ω keeps the ${which} ripple below the target (${si(target, 'V', 3)}): the ESR does not limit this design.`, [
+            RIPPLE_PARTS,
+            RIPPLE_EQ,
+            'Even 100 Ω per part, the largest value this calculator accepts, meets the target, so there is no largest ESR to report. Choose the capacitor by its ripple-current rating instead, or ask for less ripple.',
+          ]);
         s[key] = 0; // the target is met only at (or numerically just above) zero ESR
       } else s[key] = Math.max(...roots);
     }
@@ -235,7 +304,12 @@ export function compute(st: RippleState): CalcReport {
   const ri = rip('In');
   if (s.solveFor === 'dvOut' || IN_SOLVES.includes(s.solveFor)) s.dvOut = ro.pp;
   if (!IN_SOLVES.includes(s.solveFor)) s.dvIn = ri.pp;
-  if (ro.pp > 1e6 || ri.pp > 1e6) throw new Error('The computed ripple exceeds 1 MV: the capacitance is far too small for this converter.');
+  if (ro.pp > 1e6 || ri.pp > 1e6)
+    return fail(`The ${ro.pp > 1e6 ? 'output' : 'input'} ripple would be more than 1 MV: the ${ro.pp > 1e6 ? 'output' : 'input'} capacitance is far too small for this converter.`, [
+      RIPPLE_PARTS,
+      RIPPLE_EQ,
+      'Such a ripple means the capacitor cannot hold its voltage at all, and the small-ripple model no longer applies. To fix it, check the capacitance and the current for a missing prefix (µ, n, p): a few µF to a few hundred µF is typical.',
+    ]);
 
   // ── warnings
   if (cv.dIL / 2 > cv.iLavg)
@@ -309,13 +383,6 @@ export function compute(st: RippleState): CalcReport {
   return report;
 }
 
-function noSolution(report: CalcReport, key: string, msg: string): CalcReport {
-  report.warnings.push(msg);
-  report.status = { text: 'NO SOLUTION', tone: 'fail' };
-  report.results.push({ key, label: LABEL[key] ?? key, value: null, display: '—', primary: true, solved: true });
-  return report;
-}
-
 function waveGraph(id: string, title: string, s: RippleState, cv: Converter, side: 'Out' | 'In'): GraphSpec {
   const w = rippleWave(side === 'Out' ? cv.out : cv.in, cv.T, capNet(s, side));
   return {
@@ -366,7 +433,7 @@ function graphs(s: RippleState, cv: Converter, ro: Ripple): GraphSpec[] {
 
 export const def: CalcDef<RippleState> = {
   id: 'power/switching-regulator-ripple',
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Ideal CCM buck, boost and inverting buck-boost (Erickson & Maksimović ch. 2) with the capacitor as C_eff + ESR + ESL: the input and output capacitor currents are piecewise linear (finite current transition time), and the ripple v = q/C + ESR·i + ESL·di/dt is evaluated exactly per piece; the capacitive, ESR and ESL parts match TI SLVA477/SLVA372/SLVA630. C_eff = n·C·(DC-bias retention). C and ESR are solved by root finding on the exact ripple.',
   fields,

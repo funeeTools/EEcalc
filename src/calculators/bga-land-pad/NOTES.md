@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/bga-land-pad` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-bga-land-pad.test.ts`
+**Id:** `pcb/bga-land-pad` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-bga-land-pad.test.ts`
 
 ## Purpose and scope
 BGA land (pad) diameter from the ball, or a check of an existing land (its percentage, judged against the table's land variation); NSMD or SMD mask opening; mask web; traces between lands. Rules: IPC-7351B tables, IPC-7352 levels A/B/C, match the package pad (TI), or custom. The IPC table at the chosen pitch is shown, with TI's Table 2-1.
@@ -41,6 +41,8 @@ Not covered: stencil apertures (`pcb/solder-paste`), via-in-pad drill, dog-bone 
 - A 0.42 mm land under a non-collapsing 0.45 mm ball showed "below the range" although the printed table accepts it → the correction is stated on the page.
 - Package-pad rule used 100 % for NSMD where TI says about 90 %. Fixed.
 - Section had no ENIG layer and a different scale from the top view without saying so. Fixed.
+- Custom rule with a land change of 20000 % (solve land): the error blamed "the package pad", which the custom rule does not use. Fixed 2026-11-28.
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-25, reviewed and fixed 2026-11-25 (mask web, informational range, 90 % NSMD, table correction stated, ENIG layer).
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: an out-of-range custom land change was reported as a package-pad problem.

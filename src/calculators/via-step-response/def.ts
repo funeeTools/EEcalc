@@ -1,7 +1,7 @@
 /** Via step response — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import { brent } from '@/core/calc/solve';
-import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, emptyReport, errorReport } from '@/core/calc/types';
+import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, InputError, emptyReport, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_LEN_PCB } from '@/core/unitsets';
@@ -75,15 +75,27 @@ export const defaults = (): StepState => ({
   lForm: 'johnson',
 });
 
+/** Plain-English reasons for the input limits: the field's limitNote and the Notes explanation (style guide §5b). */
+const WHY = {
+  z0: 'The line impedance is that of the traces either side of the via: 50 Ω single-ended is the most common, 10–200 Ω covers every practical trace.',
+  tr: 'The rise time is how long the incoming edge takes from 10 % to 90 %. A zero rise time is an ideal step, which the lumped model cannot represent; 1 ps to 10 ns covers real signals.',
+  budget: 'The budget is how much the via may slow the edge, as a percentage of the input rise time. With no slowdown allowed, no real via passes.',
+  h: 'A through via is as long as the board is thick; 1.6 mm is the most common board.',
+  d: 'The drill is the barrel diameter; with no hole there is no via.',
+  pad: 'The pad is the copper ring on the signal layer that the hole is drilled through, so it must be larger than the drill.',
+  Da: 'The antipad is the clearance hole in the planes around the via pad. It must be larger than the pad, or the pad would touch, and short to, the plane.',
+  er: 'The permittivity of any material is at least 1, the value of vacuum. FR-4 is about 4–4.6.',
+} as const;
+
 const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Line & edge',
     note: 'Click ◎ on t_r or D_ap to meet the slowdown budget.',
     fields: [
-      { kind: 'number', key: 'z0', symbol: 'Z₀', label: 'Line impedance', unit: 'Ω', min: 10, max: 200, help: 'Characteristic impedance of the traces on both sides of the via; the source and the load are matched to it.' },
-      { kind: 'number', key: 'tr', symbol: 't_r', label: 'Input rise time', units: U_TIME, unitKey: 'trUnit', min: TR_MIN, max: TR_MAX, solvable: true, help: '10–90 % rise time of the incident edge (a linear ramp). Solving gives the fastest edge whose slowdown stays within the budget.' },
-      { kind: 'number', key: 'budget', symbol: 'ε_max', label: 'Slowdown budget', suffix: '%', min: 0.01, max: 1000, help: 'Allowed increase of the 10–90 % rise time through the via, (t_r,out − t_r)/t_r. The pass/fail limit, and the target when solving for t_r or D_ap.' },
+      { kind: 'number', key: 'z0', symbol: 'Z₀', label: 'Line impedance', unit: 'Ω', min: 10, max: 200, limitNote: WHY.z0, help: 'Characteristic impedance of the traces on both sides of the via; the source and the load are matched to it.' },
+      { kind: 'number', key: 'tr', symbol: 't_r', label: 'Input rise time', units: U_TIME, unitKey: 'trUnit', min: TR_MIN, max: TR_MAX, limitNote: WHY.tr, solvable: true, help: '10–90 % rise time of the incident edge (a linear ramp). Solving gives the fastest edge whose slowdown stays within the budget.' },
+      { kind: 'number', key: 'budget', symbol: 'ε_max', label: 'Slowdown budget', suffix: '%', min: 0.01, max: 1000, limitNote: WHY.budget, help: 'Allowed increase of the 10–90 % rise time through the via, (t_r,out − t_r)/t_r. The pass/fail limit, and the target when solving for t_r or D_ap.' },
       { kind: 'number', key: 'slow', symbol: 'ε', label: 'Edge slowdown', suffix: '%', output: true, min: -100, max: 1e6, help: 'Simulated increase of the 10–90 % rise time through the via. Always computed; equal to the budget when solving for t_r or D_ap.' },
     ],
   },
@@ -91,12 +103,12 @@ const fields: FieldSpec[] = [
     kind: 'section',
     title: 'Via',
     fields: [
-      { kind: 'number', key: 'h', symbol: 'h', label: 'Via length (board)', units: U_LEN_PCB, unitKey: 'hUnit', min: 50e-6, max: 10e-3, help: 'Barrel length; for a through via the board thickness, which is also T in Johnson’s capacitance formula.' },
-      { kind: 'number', key: 'd', symbol: 'd', label: 'Drill diameter', units: U_LEN_PCB, unitKey: 'dUnit', min: 50e-6, max: 6e-3, help: 'Barrel diameter in the inductance formula.' },
-      { kind: 'number', key: 'pad', symbol: 'D_pad', label: 'Pad diameter (D₁)', units: U_LEN_PCB, unitKey: 'padUnit', min: 0.1e-3, max: 10e-3, help: 'Pad on the signal layers: D₁ in Johnson’s capacitance formula.' },
-      { kind: 'number', key: 'Da', symbol: 'D_ap', label: 'Antipad (D₂)', units: U_LEN_PCB, unitKey: 'DaUnit', min: 0.1e-3, max: DA_MAX, solvable: true, help: 'Clearance hole in the planes: D₂ in Johnson’s capacitance formula. Solving gives the smallest antipad that meets the slowdown budget.' },
+      { kind: 'number', key: 'h', symbol: 'h', label: 'Via length (board)', units: U_LEN_PCB, unitKey: 'hUnit', min: 50e-6, max: 10e-3, limitNote: WHY.h, help: 'Barrel length; for a through via the board thickness, which is also T in Johnson’s capacitance formula.' },
+      { kind: 'number', key: 'd', symbol: 'd', label: 'Drill diameter', units: U_LEN_PCB, unitKey: 'dUnit', min: 50e-6, max: 6e-3, limitNote: WHY.d, help: 'Barrel diameter in the inductance formula.' },
+      { kind: 'number', key: 'pad', symbol: 'D_pad', label: 'Pad diameter (D₁)', units: U_LEN_PCB, unitKey: 'padUnit', min: 0.1e-3, max: 10e-3, limitNote: WHY.pad, help: 'Pad on the signal layers: D₁ in Johnson’s capacitance formula.' },
+      { kind: 'number', key: 'Da', symbol: 'D_ap', label: 'Antipad (D₂)', units: U_LEN_PCB, unitKey: 'DaUnit', min: 0.1e-3, max: DA_MAX, limitNote: WHY.Da, solvable: true, help: 'Clearance hole in the planes: D₂ in Johnson’s capacitance formula. Solving gives the smallest antipad that meets the slowdown budget.' },
       { kind: 'select', key: 'material', label: 'Laminate', options: Object.keys(MATERIALS), apply: (v, s) => setMaterial(s as StepState, v) },
-      { kind: 'number', key: 'er', symbol: 'εᵣ', label: 'Permittivity', min: 1, max: 20, help: 'Relative permittivity (Dk) of the laminate around the via.' },
+      { kind: 'number', key: 'er', symbol: 'εᵣ', label: 'Permittivity', min: 1, max: 20, limitNote: WHY.er, help: 'Relative permittivity (Dk) of the laminate around the via.' },
     ],
   },
   {
@@ -133,14 +145,10 @@ const fLen = (m: number) => si(m, 'm', 4);
 const fT = (t: number) => si(t, 's', 4);
 const pct = (x: number) => `${(x * 100).toPrecision(3)} %`;
 
-function num(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
-  if (!(v > 0)) throw new Error(`${name} must be > 0.`);
+function num(name: string, v: unknown, why: string): number {
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 50, 100p or 0.3m.`]);
+  if (!(v > 0)) throw new InputError(`${name} must be more than 0.`, [why]);
   return v;
-}
-
-function fail(msg: string, s: StepState): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
 }
 
 export interface ViaLC {
@@ -182,21 +190,27 @@ export function compute(st: StepState): CalcReport {
 function run(st: StepState): CalcReport {
   const s: StepState = { ...st };
   const k = s.solveFor;
-  if (!['slow', 'tr', 'Da'].includes(k)) throw new Error('solveFor must be slow, tr or Da.');
-  if (!TOPS.includes(s.topology)) throw new Error('Lumped model must be pi, tee, c or l.');
-  if (s.lForm !== 'johnson' && s.lForm !== 'rosa') throw new Error('Inductance formula must be johnson or rosa.');
-  num('Line impedance', s.z0);
-  if (k !== 'tr') num('Rise time', s.tr);
-  num('Slowdown budget', s.budget);
-  num('Via length', s.h);
-  num('Drill diameter', s.d);
-  num('Pad diameter', s.pad);
-  if (k !== 'Da') num('Antipad diameter', s.Da);
-  if (num('εr', s.er) < 1) throw new Error('εr must be ≥ 1.');
-  if (!(s.pad > s.d)) throw new Error(`Pad ${fLen(s.pad)} must be larger than the drill ${fLen(s.d)}.`);
+  if (!['slow', 'tr', 'Da'].includes(k)) throw new InputError(`Unknown solve-for choice "${String(k)}".`, ['Click ◎ beside the input rise time or the antipad to solve for it, or neither to analyse the via.']);
+  if (!TOPS.includes(s.topology)) throw new InputError(`Unknown lumped model "${String(s.topology)}".`, ['Choose π, T, C only or L only in the Lumped model box.']);
+  if (s.lForm !== 'johnson' && s.lForm !== 'rosa') throw new InputError(`Unknown inductance formula "${String(s.lForm)}".`, ['Choose Johnson & Graham or Rosa/Grover in the Inductance formula box.']);
+  num('Line impedance', s.z0, WHY.z0);
+  if (k !== 'tr') num('Input rise time', s.tr, WHY.tr);
+  num('Slowdown budget', s.budget, WHY.budget);
+  num('Via length', s.h, WHY.h);
+  num('Drill diameter', s.d, WHY.d);
+  num('Pad diameter', s.pad, WHY.pad);
+  if (k !== 'Da') num('Antipad', s.Da, WHY.Da);
+  if (num('Permittivity', s.er, WHY.er) < 1) throw new InputError('Permittivity must be at least 1.', [WHY.er]);
+  if (!(s.pad > s.d)) throw new InputError(`The pad (${fLen(s.pad)}) must be larger than the drill (${fLen(s.d)}).`, [WHY.pad, `To fix it, use a pad of at least ${fLen(s.d + 0.2e-3)} (a 0.1 mm ring each side of the drill), or a smaller drill.`]);
   // both thin-wire inductance forms need a barrel longer than it is wide: Rosa’s goes to zero at h/d ≈ 0.68 and Johnson’s
   // at 1/(4e) ≈ 0.09. One common floor (0.7) means switching the formula never turns a working page into an error.
-  if (!(s.h / s.d >= H_D_MIN)) throw new Error(`The via is too short for its drill (h/d = ${(s.h / s.d).toPrecision(3)} < ${H_D_MIN}): the thin-wire inductance formulas do not apply (Rosa’s reaches zero at h/d ≈ 0.68, Johnson’s at 0.09). Use a longer via or a smaller drill, or model it as a pad capacitance only.`);
+  if (!(s.h / s.d >= H_D_MIN))
+    throw new InputError(`The via (${fLen(s.h)} long) is too short for its drill (${fLen(s.d)}).`, [
+      'The via inductance comes from formulas for a thin straight wire, which assume the barrel is longer than it is wide:',
+      { eq: 'L = 5.08 × h × [ln(4h / d) ± 1] nH   (h and d in inches)' },
+      `As the via gets shorter the logarithm falls, and the formulas give zero and then negative inductance: Rosa’s form at a length of about 0.68 drills, Johnson’s at 0.09. Here the length is only ${(s.h / s.d).toPrecision(3)} drills, below the ${H_D_MIN} this page accepts for both.`,
+      `To fix it, use a via at least ${fLen(H_D_MIN * s.d)} long or a drill no larger than ${fLen(s.h / H_D_MIN)}. A via this short is mostly pad capacitance, which this page does not model on its own.`,
+    ]);
   const eps = s.budget / 100;
 
   // ── solve for the unknown on the simulated slowdown. A budget no edge or antipad in range meets is not an error
@@ -240,7 +254,7 @@ function run(st: StepState): CalcReport {
       // smallest antipad that meets the budget: the slowdown falls as the antipad opens and the capacitance drops (it
       // may rise again once the via turns inductive, so the first crossing is the answer)
       const lo = s.pad * (1 + 1e-6);
-      if (!(DA_MAX > lo)) return fail(`The ${fLen(s.pad)} pad leaves no antipad size up to ${fLen(DA_MAX)}.`, s);
+      if (!(DA_MAX > lo)) return failReport(ID, `The pad (${fLen(s.pad)}) is too large for any antipad up to ${fLen(DA_MAX)}.`, [WHY.Da, `To fix it, use a pad well below ${fLen(DA_MAX)}; a through-via pad is usually 0.5–1 mm.`], { solveFor: k });
       const N = 16;
       const grid = Array.from({ length: N + 1 }, (_, i) => lo * (DA_MAX / lo) ** (i / N));
       const g = (Da: number) => slowdown(s, { Da }) - eps;
@@ -269,11 +283,18 @@ function run(st: StepState): CalcReport {
       s.Da = root;
     }
   }
-  if (!(s.Da > s.pad)) throw new Error(`Antipad ${fLen(s.Da)} must be larger than the pad ${fLen(s.pad)}: Johnson’s capacitance needs D₂ > D₁.`);
+  if (!(s.Da > s.pad))
+    throw new InputError(`The antipad (${fLen(s.Da)}) must be larger than the pad (${fLen(s.pad)}).`, [
+      WHY.Da,
+      'The via capacitance is the pad facing the plane across the antipad gap; the smaller the gap, the larger the capacitance:',
+      { eq: 'C = 1.41 × ε_r × T × D₁ / (D₂ − D₁) pF   (inches)' },
+      `With the antipad no larger than the pad the gap is zero and the capacitance infinite. To fix it, use an antipad of at least ${fLen(s.pad + 0.2e-3)}; 0.2–0.5 mm more than the pad is usual.`,
+    ]);
 
   const { c, l } = viaLC(s);
   const m = stepResponse(s.topology, l, c, s.z0, s.tr);
-  if (!Number.isFinite(m.trOut)) throw new Error('The transmitted edge did not settle in the simulated window.');
+  if (!Number.isFinite(m.trOut))
+    throw new InputError('The transmitted edge did not settle in the simulated time.', ['The step is simulated over a window several times the rise time and the via time constants. Here the output never crossed 90 % of its final value in that window, so no output rise time can be measured.', 'This happens only for a via far outside the lumped model’s range. Check the inputs for a typing slip (a missing p or m), or use a slower edge.'], 'NO SOLUTION');
   return report(s, c, l, m, shortfall, solvedNote);
 }
 
@@ -443,7 +464,7 @@ function graphs(s: StepState, l: number, m: StepMetrics, slow: number): GraphSpe
 
 export const def: CalcDef<StepState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Johnson & Graham (High-Speed Digital Design §7.3–7.4) via capacitance 1.41·εr·h·D₁/(D₂ − D₁) pF and inductance 5.08·h·[ln(4h/d) ± 1] nH (or the Rosa/Grover partial form), single-pole rise estimates 2.2·C·Z₀/2 and 2.2·L/(2Z₀) added in quadrature; the lumped π, T, C or L network between matched Z₀ lines driven by a linear ramp, solved exactly as a state-space system (matrix exponential with first-order hold) for the transmitted edge and the TDR reflection; TDR area L/(2Z₀) − C·Z₀/2 (Agilent AN 1304-2). Fastest edge and smallest antipad for a slowdown budget by scan plus Brent on the simulated slowdown.',
   fields,

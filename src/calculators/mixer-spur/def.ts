@@ -1,7 +1,7 @@
 /** Mixer spur calculator — calculator definition (inputs, solve-for, report). DOM-free. */
 
-import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import type { CalcDef, CalcReport, ErrorDetailItem, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_FREQ } from '@/core/unitsets';
@@ -110,9 +110,18 @@ const fF = (f: number, d = 5) => si(f, 'Hz', d);
 type Tone3 = 'pass' | 'warn' | 'fail';
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 915M, 26M or 5.`]);
   return v;
 }
+
+const lower = (name: string) => (name.startsWith('LO') ? name : name.toLowerCase());
+const WANTED = 'A mixer multiplies the input by the LO, giving the sum and the difference of the two frequencies. The wanted output is one of them, set by the conversion direction and the LO side:';
+const WANTED_EQ: Record<string, string> = {
+  'down-low': 'f_out = f_in − f_LO',
+  'down-high': 'f_out = f_LO − f_in',
+  'up-low': 'f_out = f_LO + f_in  (LO below the output)',
+  'up-high': 'f_out = f_LO − f_in',
+};
 
 export function compute(st: MixState): CalcReport {
   try {
@@ -126,20 +135,24 @@ const NAME: Record<MixState['solveFor'], [string, string]> = { flo: ['LO frequen
 
 function run(st: MixState): CalcReport {
   const s: MixState = { ...st };
-  if (!['flo', 'fout', 'fin'].includes(s.solveFor)) throw new Error(`Unknown solve-for key "${String(s.solveFor)}".`);
-  if (!['down', 'up'].includes(s.conv) || !['low', 'high'].includes(s.side) || !['fixed', 'tuned'].includes(s.plan)) throw new Error('Unknown direction, LO side or LO plan.');
+  if (!['flo', 'fout', 'fin'].includes(s.solveFor)) throw new InputError(`Unknown solve-for choice "${String(s.solveFor)}".`, ['Click ◎ beside the LO frequency, the output centre or the input centre to choose what to solve for.']);
+  if (!['down', 'up'].includes(s.conv) || !['low', 'high'].includes(s.side) || !['fixed', 'tuned'].includes(s.plan))
+    throw new InputError('Unknown direction, LO side or LO plan.', ['The direction is down or up, the LO side low or high, and the LO plan fixed or tuned.']);
   const need = (k: 'fin' | 'fout' | 'flo') => (s.solveFor === k ? 0 : finite(NAME[k][0], s[k]));
   const fin0 = need('fin');
   const fout0 = need('fout');
   const flo0 = need('flo');
   const bin = finite('Input bandwidth', s.bin);
   const bout = finite('Output bandwidth', s.bout);
-  const N = finite('Order', s.order);
-  const margin = finite('Margin', s.margin);
-  if (!(bin > 0) || !(bout > 0)) throw new Error('Bandwidths must be > 0.');
-  if (!Number.isInteger(N) || N < 2 || N > 11) throw new Error('The highest order must be a whole number from 2 to 11.');
-  if (margin < 0) throw new Error('The near-band margin must be ≥ 0.');
-  const noSolution = (why: string): CalcReport => ({ ...emptyReport(ID), ok: false, error: why, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } });
+  const N = finite('Max order', s.order);
+  const margin = finite('Edge margin', s.margin);
+  const bw = ['The bandwidth is the width of the band around the centre frequency that the spur search covers; a band of zero width has no channels in it.'];
+  if (!(bin > 0)) throw new InputError('Input bandwidth must be more than 0.', bw);
+  if (!(bout > 0)) throw new InputError('Output bandwidth must be more than 0.', bw);
+  if (!Number.isInteger(N) || N < 2 || N > 11) throw new InputError(`Max order must be a whole number from 2 to 11 (not ${N}).`, ['A spur m × f_LO ± n × f_in has order m + n, a whole number. Order 2 is the wanted product itself; above 11 the spurs are usually far below the noise. Spur tables usually go to 5–7.']);
+  if (margin < 0) throw new InputError('Edge margin cannot be negative.', ['The edge margin flags spurs that land just outside the output band. Enter 0 to flag only spurs inside it.']);
+  const noSolution = (why: string, detail: ErrorDetailItem[]): CalcReport => failReport(ID, why, detail, { solveFor: s.solveFor });
+  const wantedEq = { eq: WANTED_EQ[`${s.conv}-${s.side}`] };
 
   // ── solve (exact inverses of the wanted-product relation)
   if (s.solveFor === 'flo') s.flo = loFor(s.conv, s.side, fin0, fout0);
@@ -148,19 +161,32 @@ function run(st: MixState): CalcReport {
   const bad = planProblem(s.conv, s.side, s.fin, s.fout, s.flo);
   if (bad) {
     const v = s[s.solveFor];
-    return noSolution(`${NAME[s.solveFor][1]} would be ${fF(v)}, but ${bad}. Change the frequencies, the direction or the LO side.`);
+    return noSolution(`The ${lower(NAME[s.solveFor][0])} would be ${fF(v)}, but ${bad}.`, [
+      WANTED,
+      wantedEq,
+      `With the other two frequencies you entered, this ${s.conv}-converter with ${s.side}-side LO has no valid plan. To fix it, change the frequencies, the conversion direction or the LO side.`,
+    ]);
   }
-  for (const k of ['fin', 'fout', 'flo'] as const) if (!(s[k] >= F_MIN && s[k] <= F_MAX)) return noSolution(`${NAME[k][1]} = ${fF(s[k])} is outside 1 kHz … 1 THz.`);
+  for (const k of ['fin', 'fout', 'flo'] as const)
+    if (!(s[k] >= F_MIN && s[k] <= F_MAX))
+      return noSolution(`The ${lower(NAME[k][0])} would be ${fF(s[k])}, outside the range this calculator accepts (1 kHz to 1 THz).`, [WANTED, wantedEq, 'To fix it, check the other two frequencies for a missing or extra prefix (k, M, G).']);
   const a = s.fin - bin / 2;
   const b = s.fin + bin / 2;
   const c = s.fout - bout / 2;
   const d = s.fout + bout / 2;
-  if (!(a > 0)) throw new Error(`The input band reaches ${fF(a)}: make B_in smaller than 2·f_in.`);
-  if (!(c > 0)) throw new Error(`The output band reaches ${fF(c)}: make B_out smaller than 2·f_out.`);
+  if (!(a > 0))
+    throw new InputError(`The input bandwidth (${fF(bin)}) is too wide for the input centre (${fF(s.fin)}): the band would reach down to ${fF(a)}.`, ['The band runs from the centre minus half the bandwidth to the centre plus half, and a frequency cannot be 0 or negative.', `To fix it, use an input bandwidth below ${fF(2 * s.fin)} (twice the centre).`]);
+  if (!(c > 0))
+    throw new InputError(`The output bandwidth (${fF(bout)}) is too wide for the output centre (${fF(s.fout)}): the band would reach down to ${fF(c)}.`, ['The band runs from the centre minus half the bandwidth to the centre plus half, and a frequency cannot be 0 or negative.', `To fix it, use an output bandwidth below ${fF(2 * s.fout)} (twice the centre).`]);
 
   const ws = wantedSign(s.conv, s.side);
   const law = loLaw(s.plan, s.conv, s.side, s.flo, s.fout);
-  if (s.plan === 'tuned' && !(Math.min(law[0] * a + law[1], law[0] * b + law[1]) > 0)) return noSolution(`Tuning across ${fF(a, 4)} … ${fF(b, 4)} would need a negative LO frequency. Narrow B_in or change the LO side.`);
+  if (s.plan === 'tuned' && !(Math.min(law[0] * a + law[1], law[0] * b + law[1]) > 0))
+    return noSolution(`Tuning across the input band (${fF(a, 4)} to ${fF(b, 4)}) would need a negative LO frequency.`, [
+      'With a tuned LO the LO follows the channel so that each channel lands on the same output frequency:',
+      wantedEq,
+      'At one end of this band that relation asks for an LO below 0 Hz, which does not exist. To fix it, narrow the input bandwidth or change the LO side.',
+    ]);
   const spurs = outputSpurs(N, ws, a, b, law, c, d, s.plan === 'tuned' ? bout : 0);
   const tone = (dist: number): Tone3 => (dist === 0 ? 'fail' : dist < margin ? 'warn' : 'pass');
   const inBand = spurs.filter((x) => x.dist === 0);
@@ -394,7 +420,7 @@ function graphs(s: MixState, N: number, ws: 1 | -1, law: [number, number], a: nu
 
 export const def: CalcDef<MixState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method: 'All products |m·f_LO ± n·f_in| with m + n ≤ N, swept over the input band (fixed LO) or with the LO tracking the channel (tuned), checked against the output band; input-referred responses f = (m·f_LO ± f_out)/n (Henderson & Camargo 2013; Pozar 4th ed. ch. 13; Rohde et al., Communications Receivers, 2017). Frequencies only, no spur levels.',
   fields,
   defaults,

@@ -1,7 +1,7 @@
 /** Wire Gauge — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport, type ErrorDetailItem } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_LEN } from '@/core/unitsets';
@@ -118,9 +118,12 @@ const fields: FieldSpec[] = [
 const fmtD = (d: number) => `${si(d, 'm', 4)} (${(d / 0.0254).toPrecision(4)} in)`;
 const fmtA = (a: number) => `${Number((a * 1e6).toPrecision(4))} mm²`;
 const fin = (name: string, v: unknown) => {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 12, 2.5 or 3.`]);
   return v;
 };
+const DROP = 'The wire is a resistor: its resistance grows with length and falls with cross-section, and the load current through it drops a voltage that the load never gets:';
+const DROP_EQ = { eq: 'ΔV = I × ρ × (loop × ℓ) / A' };
+const THICKER = 'To fix it, run two or more conductors in parallel, shorten the run, raise the supply voltage (the same power then needs less current), or accept a larger drop.';
 
 interface Run {
   rpm: number;
@@ -145,17 +148,19 @@ export function compute(st: WireState): CalcReport {
 
 function run(st: WireState): CalcReport {
   const s: WireState = { ...st };
-  for (const [k, n] of [['awg', 'Gauge'], ['area', 'Area'], ['d', 'Diameter'], ['temp', 'Temperature'], ['current', 'Current'], ['vSupply', 'Supply voltage'], ['len', 'Length'], ['dropPct', 'Voltage drop']] as const) fin(n, s[k]);
-  if (!(s.current > 0) || !(s.vSupply > 0) || !(s.len > 0)) throw new Error('Current, supply voltage and length must be > 0.');
-  if (!MATERIALS[s.material]) throw new Error('Unknown material.');
-  if (resistivity(s.material, s.temp) <= 0) throw new Error('Temperature is too low for the linear resistivity model.');
-  const fail = (msg: string): CalcReport => ({ ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } });
+  for (const [k, n] of [['awg', 'Gauge'], ['area', 'Cross-section'], ['d', 'Diameter'], ['temp', 'Conductor temperature'], ['current', 'Current'], ['vSupply', 'Supply voltage'], ['len', 'One-way length'], ['dropPct', 'Voltage drop']] as const) fin(n, s[k]);
+  if (!(s.current > 0)) throw new InputError('Current must be more than 0.', ['With no current through the wire there is no voltage drop and no heating, so any size would do. Enter the load’s current at full load.']);
+  if (!(s.vSupply > 0)) throw new InputError('Supply voltage must be more than 0.', ['The drop is shown as a percentage of the supply voltage, so the page needs the source voltage. Enter it (12 V, 230 V …).']);
+  if (!(s.len > 0)) throw new InputError('One-way length must be more than 0.', ['A wire of zero length has no resistance and no drop. Enter the distance from the source to the load along the cable.']);
+  if (!MATERIALS[s.material]) throw new InputError(`Unknown material "${String(s.material)}".`, ['Choose copper or aluminium from the material list.']);
+  if (resistivity(s.material, s.temp) <= 0) throw new InputError(`The conductor temperature (${String(s.temp).replace("-", "−")} °C) is too low for this resistance model.`, ['The page scales the resistance linearly with temperature (about 0.4 % per kelvin). That straight line reaches zero resistance near −235 °C, far below where it is accurate. Enter a temperature of −100 °C or more.']);
+  const fail = (msg: string, detail: ErrorDetailItem[]): CalcReport => failReport(ID, msg, detail, { solveFor: s.solveFor });
   const loop = s.circuit === 'two' ? 2 : 1;
 
   // ── the conductor diameter
   let d: number;
   if (s.solveFor === 'size') {
-    if (!(s.dropPct > 0)) throw new Error('Enter a drop limit ΔV > 0 %.');
+    if (!(s.dropPct > 0)) throw new InputError('Voltage drop must be more than 0 when solving for the size.', ['Every real wire has some resistance, so a current through it always drops some voltage. A 0 % limit would need an infinitely thick wire. Enter the drop you can accept: 3 % is a common design figure.']);
     const meets = (dd: number) => runOf(s, dd).pct <= s.dropPct * (1 + 1e-12);
     if (s.given === 'awg') {
       let n: number | null = null;
@@ -163,27 +168,43 @@ function run(st: WireState): CalcReport {
         n = k;
         break;
       }
-      if (n == null) return fail(`Even 4/0 AWG drops ${runOf(s, awgDiameter(-3)).pct.toPrecision(3)} % here, above the ${s.dropPct} % limit. Use parallel conductors, kcmil cable, a shorter run or a higher voltage.`);
+      if (n == null)
+        return fail(`Even 4/0 AWG, the largest gauge, drops ${runOf(s, awgDiameter(-3)).pct.toPrecision(3)} % here, more than the voltage drop limit (${+s.dropPct.toPrecision(4)} %).`, [
+          DROP,
+          DROP_EQ,
+          `The AWG scale ends at 4/0 (11.7 mm, 107 mm²). Larger cable is sold in kcmil: give the size as a diameter, then click ◎ on the voltage drop to find the exact size the limit needs. ${THICKER}`,
+        ]);
       s.awg = n;
       d = awgDiameter(n);
     } else if (s.given === 'mm2') {
       const a = IEC_SIZES.find((x) => meets(diameterOf(x * 1e-6)));
-      if (a == null) return fail(`Even 300 mm² drops ${runOf(s, diameterOf(300e-6)).pct.toPrecision(3)} % here, above the ${s.dropPct} % limit. Use parallel conductors, a shorter run or a higher voltage.`);
+      if (a == null)
+        return fail(`Even 300 mm², the largest standard size, drops ${runOf(s, diameterOf(300e-6)).pct.toPrecision(3)} % here, more than the voltage drop limit (${+s.dropPct.toPrecision(4)} %).`, [
+          DROP,
+          DROP_EQ,
+          `IEC 60228 sizes on this page end at 300 mm². Give the size as a diameter, then click ◎ on the voltage drop to find the exact size the limit needs. ${THICKER}`,
+        ]);
       d = diameterOf(a * 1e-6);
     } else {
       // exact: R_run = ΔV_max/I → A = ρ·loop·ℓ·I/(ΔV%·V_s/100)
       const aNeed = (resistivity(s.material, s.temp) * loop * s.len * s.current) / ((s.dropPct / 100) * s.vSupply);
       d = diameterOf(aNeed);
-      if (d > LIM.d[1]) return fail(`The limit needs a ${fmtD(d)} conductor, beyond the range of this page (84 mm). Use parallel conductors, a shorter run or a higher voltage.`);
-      if (d < LIM.d[0]) return fail(`Any wire thicker than ${si(d, 'm', 3)} meets the limit — the drop is negligible at this current and length.`);
+      if (d > LIM.d[1])
+        return fail(`The voltage drop limit needs a conductor ${si(d, 'm', 3)} across, thicker than this page accepts (84 mm).`, [DROP, DROP_EQ, `A single conductor this thick is a bus bar, not a wire. ${THICKER}`]);
+      if (d < LIM.d[0])
+        return fail(`The voltage drop limit is met even by a wire ${si(d, 'm', 3)} across, thinner than this page accepts (${si(LIM.d[0], 'm', 2)}).`, [
+          DROP,
+          DROP_EQ,
+          'At this current and length the drop is negligible for any practical wire, so the size is set by the current it must carry (heating), by mechanical strength and by what is available, not by the drop. Solve for the voltage drop with the size you plan to use to see how small it is.',
+        ]);
     }
   } else {
     if (s.given === 'awg') d = awgDiameter(s.awg);
     else if (s.given === 'mm2') {
-      if (!(s.area > 0)) throw new Error('Area must be > 0.');
+      if (!(s.area > 0)) throw new InputError('Cross-section must be more than 0.', ['A wire with no cross-section has infinite resistance. Enter the conductor area, such as 2.5 mm².']);
       d = diameterOf(s.area);
     } else {
-      if (!(s.d > 0)) throw new Error('Diameter must be > 0.');
+      if (!(s.d > 0)) throw new InputError('Diameter must be more than 0.', ['A wire with no diameter has infinite resistance. Enter the bare conductor diameter, such as 1.6 mm.']);
       d = s.d;
     }
   }
@@ -377,7 +398,7 @@ const D = defaults();
 
 export const def: CalcDef<WireState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method: 'AWG diameter d = 0.005 in · 92^((36 − n)/39) (ASTM B258); R = ρ(T)·ℓ/A with annealed copper ρ₂₀ = 1/58 Ω·mm²/m, α = 0.00393/K (IEC 60028) or aluminium 1350 ρ₂₀ = 0.028264 Ω·mm²/m, α = 0.00403/K (IEC 60889); IEC 60228 metric sizes; ampacity guide from NEC Table 310.16 (75/90 °C columns, 30 °C ambient, ≤ 3 conductors). Size for a drop limit: the smallest standard size (AWG or IEC 60228) or the exact diameter.',
   fields,
   defaults,

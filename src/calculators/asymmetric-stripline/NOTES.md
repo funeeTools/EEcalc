@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/asymmetric-stripline` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-asymmetric-stripline.test.ts`
+**Id:** `pcb/asymmetric-stripline` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-asymmetric-stripline.test.ts`
 
 ## Purpose and scope
 Single-ended Z₀ of a trace W × T between two planes at unequal distances H₁ (below) and H₂ (above), homogeneous εr. Solves for W, H₁, H₂ or εr (or analyses Z₀). Also gives the return-current split between the two planes, the centred-line comparison, and, with "Second signal layer" on, the Z₀ of a trace on the second layer and the W it needs (dual stripline, layer 2 assumed orthogonal).
@@ -42,3 +42,4 @@ Not covered: coupled pairs (`stripline-diff-asym`), the dual-stripline view with
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-24, reviewed 2026-11-24 (thickness limit, dual-layer label overlap), fixed 2026-11-24.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); the thick-copper and second-layer checks now fail with the same explanation before and after a solve; the analysed 1–500 Ω check has the core’s 1e-9 slack, so a target at a limit round-trips.

@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `general/rc-time-constant` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-rc-time-constant.test.ts`
+**Id:** `general/rc-time-constant` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-rc-time-constant.test.ts`
 
 ## Purpose and scope
 RC charge or discharge between any two voltages (V₀ to V∞): τ, time to reach a threshold, voltage at a time, R or C for a design target, and the RC corner frequency with a low-pass/high-pass Bode plot. It is an ideal series RC; a loaded node is handled by the Thévenin workaround stated in the page notes, not modelled.
@@ -44,3 +44,4 @@ RC charge or discharge between any two voltages (V₀ to V∞): τ, time to reac
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-22, reviewed and fixed 2026-11-22 (warning threshold, labels, capacitor note), circuit diagram added 2026-11-22, mode-switch harness 2026-11-23 (readable units, expected-flag comments).
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); compute now returns error reports instead of throwing; limit notes on R, C and t.

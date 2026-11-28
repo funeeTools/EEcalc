@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/trace-width-current` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-trace-width-current.test.ts`
+**Id:** `pcb/trace-width-current` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-trace-width-current.test.ts`
 
 ## Purpose and scope
 Trace width, maximum current or temperature rise for a copper trace (solve W, I or ΔT), plus DC resistance, voltage drop and loss at the hot temperature, and the width the other layer type would need.
@@ -44,3 +44,4 @@ Not covered: IPC-2152 (no model in the repo; see limits), pulse/fusing current (
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-22, reviewed 2026-11-22 (messages and theory wording), restyled to the PCB kit 2026-11-24, one-scale W×T drawing 2026-11-24.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).

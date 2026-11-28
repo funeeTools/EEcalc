@@ -76,14 +76,35 @@ describe('attenuator designer', () => {
     expect(res(mb, 'atten')).toBeCloseTo(minLossDb(300, 50), 9);
   });
 
+  it('tiny attenuation keeps full precision (bug: 1e-11 dB Pi pad threw, 1e-15 dB T pad gave 32 Ω arms)', () => {
+    // matched pad between equal Z: series arm Z·(K − 1)/(K + 1) (T), shunt arm Z·(K + 1)/(K − 1) (Pi)
+    for (const a of [1e-15, 1e-11, 1e-6, 1e-3]) {
+      const km1 = Math.expm1((a * Math.LN10) / 20);
+      const t = designPad('t', a, 50, 50)!;
+      expect(t.r1 / ((50 * km1) / (2 + km1))).toBeCloseTo(1, 9);
+      const p = designPad('pi', a, 50, 50)!;
+      expect(p.r1 / ((50 * (2 + km1)) / km1)).toBeCloseTo(1, 9);
+    }
+    const r = run({ topology: 'pi', atten: 1e-11 });
+    expect(r.ok).toBe(false);
+    expect(r.error).toBe('The pad would need a resistor of 86.86 TΩ, outside the range this calculator accepts (100 nΩ to 1 TΩ).');
+    expect(r.errorDetail?.length).toBeGreaterThan(1);
+    expect(run({ topology: 't', atten: 1e-15 }).error).toMatch(/resistor of 2\.878 fΩ/);
+    expect(run({ topology: 'pi', atten: 1e-6 }).ok).toBe(true);
+  });
+
   it('edge cases: A below the minimum loss, zero dB, equal-Z L pad, zero resistor', () => {
     const low = run({ topology: 'pi', z1: 75, z2: 50, atten: 3 });
     expect(low.ok).toBe(false);
     expect(low.status?.text).toBe('NO SOLUTION');
-    expect(low.error).toMatch(/more than 5\.719 dB/);
-    expect(() => run({ topology: 'pi', atten: 0 })).toThrow(/> 0 dB/);
-    expect(() => run({ topology: 'minloss', z1: 50, z2: 50 })).toThrow(/Z₂ ≠ Z₁/);
-    expect(() => run({ solveFor: 'atten', r2: 0 })).toThrow();
+    expect(low.error).toBe('The attenuation (3 dB) is below the least loss that can match 75 Ω to 50 Ω (5.719 dB).');
+    expect(low.errorDetail?.join(' ')).toMatch(/more than 5\.719 dB/);
+    expect(run({ topology: 'pi', atten: 0 }).error).toBe('Attenuation must be more than 0 dB to design a pad.');
+    expect(run({ topology: 'minloss', z1: 50, z2: 50 }).error).toBe('The minimum-loss L pad needs two different impedances (both are 50 Ω).');
+    expect(run({ solveFor: 'atten', r2: 0 }).error).toBe('Resistor 2 must be more than 0.');
+    expect(run({ z2: 0 }).error).toBe('Load impedance must be more than 0.');
+    expect(run({ pin: NaN }).error).toBe('Input power is not a number.');
+    for (const p of [{ topology: 'pi', atten: 0 }, { z2: 0 }, { solveFor: 'atten', r2: 0 }]) expect(run(p).errorDetail?.length).toBeGreaterThan(0);
     const mis = run({ solveFor: 'atten', topology: 'pi', r1: 50, r2: 200, r3: 50 });
     expect(mis.status?.text).toBe('MISMATCHED');
     expect(mis.warnings.length).toBeGreaterThan(0);

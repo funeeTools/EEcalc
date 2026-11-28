@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `protocol/clock-jitter` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-clock-jitter.test.ts`
+**Id:** `protocol/clock-jitter` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-clock-jitter.test.ts`
 
 ## Purpose and scope
 RMS ↔ peak-to-peak jitter at a bit error ratio with the dual-Dirac model, a jitter budget built from a list of sources, the eye margin at a data rate, and the jitter-limited SNR of a sampling clock. RJ and DJ are typed ("direct") or built from the list ("budget"). Solve for TJ, BER, RJ, DJ or the maximum data rate. Period and cycle-to-cycle conversions are given for white jitter only. The converter-level SNR (quantisation, thermal, aperture) lives on `signal/adc-snr`.
@@ -44,3 +44,4 @@ RMS ↔ peak-to-peak jitter at a bit error ratio with the dual-Dirac model, a ji
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed and fixed 2026-11-23 (ρ_T select, range guards, citation), mode-switch fixes 2026-11-23 (budget switch, TJ range).
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).

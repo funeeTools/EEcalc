@@ -1,7 +1,8 @@
 /** Dual stripline — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import { invert } from '@/core/calc/solve';
-import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, emptyReport, errorReport } from '@/core/calc/types';
+import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, emptyReport, errorReport, failReport } from '@/core/calc/types';
+import { type Detail, WHY_COPPER, WHY_FREQUENCY, inField, nonNegative, outOfField, permittivity, positive, unreachable, whyHeight, whyTarget, whyWidth } from '../controlled-impedance/errors';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_FREQ, U_LEN_PCB, U_THICK } from '@/core/unitsets';
@@ -141,11 +142,6 @@ const fZ = (z: number) => si(z, 'Ω', 4);
 const mil = (m: number) => `${(m / 25.4e-6).toFixed(2)} mil`;
 const pct = (x: number) => `${(x * 100).toFixed(1)} %`;
 
-function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
-  return v;
-}
-
 const dualOf = (s: DualState) => dualStripline(s.w1, s.w2, s.t, s.h1, s.d, s.h2, s.er);
 /** Impedance of one layer’s trace (only that layer is evaluated: cheap for root finding). */
 function zLayer(s: DualState, layer: Layer): number {
@@ -190,34 +186,72 @@ export function compute(st: DualState): CalcReport {
  *  • "unreadable" with a unit the user picked (a solved 25 µm height shown in inches): the inch entry has no
  *    prefixed forms for the core to move to; the value is right and the user chose the unit.
  */
-function fail(msg: string, s: DualState): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
+function fail(e: { msg: string; detail: Detail }, s: DualState, status?: 'OUT OF RANGE'): CalcReport {
+  return failReport(ID, e.msg, e.detail, { solveFor: s.solveFor, status });
 }
 
 /** Copper too thick for the nearer dielectric of either layer (Cohn’s thin-strip correction checked to 0.45). */
-function thickCheck(s: DualState): string | null {
+function thickCheck(s: DualState): { msg: string; detail: Detail } | null {
   for (const L of [1, 2] as const) {
     const near = nearOf(s, L);
     const tb = s.t / (2 * near + s.t);
     if (tb > TB_MAX + 1e-12)
-      return `The copper (T = ${fLen(s.t)}) is too thick for the dielectric next to layer ${L} (${fLen(near)}): T/(2H + T) = ${tb.toFixed(3)} is above ${TB_MAX}, where Cohn’s thin-strip thickness correction stops being meaningful. Use a thicker dielectric or a 2-D field solver.`;
+      return {
+        msg: `The copper (${fLen(s.t)}) is too thick for the dielectric next to layer ${L} (${fLen(near)}) in this model.`,
+        detail: [
+          'Each layer’s trace is modelled as an offset stripline (Cohn): a thin strip with a correction for its thickness, worked out from the nearer plane. That correction has been checked against a 2-D field solver only while the copper is at most 0.45 of twice the nearer dielectric plus the copper:',
+          { eq: `T / (2H_near + T) = ${fLen(s.t)} / ${fLen(2 * near + s.t)} = ${tb.toFixed(3)}, above ${TB_MAX}` },
+          `To fix it, make the dielectric between layer ${L} and its plane at least ${fLen((s.t * (1 / TB_MAX - 1)) / 2)}, use thinner copper, or use a 2-D field solver.`,
+        ],
+      };
   }
   return null;
 }
 
+/** The unknown in an unreachable-target message ("No … gives the target"). */
+const NAME: Record<Key, string> = { w1: 'layer-1 width', w2: 'layer-2 width', h1: 'spacing from the plane to layer 1', h2: 'spacing from layer 2 to the plane', er: 'permittivity' };
+const CAP = 'Each trace’s impedance is set by its capacitance to the two planes (the other layer runs at right angles and barely changes it): the more capacitance per unit length, the lower the impedance.';
+const Z_FROM_C = { eq: 'Z₀ = √ε_r / (c₀ × C)' };
+const HOW: Record<Key, string> = {
+  w1: 'A wider trace has more capacitance, so the impedance falls as the trace widens.',
+  w2: 'A wider trace has more capacitance, so the impedance falls as the trace widens.',
+  h1: 'Moving the plane away from layer 1 lowers its capacitance, so the impedance rises with this spacing; the far plane caps how high it can go.',
+  h2: 'Moving the plane away from layer 2 lowers its capacitance, so the impedance rises with this spacing; the far plane caps how high it can go.',
+  er: 'A higher permittivity raises the capacitance, so the impedance falls as the permittivity rises.',
+};
+const UP: Record<Key, string> = {
+  w1: 'use a thicker dielectric between layer 1 and its plane or a lower permittivity, or lower the target.',
+  w2: 'use a thicker dielectric between layer 2 and its plane or a lower permittivity, or lower the target.',
+  h1: 'use a narrower layer-1 trace or a lower permittivity, or lower the target.',
+  h2: 'use a narrower layer-2 trace or a lower permittivity, or lower the target.',
+  er: 'use a narrower layer-1 trace or thicker dielectrics, or lower the target.',
+};
+const DOWN: Record<Key, string> = {
+  w1: 'use a thinner dielectric between layer 1 and its plane or a higher permittivity, or raise the target.',
+  w2: 'use a thinner dielectric between layer 2 and its plane or a higher permittivity, or raise the target.',
+  h1: 'use a wider layer-1 trace or a higher permittivity, or raise the target.',
+  h2: 'use a wider layer-2 trace or a higher permittivity, or raise the target.',
+  er: 'use a wider layer-1 trace or thinner dielectrics, or raise the target.',
+};
+
 function run(st: DualState): CalcReport {
   const s: DualState = { ...st };
   const k = s.solveFor;
-  for (const key of ['w1', 'w2', 'h1', 'h2'] as const) if (!(k === 'w' && (key === 'w1' || key === 'w2')) && key !== k && !(finite(LABEL[key], s[key]) > 0)) throw new Error(`${LABEL[key]} must be > 0.`);
-  if (!(finite('Layer 1 to layer 2', s.d) > 0)) throw new Error('The dielectric between the layers must be > 0.');
-  if (k !== 'er' && !(finite('εr', s.er) >= 1)) throw new Error('εr must be ≥ 1.');
-  if (!(finite('Copper thickness', s.t) >= 0)) throw new Error('Copper thickness must be ≥ 0.');
-  if (!(finite('Frequency', s.f) > 0)) throw new Error('Frequency must be > 0.');
-  if ((k === 'w' || k === 'h1' || k === 'er') && !(finite('Target Z₀₁', s.z01) > 0)) throw new Error('Target Z₀₁ must be > 0.');
-  if ((k === 'w' || k === 'h2') && !(finite('Target Z₀₂', s.z02) > 0)) throw new Error('Target Z₀₂ must be > 0.');
+  if (k !== 'w') {
+    positive('Layer-1 width', s.w1, whyWidth('layer-1 trace'));
+    positive('Layer-2 width', s.w2, whyWidth('layer-2 trace'));
+  }
+  if (k !== 'h1') positive('Plane to layer 1', s.h1, whyHeight('dielectric between the plane and layer 1'));
+  if (k !== 'h2') positive('Layer 2 to plane', s.h2, whyHeight('dielectric between layer 2 and the plane'));
+  positive('Layer 1 to layer 2', s.d, 'This is the dielectric between the two signal layers. With none, the copper of the two layers would touch.');
+  if (k !== 'er') permittivity('Permittivity', s.er);
+  nonNegative('Copper thickness', s.t, WHY_COPPER);
+  positive('Frequency', s.f, WHY_FREQUENCY);
+  if (k === 'w' || k === 'h1' || k === 'er') positive('Layer-1 impedance', s.z01, whyTarget('layer-1 impedance'));
+  if (k === 'w' || k === 'h2') positive('Layer-2 impedance', s.z02, whyTarget('layer-2 impedance'));
   if (k !== 'h1' && k !== 'h2') {
     const e = thickCheck(s);
-    if (e) throw new Error(e);
+    if (e) return fail(e, s);
   }
 
   const keys: Key[] = k === 'w' ? ['w1', 'w2'] : k === 'z0' ? [] : [k];
@@ -226,15 +260,8 @@ function run(st: DualState): CalcReport {
     const r = solveKey(s, key, target);
     if (!r.ok) {
       const fx = (x: number) => (key === 'er' ? String(+x.toPrecision(4)) : fLen(x));
-      const span = Number.isFinite(r.zLo) && Number.isFinite(r.zHi) ? ` (${SYM[key]} = ${fx(r.lo)} … ${fx(r.hi)} gives ${fZ(Math.min(r.zLo, r.zHi))} … ${fZ(Math.max(r.zLo, r.zHi))})` : '';
-      const lever: Record<Key, string> = {
-        w1: 'Z₀ falls as the trace widens: change H₁, D or the target.',
-        w2: 'Z₀ falls as the trace widens: change H₂, D or the target.',
-        h1: 'Z₀ rises with H₁ but is capped by the far plane: change W₁ or the target.',
-        h2: 'Z₀ rises with H₂ but is capped by the far plane: change W₂ or the target.',
-        er: 'Z₀ falls as εr rises: change the geometry or the target.',
-      };
-      return fail(`No ${SYM[key]} gives Z₀${layerOf(key) === 1 ? '₁' : '₂'} = ${fZ(target)}${span}. ${lever[key]}`, s);
+      const limit: Detail = (key === 'h1' || key === 'h2') && r.lo > DIM_MIN * 1.01 ? [`The ${NAME[key]} cannot go below ${fLen(r.lo)} here: any thinner and the ${fLen(s.t)} copper is too thick for the model.`] : [];
+      return fail(unreachable({ name: NAME[key], what: `layer-${layerOf(key)} impedance`, target, lo: fx(r.lo), hi: fx(r.hi), zA: r.zLo, zB: r.zHi, how: [`${CAP} ${HOW[key]}`, Z_FROM_C, ...limit], up: UP[key], down: DOWN[key] }), s);
     }
     s[key] = r.x;
   }
@@ -248,7 +275,7 @@ function run(st: DualState): CalcReport {
   if (k === 'z0' || k === 'h2') computed.push([1, o.l1.z0]);
   if (k === 'z0' || k === 'h1' || k === 'er') computed.push([2, o.l2.z0]);
   for (const [L, z] of computed) {
-    if (!(z >= 1 && z <= 500)) return fail(`Z₀${L === 1 ? '₁' : '₂'} = ${fZ(z)} is outside 1–500 Ω, the range of the impedance fields: check the dimensions and units.`, s);
+    if (!inField(z, 1, 500)) return fail(outOfField(z, 1, 500, `layer-${L} impedance`), s, 'OUT OF RANGE');
     if (L === 1) s.z01 = z;
     else s.z02 = z;
   }
@@ -407,7 +434,7 @@ function graphs(s: DualState, o: DualResult): GraphSpec[] {
 
 export const def: CalcDef<DualState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Each layer’s trace as an offset stripline with the other signal layer counted as dielectric (orthogonal routing): Cohn (1960) broadside odd-mode formula with the narrow-strip deficit restored from Cohn’s exact centred stripline (1954) and Wadell’s image-method thickness increments (§3.6.3), as on the Asymmetric Stripline page; parallel-run coupling from Cohn’s broadside-coupled pair. Solve-for uses bracketed Brent root finding.',
   fields,

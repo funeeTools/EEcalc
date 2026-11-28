@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { def, type NtcState } from '@/calculators/ntc-thermistor/def';
+import { runCompute } from '@/core/calc/page';
 import { K0, betaBetween, betaModel, fitSH, rsInflection, shLnR, shModel } from '@/calculators/ntc-thermistor/model';
 
 const res = (r: { results: { key: string; value: unknown }[] }, k: string) => r.results.find((x) => x.key === k)?.value as number;
@@ -81,14 +82,14 @@ describe('ntc-thermistor: solve round trips', () => {
 
 describe('ntc-thermistor: edge cases', () => {
   it('V_out at or beyond the rails is an input error', () => {
-    expect(() => run({ solveFor: 'tempFromV', vout: 3.3 })).toThrow(/strictly between/);
-    expect(() => run({ solveFor: 'tempFromV', vout: 0 })).toThrow();
+    expect(() => run({ solveFor: 'tempFromV', vout: 3.3 })).toThrow('The divider output (3.3 V) must be between 0 V and the divider supply (3.3 V).');
+    expect(() => run({ solveFor: 'tempFromV', vout: 0 })).toThrow('The divider output (0 V) must be between 0 V and the divider supply (3.3 V).');
   });
   it('bad fit points and a reversed range are errors', () => {
-    expect(() => run({ model: 'shfit', fr3: 50e3 })).toThrow(/fall/);
-    expect(() => run({ model: 'shfit', ft3: 25 })).toThrow(/different temperatures/);
-    expect(() => run({ tLo: 50, tHi: 20 })).toThrow();
-    expect(() => run({ model: 'sh', shB: -1e-4 })).toThrow();
+    expect(() => run({ model: 'shfit', fr3: 50e3 })).toThrow('The fit points’ resistances must fall as their temperatures rise.');
+    expect(() => run({ model: 'shfit', ft3: 25 })).toThrow('The three fit points need three different temperatures.');
+    expect(() => run({ tLo: 50, tHi: 20 })).toThrow('The range high end (20.00 °C) must be above the low end (50.00 °C).');
+    expect(() => run({ model: 'sh', shB: -1e-4 })).toThrow('Coefficient B must be more than 0 for an NTC.');
   });
   it('heavy self-heating, out-of-range T and extrapolated fits warn', () => {
     expect(run({ temp: 60, vs: 5, rs: 1e3, delta: 1e-3 }).warnings.join(' ')).toMatch(/Self-heating/);
@@ -122,7 +123,7 @@ describe('ntc-thermistor: review regressions', () => {
     expect(res(run({ ...bad, solveFor: 'rt', temp: 50 }), 'r')).toBeCloseTo(4500, 6);
   });
   it('T beyond the C < 0 turning point is a clear error; R beyond it warns', () => {
-    expect(() => run({ ...bad, solveFor: 'rt', temp: -60 })).toThrow(/turning point/);
+    expect(() => run({ ...bad, solveFor: 'rt', temp: -60 })).toThrow('The temperature (−60.00 °C) is below where these coefficients stop working (−20.44 °C).');
     expect(run({ ...bad, solveFor: 'temp', r: 2e6 }).warnings.join(' ')).toMatch(/turning point/);
   });
   it('tiny C keeps full precision (Newton-polished): matches C = 0', () => {
@@ -147,5 +148,42 @@ describe('mode-switch review (regressions)', () => {
     expect(st.rUnit).toBe('GΩ');
     expect(st.r / 1e9).toBeGreaterThan(1);
     expect(st.r / 1e9).toBeLessThan(1e4);
+  });
+});
+
+describe('ntc-thermistor: errors (§5b)', () => {
+  const err = (p: Partial<NtcState>, msg: string) => {
+    const r = runCompute(def, { ...def.defaults(), ...p });
+    expect(r.ok).toBe(false);
+    expect(r.error).toBe(msg);
+    expect(r.errorDetail?.length).toBeGreaterThan(0);
+  };
+  it('every failure path has a short message and an explanation', () => {
+    const bad = { model: 'shfit' as const, fr1: 32650, ft1: 0, fr2: 10000, ft2: 25, fr3: 4500, ft3: 50 };
+    err({ solveFor: 'tempFromV', vout: 3.3 }, 'The divider output (3.3 V) must be between 0 V and the divider supply (3.3 V).');
+    err({ model: 'shfit', fr3: 50e3 }, 'The fit points’ resistances must fall as their temperatures rise.');
+    err({ model: 'shfit', ft3: 25 }, 'The three fit points need three different temperatures.');
+    err({ model: 'shfit', fr1: 0 }, 'Each fit point needs a resistance of more than 0.');
+    err({ model: 'shfit', ft1: -300 }, 'Each fit point needs a temperature above absolute zero.');
+    err({ tLo: 50, tHi: 20 }, 'The range high end (20.00 °C) must be above the low end (50.00 °C).');
+    err({ model: 'sh', shB: -1e-4 }, 'Coefficient B must be more than 0 for an NTC.');
+    err({ model: 'sh', shA: NaN }, 'A Steinhart–Hart coefficient is not a number.');
+    err({ ...bad, solveFor: 'rt', temp: -60 }, 'The temperature (−60.00 °C) is below where these coefficients stop working (−20.44 °C).');
+    err({ ...bad, tLo: -60 }, 'The range low end (−60.00 °C) is below where these coefficients stop working (−20.44 °C).');
+    err({ solveFor: 'temp', r: 1e-3 }, 'The resistance (1 mΩ) matches no real temperature in this model.');
+    err({ solveFor: 'tempFromV', vout: 1e-12 }, 'The thermistor resistance for this divider output (3.03 nΩ) matches no real temperature.');
+    err({ solveFor: 'temp', r: 0 }, 'Resistance must be more than 0.');
+    err({ solveFor: 'rt', temp: -300 }, 'Temperature must be above absolute zero.');
+    err({ r0: 0 }, 'Resistance at T₀ must be more than 0.');
+    err({ beta: 0 }, 'B-value must be more than 0.');
+    err({ t0: -300 }, 'Reference temperature must be above absolute zero.');
+    err({ vs: 0 }, 'Divider supply must be more than 0.');
+    err({ rs: 0 }, 'Series resistor must be more than 0.');
+    err({ delta: 0 }, 'Dissipation constant must be more than 0.');
+    err({ vs: NaN }, 'Divider supply is not a number.');
+  });
+  it('a range far beyond the fields (API or saved state) does not build millions of table rows', () => {
+    const r = runCompute(def, { ...def.defaults(), tLo: 0, tHi: 1.5e14 });
+    expect(r.tables.find((t) => t.id !== 'series-resistor')!.rows.length).toBeLessThan(40);
   });
 });

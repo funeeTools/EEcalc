@@ -1,7 +1,7 @@
 /** Microstrip impedance — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import { invert } from '@/core/calc/solve';
-import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, emptyReport } from '@/core/calc/types';
+import { type CalcDef, type CalcReport, type ErrorDetailItem, type GraphSpec, type ResultItem, InputError, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_COND, U_FREQ, U_LEN_PCB, U_ROUGH, U_THICK, withDefault } from '@/core/unitsets';
@@ -121,14 +121,28 @@ const toInputs = (s: MicrostripState): MicrostripInputs => ({ w: s.w, h: s.h, t:
 
 const fmtLen = (m: number) => si(m, 'm', 4);
 
+const NAME: Record<string, string> = { w: 'Trace width', h: 'Substrate height', t: 'Copper thickness', er: 'Relative permittivity', f: 'Frequency', tanD: 'Loss tangent', sigma: 'Conductivity', rough: 'RMS roughness', len: 'Line length', z0: 'Characteristic impedance' };
+const Z0_IS = 'A microstrip’s impedance falls as the trace gets wider compared with the substrate height, and as the permittivity rises. A rough guide (IPC-2141; the page uses the more exact Hammerstad–Jensen model):';
+const Z0_EQ = { eq: 'Z₀ ≈ 87 Ω / √(ε_r + 1.41) × ln(5.98 H / (0.8 W + T))' };
+
 export function compute(st: MicrostripState): CalcReport {
-  for (const k of ['w', 'h', 't', 'er', 'f', 'tanD', 'sigma', 'rough', 'len', 'z0'] as const) {
-    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new Error(`${k} must be a finite number.`);
+  try {
+    return run(st);
+  } catch (err) {
+    return errorReport(ID, err);
   }
-  if (st.solveFor !== 'w' && !(st.w > 0)) throw new Error('Trace width must be > 0.');
-  if (st.solveFor !== 'h' && !(st.h > 0)) throw new Error('Substrate height must be > 0.');
-  if (st.solveFor !== 'er' && !(st.er >= 1)) throw new Error('εr must be ≥ 1.');
-  if (!(st.f > 0) || !(st.sigma > 0) || st.t < 0) throw new Error('Frequency and conductivity must be > 0, thickness ≥ 0.');
+}
+
+function run(st: MicrostripState): CalcReport {
+  for (const k of ['w', 'h', 't', 'er', 'f', 'tanD', 'sigma', 'rough', 'len', 'z0'] as const) {
+    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new InputError(`${NAME[k]} is not a number.`, [`${NAME[k]} needs a finite number, such as 3m, 1.6m or 4.4.`]);
+  }
+  if (st.solveFor !== 'w' && !(st.w > 0)) throw new InputError('Trace width must be more than 0.', [Z0_IS, Z0_EQ, 'A trace of zero width carries no current; enter the copper width.']);
+  if (st.solveFor !== 'h' && !(st.h > 0)) throw new InputError('Substrate height must be more than 0.', [Z0_IS, Z0_EQ, 'The substrate height is the dielectric thickness between the trace and its ground plane; at 0 the trace would short to ground.']);
+  if (st.solveFor !== 'er' && !(st.er >= 1)) throw new InputError(`Relative permittivity (${+st.er.toPrecision(4)}) cannot be less than 1.`, ['The relative permittivity is 1 for air and higher for any laminate (about 4.4 for FR-4, 3.5 for RO4350B). No ordinary laminate is below 1.']);
+  if (!(st.f > 0)) throw new InputError('Frequency must be more than 0.', ['The dispersion, wavelength and loss depend on the frequency; enter the highest frequency the line carries.']);
+  if (!(st.sigma > 0)) throw new InputError('Conductivity must be more than 0.', ['The conductor loss is set by the copper’s conductivity: 58 MS/m for annealed copper.']);
+  if (st.t < 0) throw new InputError('Copper thickness cannot be negative.', ['Enter the trace copper thickness (35 µm for 1 oz copper), or 0 for an ideal thin trace.']);
   const warnings: string[] = [];
   const s: MicrostripState = { ...st };
 
@@ -139,7 +153,7 @@ export function compute(st: MicrostripState): CalcReport {
     const r = invert(g, s.z0, { ...range, samples: 200 });
     // No answer is an error (style guide §5): the core then blanks the solved box and drops the
     // graphs, and nothing downstream (round trips, the API) mistakes the stale input for a result.
-    if (!r.ok) return { ...emptyReport(ID), ok: false, error: noSolution(key, st.z0, g(range.lo), g(range.hi), r.closestValue), solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
+    if (!r.ok) return failReport(ID, ...noSolution(key, st.z0, g(range.lo), g(range.hi), r.closestValue), { solveFor: s.solveFor });
     s[key] = r.roots[0];
   }
 
@@ -209,18 +223,23 @@ export function compute(st: MicrostripState): CalcReport {
 const ID = 'rf/microstrip-impedance';
 
 /** Why a target Z₀ is out of reach: Z₀ is monotonic in W (falling), H (rising) and εr (falling). */
-function noSolution(key: 'w' | 'h' | 'er', z0: number, zLo: number, zHi: number, closest: number): string {
+function noSolution(key: 'w' | 'h' | 'er', z0: number, zLo: number, zHi: number, closest: number): [string, ErrorDetailItem[]] {
   const { lo, hi } = SOLVE_RANGE[key];
-  const name = key === 'er' ? 'εr' : key.toUpperCase();
+  const name = NAME[key].toLowerCase();
   const fx = (x: number) => (key === 'er' ? String(x) : si(x, 'm'));
   const zMin = Math.min(zLo, zHi);
   const zMax = Math.max(zLo, zHi);
-  const span = `${name} = ${fx(lo)} … ${fx(hi)} gives Z₀ = ${si(zMin, 'Ω', 4)} … ${si(zMax, 'Ω', 4)}`;
-  if (!(z0 > zMax) && !(z0 < zMin)) return `No ${name} gives Z₀ = ${si(z0, 'Ω', 4)} (closest ${si(closest, 'Ω', 4)}). Change the target or the other inputs.`;
+  const span = `A ${name} from ${fx(lo)} to ${fx(hi)} gives ${si(zMin, 'Ω', 4)} to ${si(zMax, 'Ω', 4)}.`;
+  if (!(z0 > zMax) && !(z0 < zMin))
+    return [`No ${name} gives a characteristic impedance of ${si(z0, 'Ω', 4)} (the closest is ${si(closest, 'Ω', 4)}).`, [Z0_IS, Z0_EQ, span, 'To fix it, change the target impedance slightly or one of the other inputs.']];
   // the end of the range the target lies beyond
   const end = z0 > zMax === zLo > zHi ? 'lo' : 'hi';
   const what = key === 'er' ? 'with this geometry' : key === 'w' ? 'on this substrate' : 'with this trace';
-  return `Z₀ = ${si(z0, 'Ω', 4)} needs ${name} ${end === 'lo' ? '<' : '>'} ${fx(end === 'lo' ? lo : hi)} ${what} (${span}). Change the target Z₀ or the other inputs.`;
+  const fix =
+    z0 > zMax
+      ? `${si(z0, 'Ω', 4)} is too high for these inputs: use a thicker substrate, a narrower trace or a lower-permittivity laminate, or a lower target. Microstrip is practical from about 20 to 150 Ω.`
+      : `${si(z0, 'Ω', 4)} is too low for these inputs: use a thinner substrate, a wider trace or a higher-permittivity laminate, or a higher target. Microstrip is practical from about 20 to 150 Ω.`;
+  return [`A characteristic impedance of ${si(z0, 'Ω', 4)} needs a ${name} ${end === 'lo' ? 'below' : 'above'} ${fx(end === 'lo' ? lo : hi)} ${what}.`, [Z0_IS, Z0_EQ, span, fix]];
 }
 
 function logspace(a: number, b: number, n: number): number[] {
@@ -282,7 +301,7 @@ function graphs(s: MicrostripState, z0: number, epsEff: number): GraphSpec[] {
 
 export const def: CalcDef<MicrostripState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method: 'Hammerstad–Jensen (1980) static Z₀/εeff with thickness correction; Kirschning–Jansen (1982) εeff dispersion; Pozar dielectric loss; conductor loss by Wheeler’s incremental-inductance rule on the H&J equations, times the Hammerstad roughness factor. Solve-for uses bracketed Brent root finding on Z₀(x).',
   fields,
   defaults,

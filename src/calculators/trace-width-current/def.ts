@@ -2,6 +2,7 @@
 
 import { invert } from '@/core/calc/solve';
 import type { CalcDef, CalcReport, GraphSpec, ResultItem } from '@/core/calc/types';
+import { InputError, errorReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_LEN, U_LEN_PCB, U_THICK, withDefault } from '@/core/unitsets';
@@ -43,16 +44,26 @@ const MIL = 25.4e-6;
 /** IPC-2221 Fig. 6-4 chart span: ΔT curves 10–100 °C, up to 35 A (external), 700 mil², widths to 400 mil, ½–3 oz copper. */
 const CHART = { dTmin: 10, dTmax: 100, iMaxExt: 35, areaMax: 700 * MIL2, wMax: 400 * MIL, tMin: 0.5 * OZ, tMax: 3 * OZ };
 
+/** Plain-English reasons for the input limits: the field's limitNote and the Notes explanation (style guide §5b). */
+const WHY = {
+  i: 'The IPC-2221 fit sizes a trace for the current it carries. With no current there is no heating, so any width will do and there is nothing to size.',
+  w: 'A trace of zero width has no copper cross-section, so it cannot carry any current.',
+  dT: 'The temperature rise is how much the current is allowed to heat the trace. With no rise allowed, no current at all is allowed, whatever the width.',
+  t: 'The copper thickness and the width together make the cross-section that carries the current. With no copper there is no conductor.',
+  len: 'The length sets only the resistance, voltage drop and loss, not the width. 0 is allowed (no drop); a negative length has no meaning.',
+} as const;
+const LAB: Record<'i' | 'w' | 'dT' | 't' | 'ta' | 'len', string> = { i: 'Current', w: 'Trace width', dT: 'Temperature rise', t: 'Copper thickness', ta: 'Ambient temperature', len: 'Trace length' };
+
 const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Trace',
     fields: [
-      { kind: 'number', key: 'i', symbol: 'I', label: 'Current', unit: 'A', solvable: true, min: 1e-6, max: 1e5, help: 'Continuous (DC or RMS) current in the trace.' },
-      { kind: 'number', key: 'w', symbol: 'W', label: 'Trace width', units: U_LEN_PCB, unitKey: 'wUnit', solvable: true, min: 1e-6, max: 1 },
-      { kind: 'number', key: 'dT', symbol: 'ΔT', label: 'Temperature rise', suffix: '°C', solvable: true, min: 0.01, max: 500, help: 'Allowed rise of the conductor above ambient. 10 °C is a common conservative choice; IPC-2221 charts cover 10–100 °C.' },
+      { kind: 'number', key: 'i', symbol: 'I', label: 'Current', unit: 'A', solvable: true, min: 1e-6, max: 1e5, limitNote: WHY.i, help: 'Continuous (DC or RMS) current in the trace.' },
+      { kind: 'number', key: 'w', symbol: 'W', label: 'Trace width', units: U_LEN_PCB, unitKey: 'wUnit', solvable: true, min: 1e-6, max: 1, limitNote: WHY.w },
+      { kind: 'number', key: 'dT', symbol: 'ΔT', label: 'Temperature rise', suffix: '°C', solvable: true, min: 0.01, max: 500, limitNote: `${WHY.dT} Above 500 °C the laminate would char long before.`, help: 'Allowed rise of the conductor above ambient. 10 °C is a common conservative choice; IPC-2221 charts cover 10–100 °C.' },
       { kind: 'select', key: 'layer', label: 'Layer', options: [{ value: 'external', label: 'External (outer layer)' }, { value: 'internal', label: 'Internal (inner layer)' }], help: 'IPC-2221 derates internal conductors to half the external current (k = 0.024 vs 0.048). IPC-2152 later showed internal traces actually run cooler than that assumes.' },
-      { kind: 'number', key: 't', symbol: 'T', label: 'Copper thickness', units: withDefault(U_THICK, 'oz'), unitKey: 'tUnit', min: 1e-6, max: 1e-3, help: 'Finished copper thickness (“oz” = oz/ft², 1 oz ≈ 35 µm). Outer layers are usually plated up, so a 1 oz base foil often finishes thicker.' },
+      { kind: 'number', key: 't', symbol: 'T', label: 'Copper thickness', units: withDefault(U_THICK, 'oz'), unitKey: 'tUnit', min: 1e-6, max: 1e-3, limitNote: WHY.t, help: 'Finished copper thickness (“oz” = oz/ft², 1 oz ≈ 35 µm). Outer layers are usually plated up, so a 1 oz base foil often finishes thicker.' },
     ],
   },
   {
@@ -60,7 +71,7 @@ const fields: FieldSpec[] = [
     title: 'Resistance & losses',
     fields: [
       { kind: 'number', key: 'ta', symbol: 'T_A', label: 'Ambient temperature', suffix: '°C', min: -100, max: 300, help: 'Board/ambient temperature. The conductor runs at T_A + ΔT, which sets the copper resistivity.' },
-      { kind: 'number', key: 'len', symbol: 'ℓ', label: 'Trace length', units: withDefault(U_LEN, 'mm'), unitKey: 'lenUnit', min: 0, max: 100 },
+      { kind: 'number', key: 'len', symbol: 'ℓ', label: 'Trace length', units: withDefault(U_LEN, 'mm'), unitKey: 'lenUnit', min: 0, max: 100, limitNote: WHY.len },
     ],
   },
 ];
@@ -73,14 +84,23 @@ const fmtW = (w: number) => `${si(w, 'm', 4)} (${(w / MIL).toFixed(1)} mil)`;
 const degC = (t: number, d = 1) => `${t.toFixed(d)} °C`;
 
 export function compute(st: TraceState): CalcReport {
-  for (const k of ['i', 'w', 'dT', 't', 'ta', 'len'] as const) if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new Error(`${k} must be a finite number.`);
-  if (st.layer !== 'external' && st.layer !== 'internal') throw new Error('Layer must be "external" or "internal".');
+  try {
+    return run(st);
+  } catch (e) {
+    return { ...errorReport('pcb/trace-width-current', e), solveFor: st.solveFor };
+  }
+}
+
+function run(st: TraceState): CalcReport {
+  for (const k of ['i', 'w', 'dT', 't', 'ta', 'len'] as const)
+    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new InputError(`${LAB[k]} is not a number.`, [`${LAB[k]} needs a finite number, such as 3, 1.5m or 35u.`]);
+  if (st.layer !== 'external' && st.layer !== 'internal') throw new InputError(`Unknown layer choice "${String(st.layer)}".`, ['Choose External (outer layer) or Internal (inner layer) in the Layer box.']);
   const s: TraceState = { ...st };
-  if (!(s.t > 0)) throw new Error('Copper thickness must be > 0.');
-  if (s.solveFor !== 'i' && !(s.i > 0)) throw new Error('Current must be > 0.');
-  if (s.solveFor !== 'w' && !(s.w > 0)) throw new Error('Trace width must be > 0.');
-  if (s.solveFor !== 'dT' && !(s.dT > 0)) throw new Error('Temperature rise must be > 0.');
-  if (s.len < 0) throw new Error('Length must be ≥ 0.');
+  if (!(s.t > 0)) throw new InputError('Copper thickness must be more than 0.', [WHY.t, 'A 1 oz copper layer is about 35 µm thick; ½ oz is about 17 µm.']);
+  if (s.solveFor !== 'i' && !(s.i > 0)) throw new InputError('Current must be more than 0.', [WHY.i, 'To find how much current a given width can carry, click ◎ beside the current instead.']);
+  if (s.solveFor !== 'w' && !(s.w > 0)) throw new InputError('Trace width must be more than 0.', [WHY.w, 'To find the width a current needs, click ◎ beside the trace width.']);
+  if (s.solveFor !== 'dT' && !(s.dT > 0)) throw new InputError('Temperature rise must be more than 0.', [WHY.dT, '10 °C is a common conservative choice; the IPC-2221 charts cover 10–100 °C.']);
+  if (s.len < 0) throw new InputError('Trace length cannot be negative.', [WHY.len]);
 
   const warnings: string[] = [];
   const notes: string[] = [];
@@ -242,7 +262,7 @@ function graphs(s: TraceState): GraphSpec[] {
 
 export const def: CalcDef<TraceState> = {
   id: 'pcb/trace-width-current',
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'IPC-2221A §6.2 / Fig. 6-4 curve fit I = k·ΔT^0.44·A^0.725 (A in mil², k = 0.048 external, 0.024 internal); width, current or temperature rise solved by Brent root finding on that equation. DC resistance from annealed-copper resistivity (IEC 60028) at T_A + ΔT. IPC-2152 context from Brooks & Adam (2015).',
   fields,

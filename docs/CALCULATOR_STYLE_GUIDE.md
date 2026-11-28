@@ -348,13 +348,17 @@ diagram: { title: 'Circuit', draw: (s: MyState, report, compact) => circuit(s, r
   centred, so it keeps its proportion to the text around it. The cap is in `app.css`
   (`.graph-diagram .circuit-wrap svg`); do not override it per calculator.
 - **Thermal circuits** (junction → case → sink → ambient ladders, θ / R_θ resistor networks, heat
-  flowing from a dissipating part) are **always** drawn inside `sch.thermalBox(x, y, w, h)`: a light
-  grey dashed frame captioned "Thermal circuit" at its top-left. Use it in every drawing that has one,
-  whether the thermal circuit is the whole drawing (heatsink pages) or one part of a schematic (LDO,
-  MOSFET). Keep the frame's top-left corner clear for the caption (about 100 × 20 px); a wire that
-  carries heat in from the electrical part may cross the frame's edge. Physical cross-sections that
-  show where heat goes (thermal vias) are not circuits and do not get the frame. A test fails when a
-  file draws a resistor labelled in °C/W or K/W without `thermalBox`.
+  flowing from a dissipating part) are **always** drawn with `thermalLadder()` from
+  `src/core/schematic/thermal.ts`, so they look the same on every page (user decisions 2026-11-27 and
+  2026-11-28):
+  - a **shaded**, light grey dashed frame captioned "Thermal circuit" (`Schematic.thermalBox`);
+  - heat flows **from the bottom to the top**: the heat source (P, P_D) is a block at the bottom, the
+    thermal resistances stack upward from the junction, and the **ambient air** is a rail at the top;
+  - node temperatures (T_J, T_C, T_S, T_A) sit left of the column, resistor names and values right of it;
+  - in a drawing that also has an electrical part (LDO, MOSFET), the frame sits **on the right** and a
+    dashed arrow carries the heat from the dissipating part to the heat source (`sourceIn`).
+  Physical cross-sections that show where heat goes (thermal vias) are not circuits and do not use it.
+  A test fails when a drawing labelled in °C/W or K/W has resistors but no `thermalLadder`.
 
 ## 7b. PCB materials
 

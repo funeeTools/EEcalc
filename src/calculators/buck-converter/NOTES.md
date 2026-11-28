@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `power/buck-converter` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-buck-converter.test.ts`
+**Id:** `power/buck-converter` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-buck-converter.test.ts`
 
 ## Purpose and scope
 Step-down power stage at one operating point: duty with conduction drops, inductor for a ripple target, peak/RMS currents, output and input ripple, loss budget, load-step C_out, CCM/DCM boundary. Synchronous or diode rectifier.
@@ -47,3 +47,4 @@ Not covered: core loss, C_oss and reverse-recovery loss, dead time, capacitor ES
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-22, reviewed and fixed 2026-11-22 (DCM boundary, undershoot C_out), diagram added 2026-11-22, mode-switch harness 2026-11-23.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); the three no-solution cases (L, f_sw, C_out) are now errors with the old results hidden, instead of a warning beside stale results.

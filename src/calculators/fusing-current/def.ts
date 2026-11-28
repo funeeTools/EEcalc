@@ -1,7 +1,8 @@
 /** PCB trace / wire fusing current (Onderdonk, Preece) — calculator definition. DOM-free. */
 
 import { invert } from '@/core/calc/solve';
-import type { CalcDef, CalcReport, GraphSpec, ResultItem } from '@/core/calc/types';
+import type { CalcDef, CalcReport, ErrorDetailItem, GraphSpec, ResultItem } from '@/core/calc/types';
+import { InputError, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_LEN_PCB, U_THICK, withDefault } from '@/core/unitsets';
@@ -131,38 +132,50 @@ const fields: FieldSpec[] = [
     fields: [
       { kind: 'number', key: 'i', symbol: 'I', label: 'Current', unit: 'A', min: LIM.i[0], max: LIM.i[1], solvable: true, help: 'Constant current during the pulse. Solved: the current that melts the conductor in time t. Given: the fault current for the time-to-fuse or size solve.' },
       { kind: 'number', key: 'dur', symbol: 't', label: 'Pulse duration', units: U_TIME, unitKey: 'durUnit', min: LIM.dur[0], max: LIM.dur[1], solvable: true, help: 'How long the current flows (a rectangular pulse). Solved: the time for I to melt the conductor.' },
-      { kind: 'number', key: 'ta', symbol: 'T_a', label: 'Starting temperature', suffix: '°C', min: -100, max: 500, help: 'Temperature of the copper when the overload starts (ambient plus normal self-heating).' },
-      { kind: 'number', key: 'tm', symbol: 'T_m', label: 'Melting / limit temp.', suffix: '°C', min: 50, max: T_MELT_CU, help: 'Copper melts at 1083 °C, the highest value accepted: the model has no latent heat or liquid copper beyond it. Set a lower limit to find when the conductor reaches it instead, e.g. ≈ 250–300 °C where FR-4 starts to char and delaminate.' },
+      { kind: 'number', key: 'ta', symbol: 'T_a', label: 'Starting temperature', suffix: '°C', min: -100, max: 500, limitNote: 'Boards run from about −55 to 150 °C; −100 to 500 °C covers every real start with margin.', help: 'Temperature of the copper when the overload starts (ambient plus normal self-heating).' },
+      { kind: 'number', key: 'tm', symbol: 'T_m', label: 'Melting / limit temp.', suffix: '°C', min: 50, max: T_MELT_CU, limitNote: 'Copper melts at 1083 °C; beyond that the model would need latent heat and liquid copper, which it does not have.', help: 'Copper melts at 1083 °C, the highest value accepted: the model has no latent heat or liquid copper beyond it. Set a lower limit to find when the conductor reaches it instead, e.g. ≈ 250–300 °C where FR-4 starts to char and delaminate.' },
     ],
   },
 ];
 
-const LABEL: Record<FuseSolve, string> = { i: 'Fusing current', dur: 'Time to fuse', w: 'Trace width to fuse', d: 'Wire diameter to fuse' };
 const fmtT = (t: number) => si(t, 's', 4);
 
+const NAME = { w: 'Trace width', t: 'Copper thickness', d: 'Wire diameter', dur: 'Pulse duration', i: 'Current', ta: 'Starting temperature', tm: 'Melting / limit temperature', ef: 'Etch factor' } as const;
+const ADIABATIC = 'A short overload heats the copper faster than it can lose heat, so all the energy I²R·t goes into warming the copper itself (Onderdonk’s adiabatic model). The current that melts a conductor in time t therefore grows with its cross-section A and falls with the square root of the time:';
+const ONDERDONK = { eq: 'I = A × √( log₁₀((T_m − T_a)/(234 + T_a) + 1) / (33 t) )  (A in cmil)' };
+const positive = (k: keyof typeof NAME, why: string) => new InputError(`${NAME[k]} must be more than 0.`, [why]);
+
 export function compute(st: FuseState): CalcReport {
+  try {
+    return run(st);
+  } catch (e) {
+    return { ...errorReport('pcb/fusing-current', e), solveFor: st.solveFor };
+  }
+}
+
+function run(st: FuseState): CalcReport {
   for (const k of ['w', 't', 'd', 'dur', 'i', 'ta', 'tm', 'ef'] as const)
-    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new Error(`${k} must be a finite number.`);
-  if (st.conductor !== 'trace' && st.conductor !== 'wire') throw new Error('Conductor must be "trace" or "wire".');
-  if (!['i', 'dur', 'w', 'd'].includes(st.solveFor)) throw new Error('solveFor must be i, dur, w or d.');
+    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new InputError(`${NAME[k]} is not a number.`, [`${NAME[k]} needs a finite number, such as 0.25 mm, 10 or 100 ms.`]);
+  if (st.conductor !== 'trace' && st.conductor !== 'wire') throw new InputError(`Unknown conductor "${String(st.conductor)}".`, ['Choose a PCB trace or a round wire.']);
+  if (!['i', 'dur', 'w', 'd'].includes(st.solveFor)) throw new InputError(`Unknown solve-for choice "${String(st.solveFor)}".`, ['Click ◎ beside the current, the pulse duration or the conductor size to choose what to solve for.']);
   const s: FuseState = { ...st };
   const wire = s.conductor === 'wire';
   // a size unknown always names the size of the conductor shown
   if (wire && s.solveFor === 'w') s.solveFor = 'd';
   if (!wire && s.solveFor === 'd') s.solveFor = 'w';
-  if (s.ef < 0) throw new Error('Etch factor must be ≥ 0.');
-  if (!wire && !(s.t > 0)) throw new Error('Copper thickness must be > 0.');
-  if (!(s.tm > s.ta)) throw new Error(`The melting / limit temperature (${s.tm} °C) must be above the starting temperature (${s.ta} °C).`);
-  if (!(s.ta > -234)) throw new Error('Starting temperature must be above −234 °C.');
-  if (s.tm > T_MELT_CU + 1e-9) throw new Error(`T_m = ${s.tm} °C is above copper’s melting point (1083 °C); the model has no latent heat or liquid copper beyond it.`);
-  if (s.solveFor !== 'i' && !(s.i > 0)) throw new Error('Current must be > 0.');
-  if (s.solveFor !== 'dur' && !(s.dur > 0)) throw new Error('Pulse duration must be > 0.');
-  if (s.solveFor !== 'w' && !wire && !(s.w > 0)) throw new Error('Trace width must be > 0.');
+  if (s.ef < 0) throw new InputError('Etch factor cannot be negative.', ['The etch factor is how steep the trace walls are: 0 for vertical walls, 1 to 3 for a typical trapezoid (copper thickness over the undercut on each side). Choose an etch profile from the list.']);
+  if (!wire && !(s.t > 0)) throw positive('t', 'With no copper there is no trace to carry the current. Enter the finished thickness: 35 µm for 1 oz.');
+  if (!(s.ta > -234)) throw new InputError(`Starting temperature (${s.ta} °C) must be above −234 °C.`, ['Copper’s resistance falls in proportion to (234 + T) and would reach zero at −234 °C, so the model’s temperature term has no meaning there. Real starting temperatures are −55 to 125 °C.']);
+  if (!(s.tm > s.ta)) throw new InputError(`The melting / limit temperature (${s.tm} °C) must be above the starting temperature (${s.ta} °C).`, ['The page finds how long or how much current it takes to heat the copper from the starting temperature up to the limit. A limit at or below the start is already reached before any current flows.', 'To fix it, use 1083 °C to find when the copper melts, or a lower limit such as 250–300 °C (where FR-4 starts to char) that is still above the starting temperature.']);
+  if (s.tm > T_MELT_CU + 1e-9) throw new InputError(`Melting / limit temperature (${s.tm} °C) cannot be above copper’s melting point (1083 °C).`, ['At 1083 °C the copper melts: it then absorbs latent heat without getting hotter, and the liquid copper parts. The model has neither, so it stops at melting. Use 1083 °C for the fusing current.']);
+  if (s.solveFor !== 'i' && !(s.i > 0)) throw positive('i', 'With no current nothing heats up, so nothing fuses. Enter the fault current, such as 10 A.');
+  if (s.solveFor !== 'dur' && !(s.dur > 0)) throw positive('dur', 'The pulse duration is how long the current flows. Enter it, such as 100 ms for a short fault.');
+  if (s.solveFor !== 'w' && !wire && !(s.w > 0)) throw positive('w', 'A trace of zero width has no copper to carry the current. Enter the drawn width.');
   // A typed T_m ≤ T_a is a red error on purpose: the mode-switch harness reports it as "error-after-edit" for its
   // max / ×10 number steps, which are typed values.
   // A solved width shown in inches after the user picked 'in' (e.g. "7.9e-5 in") is flagged "unreadable": the core
   // only rescales within one unit's SI prefixes, and inches have none; the user's unit choice is kept on purpose.
-  if (s.solveFor !== 'd' && wire && !(s.d > 0)) throw new Error('Wire diameter must be > 0.');
+  if (s.solveFor !== 'd' && wire && !(s.d > 0)) throw positive('d', 'A wire of zero diameter has no copper to carry the current. Enter the bare copper diameter.');
   const cut = !wire && s.ef > 0 ? s.t / s.ef : 0;
 
   const warnings: string[] = [];
@@ -178,36 +191,46 @@ export function compute(st: FuseState): CalcReport {
     const lo = LIM[key][0];
     const hi = LIM[key][1];
     const g = (x: number) => onderdonkI(areaOf(x), s.dur, s.ta, s.tm);
-    const stop = (why: string, display: string) => {
-      warnings.push(why);
-      report.status = { text: 'NO SOLUTION', tone: 'fail' };
-      report.results.push({ key, label: LABEL[key], value: null, display, primary: true, solved: true });
-      return report;
-    };
+    const stop = (msg: string, detail: ErrorDetailItem[]) => failReport('pcb/fusing-current', msg, detail, { solveFor: s.solveFor });
     const what = key === 'w' ? 'trace' : 'wire';
-    if (g(lo) > s.i) return stop(`Even the thinnest ${what} the page allows (${si(lo, 'm', 3)}) carries ${si(s.i, 'A', 3)} for ${fmtT(s.dur)} without melting (it fuses at ${si(g(lo), 'A', 3)}). Use a shorter-lived fault, thinner copper, or a real fuse.`, `< ${si(lo, 'm', 3)}`);
-    if (g(hi) < s.i) return stop(`${si(s.i, 'A', 3)} for ${fmtT(s.dur)} melts even a ${si(hi, 'm', 3)} ${key === 'w' ? 'wide trace' : 'diameter wire'} (it fuses at ${si(g(hi), 'A', 3)}).`, `> ${si(hi, 'm', 3)}`);
+    const size = key === 'w' ? 'width' : 'diameter';
+    if (g(lo) > s.i)
+      return stop(`The current (${si(s.i, 'A', 3)}) is too small to melt even the thinnest ${what} this page allows (${si(lo, 'm', 3)}) in ${fmtT(s.dur)}.`, [
+        ADIABATIC,
+        ONDERDONK,
+        `A ${si(lo, 'm', 3)} ${what} needs ${si(g(lo), 'A', 3)} to melt in ${fmtT(s.dur)}, more than the ${si(s.i, 'A', 3)} you entered.`,
+        `To fix it, allow a longer pulse (the fusing current falls with time)${key === 'w' ? ', use thinner copper' : ''}, or use a real fuse, which is made to open at small currents.`,
+      ]);
+    if (g(hi) < s.i)
+      return stop(`The current (${si(s.i, 'A', 3)}) melts even a ${si(hi, 'm', 3)} ${key === 'w' ? 'wide trace' : 'diameter wire'} in ${fmtT(s.dur)}.`, [
+        ADIABATIC,
+        ONDERDONK,
+        `A ${si(hi, 'm', 3)} ${what}, the largest ${size} this page allows, melts at ${si(g(hi), 'A', 3)} in ${fmtT(s.dur)}, less than the ${si(s.i, 'A', 3)} you entered.`,
+        `To fix it, shorten the pulse (a faster fuse or breaker upstream)${key === 'w' ? ', use thicker copper' : ''}, or share the current between several conductors in parallel.`,
+      ]);
     const r = invert(g, s.i, { lo, hi, log: true, samples: 80 });
-    if (!r.ok) return stop(`No ${what} size in range fuses at ${si(s.i, 'A', 3)}.`, '—');
+    if (!r.ok) return stop(`No ${what} ${size} between ${si(lo, 'm', 3)} and ${si(hi, 'm', 3)} melts at ${si(s.i, 'A', 3)} in ${fmtT(s.dur)}.`, [ADIABATIC, ONDERDONK, 'The search found no size that gives this current. Check the current, the pulse duration and the temperatures.']);
     s[key] = r.roots[0];
   }
   if (s.solveFor === 'i' && !(s.i >= LIM.i[0] && s.i <= LIM.i[1])) {
     const big = s.i > LIM.i[1];
-    warnings.push(big
-      ? `This conductor would need more than 10 MA to melt in ${fmtT(s.dur)} (${si(s.i, 'A', 3)}): far beyond any real fault: in practice it will not fuse.`
-      : `It melts at under 1 µA in ${fmtT(s.dur)} (${si(s.i, 'A', 3)}): check the size and time entered.`);
-    report.status = { text: 'NO SOLUTION', tone: 'fail' };
-    report.results.push({ key: 'i', label: LABEL.i, value: null, display: big ? '> 10 MA' : '< 1 µA', primary: true, solved: true });
-    return report;
+    return failReport('pcb/fusing-current', big ? `This conductor would need ${si(s.i, 'A', 3)} to melt in ${fmtT(s.dur)}, more than any real fault (10 MA).` : `This conductor would melt at ${si(s.i, 'A', 3)} in ${fmtT(s.dur)}, less than the 1 µA this page shows.`, [
+      ADIABATIC,
+      ONDERDONK,
+      big
+        ? 'In practice a conductor this large never fuses: the fault is cleared, or something else fails, long before. Check the size and the time; for a fusible link use a narrower trace or a longer time.'
+        : 'A result this small usually means the size or the time was typed with the wrong prefix or unit (µm for mm, s for ms). Check them.',
+    ], { solveFor: s.solveFor });
   }
   if (s.solveFor === 'dur' && !(s.dur >= LIM.dur[0] && s.dur <= LIM.dur[1])) {
     const long = s.dur > LIM.dur[1];
-    warnings.push(long
-      ? `${si(s.i, 'A', 3)} would need more than an hour to bring this conductor to ${s.tm} °C even with no cooling — in practice it reaches a steady temperature and never fuses. Use IPC-2152 / the trace-width calculator for continuous current.`
-      : `${si(s.i, 'A', 3)} melts this conductor in under 1 µs (${si(s.dur, 's', 3)} by Onderdonk); at such speeds the current distribution and the melt dynamics are outside the model.`);
-    report.status = { text: 'NO SOLUTION', tone: 'fail' };
-    report.results.push({ key: 'dur', label: LABEL.dur, value: null, display: long ? '> 1 h' : '< 1 µs', primary: true, solved: true });
-    return report;
+    return failReport('pcb/fusing-current', long ? `The current (${si(s.i, 'A', 3)}) would take more than an hour to heat this conductor to ${s.tm} °C.` : `The current (${si(s.i, 'A', 3)}) melts this conductor in under 1 µs (${si(s.dur, 's', 3)}).`, [
+      ADIABATIC,
+      ONDERDONK,
+      long
+        ? 'Over that long the copper sheds heat to the board and the air, so it settles at a steady temperature instead and may never fuse. For continuous current use the trace-width (IPC-2152) calculator.'
+        : 'At such speeds the current crowds to the surface and the copper explodes rather than melts: the current distribution and the melt dynamics are outside the model. Check the current and the conductor size.',
+    ], { solveFor: s.solveFor });
   }
 
   const size = wire ? s.d : s.w;
@@ -323,7 +346,7 @@ function graphs(s: FuseState, area: number): GraphSpec[] {
 
 export const def: CalcDef<FuseState> = {
   id: 'pcb/fusing-current',
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Onderdonk’s adiabatic fusing equation I = A·√(log₁₀[(T_m − T_a)/(234 + T_a) + 1]/(33·t)) with A in circular mils (Stauffacher, GE Review 1928; Brooks, PCD&F 2023; same relation as IEEE Std 80 eq. 37), applied to the trace’s mean cross-section (etch factor) or a round wire; current, time or size solved on that equation; Preece’s I = 10244·d^1.5 (1884) shown for bare wires. Validity on boards ≈ 1–1.5 s (Brooks & Adam).',
   fields,

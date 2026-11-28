@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `rf/mixer-spur-calculator` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-mixer-spur.test.ts`
+**Id:** `rf/mixer-spur-calculator` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-mixer-spur.test.ts`
 
 ## Purpose and scope
 Frequency planning for a mixer: which m·f_LO ± n·f_in products land in (or near) the wanted output band, and which input frequencies (image, half-IF, IF feedthrough) would land in the output band and must be filtered before the mixer. Down- or up-conversion, high- or low-side LO, fixed (block) or tuned (channel) LO. Solves for f_LO, f_out or f_in.
@@ -43,3 +43,4 @@ Not covered: spur **levels** (see below), intermodulation between two input tone
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed and fixed the same day (folded image, other-sideband note, tuned LO range), mode-switch fixes (direction and LO side).
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).

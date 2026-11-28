@@ -84,9 +84,35 @@ describe('RC snubber — solve round trips', () => {
     });
 });
 
+describe('RC snubber — error messages (§5b)', () => {
+  it('input checks and out-of-range parts have a short message and an explanation', () => {
+    const cases: [Partial<SnubState>, string | RegExp][] = [
+      [{ f0: 0 }, 'Ring frequency must be more than 0.'],
+      [{ cAdd: 0 }, 'Added test capacitor must be more than 0.'],
+      [{ method: 'lc', lp: 0 }, 'Loop inductance must be more than 0.'],
+      [{ v: 0 }, 'Switched voltage must be more than 0.'],
+      [{ tonMin: -1 }, 'Shortest on/off time cannot be negative.'],
+      [{ n: 0 }, 'Capacitor ratio must be more than 0.'],
+      [{ solveFor: 'cs', pr: 0 }, 'Resistor power must be more than 0.'],
+      [{ solveFor: 'pr', rs: 0 }, 'Snubber resistor must be more than 0.'],
+      [{ v: NaN }, 'Switched voltage is not a number.'],
+      [{ k: 1e-9 }, /^The snubber resistor would be \S+ \S?Ω, outside the range this calculator handles \(100 µΩ to 1 GΩ\)\.$/],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      if (typeof msg === 'string') expect(r.error).toBe(msg);
+      else expect(r.error).toMatch(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    }
+  });
+});
+
 describe('RC snubber — warnings and errors', () => {
   it('each limit is reported', () => {
-    expect(() => run({ f1: 200e6 })).toThrow(/must be below f₀/);
+    const bad = run({ f1: 200e6 });
+    expect(bad.error).toBe('The ring frequency with the added capacitor (200 MHz) must be lower than the ring frequency without it (180 MHz).');
+    expect(bad.errorDetail?.length).toBeGreaterThan(1);
     expect(warned(run({ f1: 170e6 }), /only/)).toBe(true); // tiny frequency shift
     expect(warned(run({ f1: 40e6 }), /test capacitor’s own ESL/)).toBe(true);
     expect(warned(run({ n: 1.2 }), /too small to damp/)).toBe(true);

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { def } from '@/calculators/skin-depth/def';
+import { runCompute } from '@/core/calc/page';
+import { InputError } from '@/core/calc/types';
 import { racRatio, skinDepth, wireZRatio } from '@/calculators/skin-depth/model';
 
 type R = { results: { key: string; value: unknown }[] };
@@ -44,11 +46,21 @@ describe('skin depth', () => {
   });
 
   it('edge cases: bad inputs throw, ferromagnetic warns, no NaN', () => {
-    expect(() => run({ f: 0 })).toThrow(/Frequency/);
-    expect(() => run({ sigma: 0 })).toThrow(/Conductivity/);
-    expect(() => run({ d: 0 })).toThrow(/diameter/);
-    expect(() => run({ solveFor: 'fRatio', ratio: 1 })).toThrow(/greater than 1/);
-    expect(() => run({ solveFor: 'f', delta: 0 })).toThrow();
+    const err = (p: Record<string, unknown>, msg: string) => {
+      const r = runCompute(def, { ...def.defaults(), ...p });
+      expect(r.ok).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    };
+    err({ f: 0 }, 'Frequency must be more than 0.');
+    err({ sigma: 0 }, 'Conductivity must be more than 0.');
+    err({ d: 0 }, 'Wire diameter must be more than 0.');
+    err({ solveFor: 'fRatio', ratio: 1 }, 'AC/DC resistance must be more than 1 to find a frequency.');
+    err({ solveFor: 'f', delta: 0 }, 'Skin depth must be more than 0.');
+    err({ mur: 0.5 }, 'Relative permeability (0.5) must be at least 1.');
+    err({ len: -1 }, 'Wire length cannot be negative.');
+    err({ f: NaN }, 'Frequency is not a number.');
+    expect(() => run({ f: 0 })).toThrow(InputError);
     const st = run({ material: 'Low-carbon steel (μr ≈ 100)', sigma: 7e6, mur: 100 });
     expect(st.warnings.some((w) => w.includes('μr = 100'))).toBe(true);
     const extreme = run({ f: 1e13, d: 0.1 });

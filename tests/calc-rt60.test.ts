@@ -229,7 +229,7 @@ describe('RT60: warnings and errors at the limits', () => {
     // two “rest of” items on one boundary share it equally (a note, not an error): see the mode-switch regressions
     expect(run({ surfaces: [surface('floor', 'vinyl'), surface('floor', 'carpet'), surface('ceiling', 'tileFF'), surface('walls', 'gypsum')] }).notes.join(' ')).toMatch(/shared equally/);
     expect(run({ surfaces: [...def.defaults().surfaces, surface('walls', 'glass', 'area', 500)] }).error).toMatch(/more than/);
-    expect(run({ solveFor: 'rt60', treatArea: 500 }).error).toMatch(/exceeds/);
+    expect(run({ solveFor: 'rt60', treatArea: 500 }).error).toMatch(/^The treatment area \(500 m²\) is more than the free walls area \([\d.]+ m²\)\.$/);
     // an unreachable target is clamped at the whole free area with an amber status (not a red error)
     const short = run({ rt60: 0.05 });
     expect(short.ok).toBe(true);
@@ -288,6 +288,8 @@ describe('RT60: review fixes', () => {
     const r = run({ solveFor: 'rt60', treatArea: 0, length: 200, width: 200, height: 50, metric: '125', surfaces: [custom('floor'), custom('ceiling'), custom('walls')] });
     expect(r.ok).toBe(false);
     expect(r.status?.text).toBe('OUT OF RANGE');
+    expect(r.error).toMatch(/^The RT60 would be [\d.]+ s, more than the largest value this calculator accepts \(100 s\)\.$/);
+    expect(r.errorDetail?.length).toBeGreaterThan(1);
     // the reviewer's 51.7 s mid-band case is now inside the (raised) 100 s range
     const mid = run({ solveFor: 'rt60', treatArea: 0, length: 200, width: 200, height: 50, metric: 'mid', surfaces: [custom('floor'), custom('ceiling'), custom('walls')] });
     expect(mid.ok).toBe(true);
@@ -443,5 +445,28 @@ describe('rt60 — the only “rest of” row of a boundary cannot be removed', 
     expect(list.canRemove!(restFloor, st.surfaces, st)).toBe(true);
     const patch = { ...restFloor, cover: 'area', area: 2 };
     expect(list.canRemove!(patch, st.surfaces, st)).toBe(true);
+  });
+});
+
+describe('RT60: error messages (style guide §5b)', () => {
+  const err = (p: Partial<Rt60State>) => {
+    const r = run(p);
+    expect(r.ok, JSON.stringify(p)).toBe(false);
+    expect(r.errorDetail?.length).toBeGreaterThan(0);
+    return r.error;
+  };
+  it('every failure path has a short message and an explanation', () => {
+    expect(err({ temp: NaN })).toBe('Temperature is not a number.');
+    expect(err({ length: 0 })).toBe('Length must be more than 0.');
+    expect(err({ height: -1 })).toBe('Height must be more than 0.');
+    expect(err({ surfaces: [] })).toBe('The surface list is empty.');
+    expect(err({ surfaces: [{ ...surface('floor', 'vinyl'), a500: -0.1 }, surface('ceiling', 'tileFF'), surface('walls', 'concrete')] })).toBe('Surface 1 has a negative absorption coefficient.');
+    expect(err({ surfaces: [...def.defaults().surfaces, surface('floor', 'glass', 'area', -1)] })).toMatch(/^Surface \d+ area cannot be negative\.$/);
+    expect(err({ surfaces: [...def.defaults().surfaces, surface('floor', 'glass', 'area', 5000)] })).toMatch(/^The patches on the floor \(5000 m²\) add up to more than the floor area \([\d.]+ m²\)\.$/);
+    expect(err({ surfaces: [surface('floor', 'vinyl'), surface('ceiling', 'tileFF')] })).toMatch(/^Part of the walls \([\d.]+ m²\) has no material\.$/);
+    expect(err({ temp: 100 })).toBe('Temperature (100 °C) must be between −50 and 80 °C.');
+    expect(err({ rh: 0 })).toBe('Humidity (0 %) must be more than 0 and at most 100 %.');
+    expect(err({ solveFor: 'treatArea', rt60: 0 })).toBe('Target RT60 must be more than 0.');
+    expect(err({ solveFor: 'rt60', treatArea: -1 })).toBe('Treatment area cannot be negative.');
   });
 });

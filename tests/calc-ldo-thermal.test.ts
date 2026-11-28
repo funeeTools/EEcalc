@@ -69,16 +69,48 @@ describe('LDO thermal — solve → forward round trips', () => {
 
 describe('LDO thermal — edge cases', () => {
   it('Vin ≤ Vout is an input error', () => {
-    expect(() => run({ vin: 3.3, vout: 3.3 })).toThrow(/above Vout/);
+    const r = run({ vin: 3.3, vout: 3.3 });
+    expect(r.error).toBe('Input voltage (3.3 V) must be higher than the output voltage (3.3 V).');
+    expect(r.errorDetail?.join(' ')).toMatch(/above 3\.6 V/);
   });
   it('target Tj below ambient is an input error when solving', () => {
-    expect(() => run({ solveFor: 'iout', tj: 40, ta: 50 })).toThrow(/above the ambient/);
+    const r = run({ solveFor: 'iout', tj: 40, ta: 50 });
+    expect(r.error).toBe('The target junction temperature (40.0 °C) is below the ambient temperature (50.0 °C).');
+    expect(r.errorDetail?.length).toBeGreaterThan(0);
+  });
+  it('other input checks give a short message and an explanation', () => {
+    const cases: [Partial<LdoState>, string][] = [
+      [{ vout: -1 }, 'Output voltage cannot be negative.'],
+      [{ iout: -1 }, 'Load current cannot be negative.'],
+      [{ thetaJA: 0 }, 'Junction–ambient thermal resistance must be more than 0.'],
+      [{ ignd: -1 }, 'Ground current cannot be negative.'],
+      [{ vdo: -1 }, 'Dropout voltage cannot be negative.'],
+      [{ iRated: -1 }, 'Rated output current cannot be negative.'],
+      [{ ta: NaN }, 'Ambient temperature is not a number.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    }
+  });
+  it('no input voltage, θJA or ambient meets the target', () => {
+    const v = run({ solveFor: 'vin', iout: 2, thetaJA: 200, tj: 100 });
+    expect(v.ok).toBe(false);
+    expect(v.error).toBe('Even at the lowest input voltage (3.3 V) the junction reaches 170.7 °C, above the target (100.0 °C).');
+    expect(v.errorDetail?.length).toBeGreaterThan(1);
+    const t = run({ solveFor: 'thetaJA', vin: 1000, iout: 100, tj: 100 });
+    expect(t.error).toMatch(/^The regulator dissipates too much \(\S+ kW\): even 0\.1 °C\/W gives a junction temperature of \S+ °C, above the target \(100\.0 °C\)\.$/);
+    const a = run({ solveFor: 'ta', vin: 1000, iout: 100, thetaJA: 2000, tj: 100 });
+    expect(a.error).toBe('No ambient temperature down to −273 °C gives the target junction temperature (100.0 °C).');
+    expect(a.errorDetail?.length).toBeGreaterThan(1);
   });
   it('ground current alone too hot: no load current solution, no NaN', () => {
     const r = run({ solveFor: 'iout', vin: 40, ignd: 20e-3, thetaJA: 200, ta: 60, tj: 125 });
-    expect(r.status?.tone).toBe('fail');
-    expect(r.warnings[0]).toMatch(/ground current/);
-    expect(r.results.every((x) => x.value === null || !Number.isNaN(x.value as number))).toBe(true);
+    expect(r.ok).toBe(false);
+    expect(r.status?.text).toBe('NO SOLUTION');
+    expect(r.error).toBe('The ground current alone heats the junction to 220.0 °C, above the target junction temperature (125.0 °C).');
+    expect(r.errorDetail?.length).toBeGreaterThan(1);
   });
   it('zero load: only the ground current heats the part; no NaN', () => {
     const r = run({ iout: 0 });
@@ -186,7 +218,7 @@ describe('LDO thermal — mode-switch regressions', () => {
     }
     expect(run({ ...base, tj, solveFor: 'ta' }).ok).toBe(true);
     // a target below the ambient is still an input error
-    expect(() => run({ tj: 40, ta: 50, solveFor: 'iout' })).toThrow(/above the ambient/);
+    expect(run({ tj: 40, ta: 50, solveFor: 'iout' }).error).toMatch(/is below the ambient temperature/);
   });
 });
 

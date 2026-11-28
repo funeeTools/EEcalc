@@ -76,7 +76,35 @@ describe('annular ring — solve round trips', () => {
   it('a pad too small for any hole is reported', () => {
     const r = run({ solveFor: 'fhs', pad: 0.2e-3 });
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/exceed the .* pad/);
+    expect(r.error).toBe('The pad (200 µm) is too small for even the smallest hole (20 µm) at 100.0 % of the minimum land.');
+    expect(r.errorDetail?.join(' ')).toMatch(/use a pad of at least 420 µm/);
+  });
+  it('every failure path gives the §5b short message and a Notes explanation', () => {
+    const cases: [Partial<RingState>, string][] = [
+      [{ solveFor: 'x' as any }, 'Unknown solve-for choice "x".'],
+      [{ req: 'x' as any }, 'Unknown requirement "x".'],
+      [{ solveFor: 'pad', ratio: 0 }, 'Pad / minimum pad must be more than 0.'],
+      [{ fhs: 0 }, 'Finished hole must be more than 0.'],
+      [{ solveFor: 'ratio', pad: 0 }, 'Pad diameter must be more than 0.'],
+      [{ tol: -1e-6 }, 'Hole tolerance (+) cannot be negative.'],
+      [{ allow: -1e-6 }, 'Drill allowance cannot be negative.'],
+      [{ c: -1e-6 }, 'Fab allowance cannot be negative.'],
+      [{ maskExp: -1e-6 }, 'Mask expansion cannot be negative.'],
+      [{ h: 0 }, 'Board thickness must be more than 0.'],
+      [{ h: NaN }, 'Board thickness is not a number.'],
+      [{ req: 'custom', bExt: -1e-6 }, 'Ring, external cannot be negative.'],
+      [{ req: 'custom', bInt: -1e-6 }, 'Ring, internal cannot be negative.'],
+      [{ solveFor: 'pad', ratio: 1e6 }, 'The pad would be 6.5 m, more than the 20 mm this page accepts.'],
+      [{ solveFor: 'pad', ratio: 1e-3 }, 'The pad would be 6.5 nm, less than the 50 µm this page accepts.'],
+      [{ solveFor: 'fhs', pad: 20e-3 }, 'Every finished hole up to 10 mm fits the pad (20 mm) at 100.0 % of the minimum land.'],
+      [{ solveFor: 'ratio', pad: 7 }, 'The pad (7 m) is 1076923.1 % of the minimum land (650 µm), outside the 0.001 % to 1 000 000 % this page shows.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length, r.error).toBeGreaterThan(0);
+    }
   });
 });
 

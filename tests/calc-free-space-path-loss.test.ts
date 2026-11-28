@@ -50,9 +50,17 @@ describe('free-space path loss', () => {
     const fail = run({ d: 100e3 });
     expect(fail.status?.text).toBe('NO LINK');
     expect(fail.warnings.length).toBeGreaterThan(0);
-    expect(() => run({ d: 0 })).toThrow(/Distance/);
-    expect(() => run({ f: 0 })).toThrow(/Frequency/);
-    expect(() => run({ solveFor: 'd', f: 0 })).toThrow();
+    for (const [p, msg] of [
+      [{ d: 0 }, 'Distance must be more than 0.'],
+      [{ f: 0 }, 'Frequency must be more than 0.'],
+      [{ solveFor: 'd', f: 0 }, 'Frequency must be more than 0.'],
+      [{ ant: -1 }, 'Largest antenna size cannot be negative.'],
+      [{ pt: NaN }, 'Transmit power is not a number.'],
+    ] as const) {
+      const r = run(p);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    }
     for (const r of [near, neg, fail]) expect(r.results.every((x) => typeof x.value !== 'number' || Number.isFinite(x.value))).toBe(true);
   });
 
@@ -69,8 +77,10 @@ describe('free-space path loss', () => {
       const r = run(p);
       expect(r.ok, JSON.stringify(p)).toBe(false);
       expect(r.status?.text, JSON.stringify(p)).toBe('NO SOLUTION');
-      expect(r.error).toMatch(/outside the/);
+      expect(r.error).toMatch(/^A path loss of -?\d+ dB would need a (distance|frequency) of \S+ (m|Hz), outside the range this calculator accepts/);
+      expect(r.errorDetail?.length).toBeGreaterThan(1);
     }
+    expect(run({ solveFor: 'd', fspl: 400, f: 1 }).error).toBe('A path loss of 400 dB would need a distance of 2.386e+27 m, outside the range this calculator accepts (1 µm to 10¹³ m).');
     const neg = run({ solveFor: 'd', fspl: -20 });
     expect(neg.status?.text).toBe('NEAR FIELD');
     expect(neg.warnings.some((w) => w.includes('≤ λ/4π'))).toBe(true);

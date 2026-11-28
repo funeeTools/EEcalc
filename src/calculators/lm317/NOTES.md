@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `general/lm317-resistors` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-lm317.test.ts`
+**Id:** `general/lm317-resistors` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-lm317.test.ts`
 
 ## Purpose and scope
 Sizes the two set resistors of an adjustable three-terminal regulator (LM317 positive, LM337 negative, or custom data) and checks what breaks real designs: headroom, minimum load, tolerance spread, rating and dissipation. It gives no junction temperature: that belongs on `power/ldo-thermal`, and the warnings point there.
@@ -42,6 +42,8 @@ Sizes the two set resistors of an adjustable three-terminal regulator (LM317 pos
 - LM337: the I_R1/I_ADJ arrows pointed the positive-regulator way → reversed.
 - `high-r` example: the best E96 pair raised R₁ to 1.24 kΩ although 1 kΩ already failed the minimum load → min-load failures now rank last.
 - "TI typical application 240/720" citation unconfirmed → relabelled as a hand calculation (Fig. 8-1 / 8-9).
+- 2026-11-28: solving R₁ with R₂ = 0 Ω (V_out 5 V) blamed “I_ADJ·R₂ … lower R₂” although R₂ = 0 → now says the output is V_REF whatever R₁.
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: R₁/R₂ for LM317/LM337 with I_ADJ, E-series pairs, worst case, minimum load, headroom and dissipation.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: R₂ = 0 when solving R₁ gave a misleading message.

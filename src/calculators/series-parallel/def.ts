@@ -2,7 +2,7 @@
 
 import { chipFor } from '@/calculators/voltage-divider/model';
 import type { CalcDef, CalcReport, GraphSpec, ResultItem } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport, type ErrorDetailItem } from '@/core/calc/types';
 import { E_SERIES, bracketE } from '@/core/eseries';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
@@ -89,7 +89,7 @@ const fields: FieldSpec[] = [
         variant: 'sub',
         fields: [
           {
-            kind: 'number', key: 'r', symbol: 'R', label: 'Resistance', units: U_R, unitKey: 'rUnit', min: R_MIN, max: R_MAX,
+            kind: 'number', key: 'r', symbol: 'R', label: 'Resistance', units: U_R, unitKey: 'rUnit', min: R_MIN, max: R_MAX, limitNote: 'A 0 Ω resistor is a plain wire: remove it from the list instead.',
             solvable: true, solvedWhen: isSolvedPart,
             onSolve: (s, root) => { root.solveFor = 'rk'; root.solveIdx = root.parts.indexOf(s); },
             onUnsolve: (_s, root) => (root.solveFor = 'req'),
@@ -115,14 +115,17 @@ const fR = (r: number, d = 4) => si(r, 'Ω', d);
 const pct = (x: number, d = 2) => `${x >= 0 ? '+' : '−'}${Math.abs(x * 100).toFixed(d)} %`;
 const sub = (i: number) => `R${'₁₂₃₄₅₆₇₈'[i] ?? i + 1}`;
 
-function fail(msg: string, s: SpState): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
+function fail(msg: string, detail: ErrorDetailItem[], s: SpState): CalcReport {
+  return failReport(ID, msg, detail, { solveFor: s.solveFor });
 }
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 4.7k, 220 or 1M.`]);
   return v;
 }
+
+const SERIES_EQ = { eq: 'R_eq = R₁ + R₂ + … + R_n' };
+const PARALLEL_EQ = { eq: '1 / R_eq = 1 / R₁ + 1 / R₂ + … + 1 / R_n' };
 
 export function compute(st: SpState): CalcReport {
   try {
@@ -133,21 +136,22 @@ export function compute(st: SpState): CalcReport {
 }
 
 function run(st: SpState): CalcReport {
-  if (st.topo !== 'series' && st.topo !== 'parallel') throw new Error(`Connection must be series or parallel.`);
-  if (!E_SERIES[st.eseries]) throw new Error(`Unknown series "${st.eseries}".`);
-  if (!Array.isArray(st.parts) || !st.parts.length) throw new Error('Add at least one resistor.');
-  if (st.parts.length > N_MAX) throw new Error(`At most ${N_MAX} resistors.`);
+  if (st.topo !== 'series' && st.topo !== 'parallel') throw new InputError(`Connection must be series or parallel (not "${String(st.topo)}").`, ['Choose Series for resistors in one chain, or Parallel for resistors all across the same two nodes. Solve a mixed network one group at a time.']);
+  if (!E_SERIES[st.eseries]) throw new InputError(`Preferred values must be one of the E-series (not "${String(st.eseries)}").`, [`A solved resistor is rounded to the nearest value of an IEC 60063 series: ${Object.keys(E_SERIES).join(', ')}. Pick one from the list.`]);
+  if (!Array.isArray(st.parts) || !st.parts.length) throw new InputError('Add at least one resistor.', ['A network needs at least one resistor to have an equivalent resistance. Click "Add resistor".']);
+  if (st.parts.length > N_MAX) throw new InputError(`This page takes at most ${N_MAX} resistors (not ${st.parts.length}).`, [`Combine the network in groups of up to ${N_MAX}: work out one group’s equivalent resistance, then enter it as a single resistor in the next.`]);
   const n = st.parts.length;
   const solving = st.solveFor === 'rk';
   const k = Math.min(Math.max(st.solveIdx | 0, 0), n - 1);
   const tols = st.parts.map((p, i) => {
     const t = finite(`${sub(i)} tolerance`, p.tol) / 100;
-    if (t < 0 || t >= 1) throw new Error(`${sub(i)} tolerance must be between 0 and 100 %.`);
+    if (t < 0 || t >= 1) throw new InputError(`${sub(i)} tolerance (${+(t * 100).toPrecision(4)} %) must be between 0 and 100 %.`, ['Tolerance is how far a real resistor may be from its marked value: 1 % and 5 % are the usual grades. 100 % or more would allow a resistor of 0 Ω.']);
     return t;
   });
   const rs = st.parts.map((p, i) => (solving && i === k ? NaN : finite(sub(i), p.r)));
   rs.forEach((r, i) => {
-    if (!(solving && i === k) && !(r > 0)) throw new Error(`${sub(i)} must be > 0.`);
+    if (!(solving && i === k) && !(r > 0))
+      throw new InputError(`${sub(i)} must be more than 0.`, [st.topo === 'parallel' ? `A 0 Ω resistor is a plain wire: in parallel it shorts the whole network, so the equivalent resistance would be 0 Ω whatever the others are. Enter ${sub(i)}’s real value, or remove it.` : `A 0 Ω resistor is a plain wire and adds nothing to a series chain. Enter ${sub(i)}’s real value, or remove it from the list.`]);
   });
   const drive = st.drive === 'i' ? 'i' : 'v';
   const amount = drive === 'v' ? finite('Applied voltage', st.v) : finite('Applied current', st.i);
@@ -159,18 +163,48 @@ function run(st: SpState): CalcReport {
   let target = NaN;
   if (solving) {
     target = finite('Target R_eq', st.req);
-    if (!(target > 0)) throw new Error('Target R_eq must be > 0.');
+    if (!(target > 0)) throw new InputError('Equivalent resistance must be more than 0 when solving for a resistor.', ['The target equivalent resistance is what the network should measure. Real resistors give a positive value; 0 Ω would need one of them to be a plain wire. Enter the resistance you want.']);
     const { r, limit } = solveOne(st.topo, rs, k, target);
     if (r == null) {
-      return fail(
-        st.topo === 'series'
-          ? `The other resistors already add up to ${fR(limit)}: a series chain can only be larger. Lower the other resistors or raise the target above ${fR(limit, 3)}.`
-          : `The other resistors in parallel already give ${fR(limit)}: adding ${sub(k)} in parallel can only lower R_eq. Raise the other resistors or lower the target below ${fR(limit, 3)}.`,
-        st,
-      );
+      const others = n === 2 ? `the other resistor (${fR(limit, 3)})` : `the other resistors (${fR(limit, 3)} together)`;
+      return st.topo === 'series'
+        ? fail(
+            `The target equivalent resistance (${fR(target, 3)}) is not more than ${others}, so no ${sub(k)} can reach it in series.`,
+            [
+              'In series the resistances add up, so the total is always more than any part of it:',
+              SERIES_EQ,
+              `The other resistors already give ${fR(limit, 4)}, so ${sub(k)} would have to be ${fR(target - limit, 3)}, ${target === limit ? 'a plain wire' : 'a negative resistance, which no resistor has'}.`,
+              `To fix it, raise the target above ${fR(limit, 3)}, lower the other resistors, or switch to parallel to get a lower resistance.`,
+            ],
+            st,
+          )
+        : fail(
+            `The target equivalent resistance (${fR(target, 3)}) is not less than ${others}, so no ${sub(k)} can reach it in parallel.`,
+            [
+              'In parallel every resistor adds another path for the current, so the total is always less than the smallest part:',
+              PARALLEL_EQ,
+              `The other resistors in parallel already give ${fR(limit, 4)}. Adding ${sub(k)} can only lower that${target === limit ? '; keeping it would need an infinite resistor (no resistor at all)' : ''}.`,
+              `To fix it, lower the target below ${fR(limit, 3)}, raise the other resistors, or switch to series to get a higher resistance.`,
+            ],
+            st,
+          );
     }
     if (r < R_MIN || r > R_MAX) {
-      return fail(`${sub(k)} would have to be ${fR(r)}, outside 0.1 mΩ … 10 TΩ: the target is ${st.topo === 'parallel' ? 'too close to the parallel value of the others' : 'too close to the sum of the others'}.`, st);
+      const big = r > R_MAX;
+      return fail(
+        `${sub(k)} would have to be ${fR(r, 3)}, ${big ? 'more than the largest' : 'less than the smallest'} value this page accepts (${fR(big ? R_MAX : R_MIN)}).`,
+        [
+          st.topo === 'series' ? SERIES_EQ : PARALLEL_EQ,
+          st.topo === 'series'
+            ? big
+              ? `In series ${sub(k)} must make up the difference between the target (${fR(target, 4)}) and the other resistors (${fR(limit, 4)}), and that is beyond any real resistor: leakage across the board would dominate. Lower the target.`
+              : `The target (${fR(target, 4)}) is barely above the other resistors together (${fR(limit, 4)}), so ${sub(k)} has to add almost nothing: less than the resistance of the wiring and solder joints. Leave it out, or raise the target.`
+            : big
+              ? `The target (${fR(target, 4)}) is very close to the other resistors in parallel (${fR(limit, 4)}), so ${sub(k)} has to take almost no current: it is nearly an open circuit. Leave it out, or lower the target further.`
+              : `The target (${fR(target, 4)}) is far below the other resistors in parallel (${fR(limit, 4)}), so ${sub(k)} has to be almost a short circuit. Raise the target, or lower the other resistors.`,
+        ],
+        st,
+      );
     }
     rs[k] = r;
   }
@@ -361,7 +395,7 @@ function followSolvedPart(s: SpState): void {
 
 export const def: CalcDef<SpState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Series R_eq = ΣR_i and parallel 1/R_eq = Σ1/R_i (Kirchhoff’s laws; Horowitz & Hill, Art of Electronics 3e §1.2.2), exact closed-form inverse for one resistor; worst case from all parts at one extreme (R_eq is monotonic and homogeneous), RSS from log sensitivities; Ohm’s law per part; IEC 60063 E-series; chip limits from Vishay CRCW e3 (doc. 20035).',
   fields,

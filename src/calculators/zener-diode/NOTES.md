@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `general/zener-diode` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-zener-diode.test.ts` (fuzz helper `tests/fuzz-gen3.ts`)
+**Id:** `general/zener-diode` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-zener-diode.test.ts` (fuzz helper `tests/fuzz-gen3.ts`)
 
 ## Purpose and scope
 Sizes a shunt zener regulator: Vin → R → node with zener and load. You give an input range, a load range and a zener, and the page returns R (or the largest load R can carry, or the worst-case zener current), worst-case powers, regulation and E-series parts. Not covered: series-pass (emitter-follower) regulators, TL431/LM4040 references, temperature coefficient, ripple and AC behaviour.
@@ -48,3 +48,4 @@ Sizes a shunt zener regulator: Vin → R → node with zener and load. You give 
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: shunt zener regulator with worst-corner design, regulation and E-series R.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); limit note on R.

@@ -1,6 +1,7 @@
 /** RC snubber from measured ringing — calculator definition (inputs, solve-for, report). DOM-free. */
 
-import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
+import type { CalcDef, CalcReport, ErrorDetailItem, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
+import { InputError, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { bracketE, ratingFor } from '@/core/eseries';
 import { si } from '@/core/units';
@@ -222,7 +223,6 @@ const fields: FieldSpec[] = [
   },
 ];
 
-const LABEL: Record<SnubSolve, string> = { rs: 'Snubber resistor', cs: 'Snubber capacitor', pr: 'Resistor power' };
 
 export function parasitics(s: SnubState): Parasitics {
   return s.method === 'two' ? fromTwoFreqs(s.f0, s.f1, s.cAdd) : fromLC(s.lp, s.cp);
@@ -230,51 +230,88 @@ export function parasitics(s: SnubState): Parasitics {
 
 const pct = (x: number) => `${(x * 100).toFixed(0)} %`;
 
+const ID = 'power/rc-snubber';
+const NAME: Record<string, string> = { f0: 'Ring frequency', cAdd: 'Added test capacitor', f1: 'Ring frequency with the added capacitor', lp: 'Loop inductance', cp: 'Node capacitance', v: 'Switched voltage', fsw: 'Switching frequency', tonMin: 'Shortest on/off time', n: 'Capacitor ratio', k: 'Resistor ratio', rs: 'Snubber resistor', cs: 'Snubber capacitor', pr: 'Resistor power' };
+const RINGS = 'The ringing is the loop inductance resonating with the node capacitance. The snubber capacitor is chosen as a multiple of the node capacitance (the capacitor ratio) and the resistor as a multiple of the characteristic impedance √(L/C) (the resistor ratio):';
+const SIZES = { eq: 'C_s = n × C_p    R_s = k × √(L_p / C_p)' };
+const POSITIVE: Record<string, string> = {
+  f0: 'Read the ringing frequency off the switch-node waveform; it is the starting point for the parasitic inductance and capacitance.',
+  f1: 'Measure the ringing again with the test capacitor added; the drop in frequency gives the parasitic capacitance.',
+  cAdd: 'The test capacitor is what lowers the ringing frequency for the second measurement; about three times the node capacitance works best.',
+  lp: 'The loop inductance of the switching loop rings with the node capacitance; every real loop has some (typically 1–20 nH).',
+  cp: 'The node capacitance (switch output plus diode and layout) rings with the loop inductance; every real node has some.',
+  v: 'The snubber power is ½ × C × V² per edge, so it needs the voltage the node switches.',
+  fsw: 'The snubber capacitor is charged and discharged every cycle, so its power scales with the switching frequency.',
+  n: 'The capacitor ratio is the snubber capacitor over the node capacitance; 3–4 is the usual choice.',
+  k: 'The resistor ratio is the snubber resistor over the characteristic impedance; 1 gives close to the best damping.',
+  pr: 'The power budget is what the snubber resistor may dissipate; it sets the snubber capacitor.',
+  rs: 'Enter the snubber resistor you want to analyse.',
+  cs: 'Enter the snubber capacitor you want to analyse.',
+};
+
 export function compute(st: SnubState): CalcReport {
+  try {
+    return run(st);
+  } catch (err) {
+    return errorReport(ID, err);
+  }
+}
+
+function run(st: SnubState): CalcReport {
   const num = ['f0', 'cAdd', 'f1', 'lp', 'cp', 'v', 'fsw', 'tonMin', 'n', 'k', 'rs', 'cs', 'pr'] as const;
-  for (const key of num) if (typeof st[key] !== 'number' || !Number.isFinite(st[key])) throw new Error(`${key} must be a finite number.`);
+  for (const key of num) if (typeof st[key] !== 'number' || !Number.isFinite(st[key])) throw new InputError(`${NAME[key]} is not a number.`, [`${NAME[key]} needs a finite number, such as 100M, 1n or 12.`]);
+  const needPos = (...keys: (keyof typeof POSITIVE)[]) => {
+    for (const k of keys) if (!((st as any)[k] > 0)) throw new InputError(`${NAME[k]} must be more than 0.`, [POSITIVE[k]]);
+  };
   // Harness "error-after-edit" (medium) on typed f₀ ÷10 / f₁ max lands here: typed numbers that contradict the
   // measurement (f₁ ≥ f₀), which §5a says should be red. No setting switch can produce it.
   if (st.method === 'two') {
-    if (!(st.f0 > 0) || !(st.f1 > 0) || !(st.cAdd > 0)) throw new Error('f₀, f₁ and C_add must be > 0.');
-    if (!(st.f1 < st.f0)) throw new Error(`Adding capacitance must lower the ringing frequency: f₁ (${si(st.f1, 'Hz', 4)}) must be below f₀ (${si(st.f0, 'Hz', 4)}).`);
-  } else if (!(st.lp > 0) || !(st.cp > 0)) throw new Error('L_p and C_p must be > 0.');
-  if (!(st.v > 0) || !(st.fsw > 0)) throw new Error('Voltage and switching frequency must be > 0.');
-  if (st.tonMin < 0) throw new Error('t_on,min must be ≥ 0.');
+    needPos('f0', 'f1', 'cAdd');
+    if (!(st.f1 < st.f0))
+      throw new InputError(`The ring frequency with the added capacitor (${si(st.f1, 'Hz', 4)}) must be lower than the ring frequency without it (${si(st.f0, 'Hz', 4)}).`, [
+        'The ringing frequency is set by the loop inductance and the node capacitance. Adding a capacitor across the node can only raise the capacitance, so the frequency must fall:',
+        { eq: 'f₁ = 1 / (2π × √(L_p × (C_p + C_add))) < f₀ = 1 / (2π × √(L_p × C_p))' },
+        'To fix it, check the two readings (the second one is taken with the test capacitor fitted), or enter the loop inductance and node capacitance directly.',
+      ]);
+  } else needPos('lp', 'cp');
+  needPos('v', 'fsw');
+  if (st.tonMin < 0) throw new InputError('Shortest on/off time cannot be negative.', ['It is the shortest time the switch stays on or off, used to check that the snubber capacitor has time to charge and discharge. Enter 0 to skip the check.']);
 
   const s: SnubState = { ...st };
   const warnings: string[] = [];
   const notes: string[] = [];
-  const report: CalcReport = { calc: 'power/rc-snubber', ok: true, solveFor: s.solveFor, results: [], graphs: [], tables: [], warnings, notes };
+  const report: CalcReport = { calc: ID, ok: true, solveFor: s.solveFor, results: [], graphs: [], tables: [], warnings, notes };
   const par = parasitics(s);
 
   // ── solve (closed form)
   if (s.solveFor === 'rs') {
-    if (!(s.n > 0) || !(s.k > 0)) throw new Error('n and k must be > 0.');
+    needPos('n', 'k');
     s.rs = s.k * par.z0;
     s.cs = s.n * par.cp;
     s.pr = snubberPower(s.cs, s.v, s.fsw, s.edges);
   } else if (s.solveFor === 'cs') {
-    if (!(s.pr > 0) || !(s.k > 0)) throw new Error('Power budget and k must be > 0.');
+    needPos('pr', 'k');
     s.cs = s.pr / snubberPower(1, s.v, s.fsw, s.edges);
     s.n = s.cs / par.cp;
     s.rs = s.k * par.z0;
   } else {
-    if (!(s.rs > 0) || !(s.cs > 0)) throw new Error('R_s and C_s must be > 0.');
+    needPos('rs', 'cs');
     s.pr = snubberPower(s.cs, s.v, s.fsw, s.edges);
     s.n = s.cs / par.cp;
     s.k = s.rs / par.z0;
   }
-  const range = (key: 'rs' | 'cs' | 'n' | 'k' | 'pr', lo: number, hi: number, what: string) => {
-    if (!(s[key] >= lo && s[key] <= hi)) {
-      report.warnings.push(`${what} = ${key === 'rs' ? si(s[key], 'Ω', 3) : key === 'cs' ? si(s[key], 'F', 3) : key === 'pr' ? si(s[key], 'W', 3) : s[key].toPrecision(3)} is outside the range this page handles. Check the measurement.`);
-      report.status = { text: 'NO SOLUTION', tone: 'fail' };
-      report.results.push({ key: s.solveFor, label: LABEL[s.solveFor], value: null, display: '—', primary: true, solved: true });
-      return false;
-    }
-    return true;
-  };
-  if (!range('rs', 1e-4, 1e9, 'R_s') || !range('cs', 1e-16, 1e-2, 'C_s') || !range('n', 1e-9, 1e12, 'n') || !range('k', 1e-9, 1e12, 'k') || !range('pr', 1e-12, 1e7, 'P_R')) return report;
+  const fmtOf = (key: 'rs' | 'cs' | 'n' | 'k' | 'pr', v: number) => (key === 'rs' ? si(v, 'Ω', 3) : key === 'cs' ? si(v, 'F', 3) : key === 'pr' ? si(v, 'W', 3) : v.toPrecision(3));
+  const LIMS: [key: 'rs' | 'cs' | 'n' | 'k' | 'pr', lo: number, hi: number][] = [['rs', 1e-4, 1e9], ['cs', 1e-16, 1e-2], ['n', 1e-9, 1e12], ['k', 1e-9, 1e12], ['pr', 1e-12, 1e7]];
+  for (const [key, lo, hi] of LIMS) {
+    if (s[key] >= lo && s[key] <= hi) continue;
+    const detail: ErrorDetailItem[] = [
+      RINGS,
+      SIZES,
+      `With these inputs the ${NAME[key].toLowerCase()} comes out at ${fmtOf(key, s[key])}, outside ${fmtOf(key, lo)} to ${fmtOf(key, hi)}: no real snubber part is that size, so a value is probably mistyped.`,
+      'To fix it, check the ringing measurement (or the loop inductance and node capacitance) and the other inputs for a missing or extra prefix (p, n, µ, k, M).',
+    ];
+    return failReport(ID, `The ${NAME[key].toLowerCase()} would be ${fmtOf(key, s[key])}, outside the range this calculator handles (${fmtOf(key, lo)} to ${fmtOf(key, hi)}).`, detail, { solveFor: s.solveFor });
+  }
 
   const pk = peak(s.k, s.n);
   const sr = stepResponse(s.k, s.n);
@@ -437,7 +474,7 @@ function graphs(s: SnubState, par: Parasitics, pkNow: number): GraphSpec[] {
 
 export const def: CalcDef<SnubState> = {
   id: 'power/rc-snubber',
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'RC snubber from the two-measurement method (TI SLVA255 eq. 1–3; Todd, Unitrode/TI SLUP100): C_p = C_add/((f₀/f₁)² − 1), L_p = 1/((2πf₀)²C_p), R_s = k·√(L_p/C_p), C_s = n·C_p, P_R = C_s·V²·f_sw; the overshoot is the exact step response of the L–C_p–(R_s+C_s) network (residues of its cubic), which depends only on k and n.',
   fields,

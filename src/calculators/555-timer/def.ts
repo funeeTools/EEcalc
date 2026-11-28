@@ -1,6 +1,7 @@
 /** 555 Timer — calculator definition (astable / monostable, solve-for, report). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSeries, GraphSpec, ResultItem } from '@/core/calc/types';
+import { InputError, type ErrorDetailItem } from '@/core/calc/types';
 import { nearestE } from '@/core/eseries';
 import type { FieldSpec } from '@/core/form/form';
 import { TIME_UNITS, si } from '@/core/units';
@@ -118,7 +119,7 @@ const fields: FieldSpec[] = [
     title: 'Timing',
     fields: [
       { kind: 'number', key: 'f', symbol: 'f', label: 'Frequency', units: U_F555, unitKey: 'fUnit', unitFamily: 'none', solvable: true, min: 1e-6, max: 1e8, visible: isAstable, onUnsolve: (_s, root) => (root.solveFor = 'ra'), help: 'Output frequency. Target when solving for R or C.' },
-      { kind: 'number', key: 'duty', symbol: 'D', label: 'Duty cycle (high)', suffix: '%', solvable: true, min: 0, max: 100, visible: isAstable, solvedWhen: (_s, root) => root.solveFor === 'f' || root.solveFor === 'c', onSolve: (_s, root) => (root.solveFor = 'c'), onUnsolve: (_s, root) => (root.solveFor = 'ra'), help: 'Fraction of the period the output is high. The standard circuit always gives > 50 %; enable the R_B diode for any duty.' },
+      { kind: 'number', key: 'duty', symbol: 'D', label: 'Duty cycle (high)', suffix: '%', solvable: true, min: 0, max: 100, limitNote: 'The duty cycle is the share of each period the output is high, so it lies between 0 and 100 %.', visible: isAstable, solvedWhen: (_s, root) => root.solveFor === 'f' || root.solveFor === 'c', onSolve: (_s, root) => (root.solveFor = 'c'), onUnsolve: (_s, root) => (root.solveFor = 'ra'), help: 'Fraction of the period the output is high. The standard circuit always gives > 50 %; enable the R_B diode for any duty.' },
       { kind: 'number', key: 'tw', symbol: 't_w', label: 'Pulse width', units: U_TIME, unitKey: 'twUnit', solvable: true, min: 1e-9, max: 1e6, visible: (s) => !isAstable(s), onUnsolve: (_s, root) => (root.solveFor = 'ra'), help: 'Output high time after a trigger.' },
     ],
   },
@@ -155,13 +156,22 @@ function syncMode(s: TimerState): void {
   if (s.mode === 'astable' && s.solveFor === 'tw') s.solveFor = 'f';
 }
 
+const LABEL = { vcc: 'Supply voltage', ra: 'Resistor R_A', rb: 'Resistor R_B', c: 'Timing capacitor', f: 'Frequency', duty: 'Duty cycle', tw: 'Pulse width', vf: 'Diode forward drop' } as const;
+const CHARGES = 'The 555 times by charging the capacitor through the resistors and switching when its voltage crosses two thresholds: the upper one (⅔ of the supply, or the CONT pin voltage) and the lower one (half of that).';
+const positive = (k: keyof typeof LABEL, ...why: ErrorDetailItem[]) => new InputError(`${LABEL[k]} must be more than 0.`, why);
+const TIMING = (what: string) => `${CHARGES} The ${what} is proportional to the resistance times the capacitance, so neither can be 0.`;
+
 export function compute(st: TimerState): CalcReport {
   const s: TimerState = { ...st };
   syncMode(s);
-  for (const k of ['vcc', 'ra', 'rb', 'c', 'f', 'duty', 'tw', 'vf'] as const) if (!finite(s[k])) throw new Error(`${k} must be a finite number.`);
-  if (!(s.vcc > 0)) throw new Error('Supply voltage must be > 0.');
+  for (const k of ['vcc', 'ra', 'rb', 'c', 'f', 'duty', 'tw', 'vf'] as const) if (!finite(s[k])) throw new InputError(`${LABEL[k]} is not a number.`, [`${LABEL[k]} needs a finite number, such as 9, 10k or 100n.`]);
+  if (!(s.vcc > 0)) throw positive('vcc', 'The supply powers the 555 and sets its thresholds: the NE555 needs 4.5–16 V, the TLC555 2–15 V.');
   // Only typed numbers reach this (V_CV or V_CC); no setting switch changes either.
-  if (s.vcv != null && !(s.vcv > 0 && s.vcv < s.vcc)) throw new Error(`CONT voltage must be between 0 and V_CC (${si(s.vcc, 'V')}).`);
+  if (s.vcv != null && !(s.vcv > 0 && s.vcv < s.vcc))
+    throw new InputError(`CONT pin voltage (${si(s.vcv, 'V')}) must be more than 0 and below the supply voltage (${si(s.vcc, 'V')}).`, [
+      `${CHARGES} A voltage on CONT replaces the upper threshold. The capacitor can only charge towards the supply, so a threshold at or above it is never reached and the 555 stops.`,
+      `To fix it, use a CONT voltage between about 10 % and 80 % of the supply (${si(0.1 * s.vcc, 'V', 3)} to ${si(0.8 * s.vcc, 'V', 3)}), or leave the box blank for the internal ⅔ divider.`,
+    ]);
   const dev = DEVICES[s.device] ?? DEVICES.NE555;
   const warnings: string[] = [];
   const notes: string[] = [];
@@ -175,12 +185,21 @@ export function compute(st: TimerState): CalcReport {
   const report: CalcReport = { calc: 'general/555-timer', ok: true, solveFor: s.solveFor, results: [], graphs: [], tables: [], warnings, notes };
 
   if (s.mode === 'astable') {
-    if (s.diode && !(s.vf >= 0 && s.vf < s.vcc)) throw new Error('Diode drop must be ≥ 0 and below V_CC.');
+    if (s.diode && s.vf < 0) throw new InputError('Diode forward drop cannot be negative.', ['A diode drops about 0.6–0.7 V (silicon) or 0.3 V (Schottky) when it conducts; it never adds voltage.']);
+    if (s.diode && !(s.vf < s.vcc)) throw new InputError(`Diode forward drop (${si(s.vf, 'V')}) must be below the supply voltage (${si(s.vcc, 'V')}).`, ['With the diode across R_B the capacitor charges through R_A and the diode towards the supply minus the diode drop. A drop as large as the supply leaves nothing to charge with. Silicon diodes drop about 0.65 V, Schottky about 0.3 V.']);
     const k = astableFactors(s);
-    if (!Number.isFinite(k.kH)) throw new Error(`The capacitor charges towards ${si(k.target, 'V')}, which never reaches the upper threshold ${si(vu, 'V')}. Lower V_CV or the diode drop, or raise V_CC.`);
+    if (!Number.isFinite(k.kH))
+      throw new InputError(`The capacitor charges towards only ${si(k.target, 'V', 3)}, so it never reaches the upper threshold (${si(vu, 'V', 3)}).`, [
+        `${CHARGES} With the diode across R_B the capacitor charges towards the supply minus the diode drop:`,
+        { eq: `V_target = V_CC − V_F = ${si(s.vcc, 'V')} − ${si(s.vf, 'V')} = ${si(k.target, 'V', 3)}` },
+        `That is not above the ${si(vu, 'V', 3)} upper threshold, so the output never switches low. To fix it, raise the supply, use a diode with a smaller drop (a Schottky), or lower the CONT pin voltage below ${si(k.target, 'V', 3)}.`,
+      ]);
     // ── solve (the model is linear in C and in each R, so the inverses are exact)
     if (s.solveFor === 'ra') {
-      if (!(s.c > 0) || !(s.f > 0) || !(s.duty > 0 && s.duty < 100)) throw new Error('Enter C > 0, f > 0 and 0 < D < 100 %.');
+      if (!(s.c > 0)) throw positive('c', TIMING('frequency'));
+      if (!(s.f > 0)) throw positive('f', `${CHARGES} At 0 Hz the capacitor would never switch, so the resistors would have to be infinite.`);
+      if (!(s.duty > 0 && s.duty < 100))
+        throw new InputError(`Duty cycle (${s.duty} %) must be more than 0 % and less than 100 %.`, ['The duty cycle is the share of each period the output is high. At 0 % or 100 % the output never changes, so there is no oscillation to design: both the high and the low time need some length.']);
       const T = 1 / s.f;
       const tH = (s.duty / 100) * T;
       const tL = T - tH;
@@ -189,14 +208,20 @@ export function compute(st: TimerState): CalcReport {
       s.ra = s.diode ? rCh : rCh - s.rb;
       if (!(s.ra > 0)) {
         const dMin = k.kH / (k.kH + k.kL);
-        throw new Error(`D = ${s.duty} % needs R_A ≤ 0: in the standard astable the output-high time includes the R_B charge, so D > ${(dMin * 100).toFixed(1)} %. Enable “Diode across R_B” (Options) for any duty, or use the inverted output (D → ${(100 - s.duty).toFixed(1)} %).`);
+        throw new InputError(`The duty cycle (${s.duty} %) is too low for the standard circuit, which always gives more than ${(dMin * 100).toFixed(1)} %.`, [
+          `In the standard astable the capacitor charges through R_A and R_B in series (output high) but discharges through R_B alone (output low). So the high time is always the longer one:`,
+          { eq: `D = t_H / (t_H + t_L),  t_H ∝ (R_A + R_B),  t_L ∝ R_B` },
+          `Even with R_A close to 0 Ω the duty cycle only falls to ${(dMin * 100).toFixed(1)} %; ${s.duty} % would need a negative R_A.`,
+          `To fix it, switch on "Diode across R_B" (Options), which lets the capacitor charge through R_A alone and gives any duty cycle; or use the inverted output: design for ${(100 - s.duty).toFixed(1)} % and invert it.`,
+        ]);
       }
     } else {
-      if (!(s.ra > 0) || !(s.rb > 0)) throw new Error('R_A and R_B must be > 0.');
+      if (!(s.ra > 0)) throw positive('ra', `${TIMING('high time')} R_A also limits the current from the supply into the discharge pin.`);
+      if (!(s.rb > 0)) throw positive('rb', TIMING('low time'));
       if (s.solveFor === 'c') {
-        if (!(s.f > 0)) throw new Error('Enter a target frequency > 0.');
+        if (!(s.f > 0)) throw positive('f', `${CHARGES} At 0 Hz the capacitor would never switch, so it would have to be infinite.`);
         s.c = 1 / (s.f * ((s.diode ? s.ra : s.ra + s.rb) * k.kH + s.rb * k.kL));
-      } else if (!(s.c > 0)) throw new Error('Capacitance must be > 0.');
+      } else if (!(s.c > 0)) throw positive('c', TIMING('frequency'));
     }
     const o = astable(s);
     s.f = o.f;
@@ -247,15 +272,21 @@ export function compute(st: TimerState): CalcReport {
     report.details = { ...o, state: s };
   } else {
     const kM = monoFactor(s.vcc, s.vcv);
-    if (!Number.isFinite(kM)) throw new Error('The upper threshold must be below V_CC.');
+    if (!Number.isFinite(kM)) throw new InputError(`The upper threshold (${si(vu, 'V', 3)}) must be below the supply voltage (${si(s.vcc, 'V')}).`, [`${CHARGES} The capacitor charges towards the supply, so a threshold at or above it is never reached and the pulse never ends. Lower the CONT pin voltage or leave it blank.`]);
+    const PULSE = `${CHARGES} In monostable mode the pulse lasts while the capacitor charges through R_A from 0 V to the upper threshold:`;
+    const PULSE_EQ = { eq: `t_w = ${kM.toFixed(4)} × R_A × C` };
+    const twPos = () => positive('tw', 'The pulse width is how long the output stays high after a trigger; it must be more than 0. The NE555 manages about 10 µs or more.');
     if (s.solveFor === 'ra') {
-      if (!(s.tw > 0) || !(s.c > 0)) throw new Error('Enter t_w > 0 and C > 0.');
+      if (!(s.tw > 0)) throw twPos();
+      if (!(s.c > 0)) throw positive('c', PULSE, PULSE_EQ, 'With no capacitor there is nothing to time.');
       s.ra = s.tw / (kM * s.c);
     } else if (s.solveFor === 'c') {
-      if (!(s.tw > 0) || !(s.ra > 0)) throw new Error('Enter t_w > 0 and R_A > 0.');
+      if (!(s.tw > 0)) throw twPos();
+      if (!(s.ra > 0)) throw positive('ra', PULSE, PULSE_EQ, 'With 0 Ω the capacitor would charge at once and R_A would short the supply to the discharge pin.');
       s.c = s.tw / (kM * s.ra);
     } else {
-      if (!(s.ra > 0) || !(s.c > 0)) throw new Error('R_A and C must be > 0.');
+      if (!(s.ra > 0)) throw positive('ra', PULSE, PULSE_EQ, 'With 0 Ω the capacitor would charge at once and R_A would short the supply to the discharge pin.');
+      if (!(s.c > 0)) throw positive('c', PULSE, PULSE_EQ, 'With no capacitor there is nothing to time.');
       s.tw = kM * s.ra * s.c;
     }
     const r: ResultItem[] = [];
@@ -411,7 +442,7 @@ function designChart(s: TimerState, f: number): GraphSpec {
 
 export const def: CalcDef<TimerState> = {
   id: 'general/555-timer',
-  version: '0.1.0',
+  version: '0.1.1',
   method: 'NE555 / TLC555 data-sheet timing (TI SLFS022, SLFS043): astable t_H = ln2·(R_A + R_B)·C, t_L = ln2·R_B·C; monostable t_w = ln3·R_A·C ≈ 1.1·R_A·C — evaluated exactly from the ⅓/⅔·V_CC (or V_CV) thresholds, with an optional diode across R_B. R and C solves are exact closed-form inverses.',
   fields,
   defaults,

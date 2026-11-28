@@ -85,9 +85,9 @@ describe('lc-resonance: edge cases', () => {
     expect(res(r, 'bw')).toBeCloseTo(1000 / (2 * Math.PI * 1e-6), -2);
   });
   it('zero or missing parts are input errors', () => {
-    expect(() => run({ solveFor: 'f0', l: 0 })).toThrow();
-    expect(() => run({ solveFor: 'l', f0: 0 })).toThrow();
-    expect(() => run({ topology: 'parallel', rp: 0 })).toThrow();
+    expect(run({ solveFor: 'f0', l: 0 }).error).toBe('Inductance must be more than 0.');
+    expect(run({ solveFor: 'l', f0: 0 }).error).toBe('Resonant frequency must be more than 0.');
+    expect(run({ topology: 'parallel', rp: 0 }).error).toBe('Parallel resistance must be more than 0.');
   });
   it('parasitic-scale parts warn', () => {
     expect(run({ c: 1e-12 }).warnings.join(' ')).toMatch(/stray/);
@@ -132,5 +132,27 @@ describe('lc-resonance: mode-switch regressions', () => {
     const b: LcState = { ...def.defaults(), solveFor: 'c', f0: 10, l: 1e-3, lUnit: 'mH' };
     runCompute(def, b as any);
     expect(['mF', 'F']).toContain(b.cUnit);
+  });
+});
+
+describe('LC resonance — errors (style guide §5b)', () => {
+  const cases: [Partial<LcState>, string][] = [
+    [{ solveFor: 'f0', l: 0 }, 'Inductance must be more than 0.'],
+    [{ solveFor: 'f0', c: -1e-12 }, 'Capacitance must be more than 0.'],
+    [{ solveFor: 'l', f0: 0 }, 'Resonant frequency must be more than 0.'],
+    [{ topology: 'parallel', rp: 0 }, 'Parallel resistance must be more than 0.'],
+    [{ rs: -1 }, 'Series resistance cannot be negative.'],
+    [{ topology: 'parallel', rl: -1 }, 'Inductor ESR cannot be negative.'],
+    [{ l: Number.NaN }, 'Inductance is not a number.'],
+  ];
+  for (const [p, msg] of cases)
+    it(msg, () => {
+      const r = run(p);
+      expect(r.ok).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    });
+  it('bad inputs return an error report instead of throwing (regression: compute threw)', () => {
+    expect(() => run({ l: 0 })).not.toThrow();
   });
 });

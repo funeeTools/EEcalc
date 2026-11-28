@@ -1,6 +1,7 @@
 /** Flyback converter power stage — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
+import { InputError, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_CAP, U_FREQ, U_IND, U_OHM, withDefault } from '@/core/unitsets';
@@ -106,7 +107,7 @@ const fields: FieldSpec[] = [
       { kind: 'number', key: 'vinMax', symbol: 'V_in,max', label: 'Max DC input', unit: 'V', min: 0.5, max: 2000, help: 'Highest DC input (√2 × the highest RMS line for an off-line supply). Sets the switch and rectifier voltage stress.' },
       { kind: 'number', key: 'vout', symbol: 'V_out', label: 'Output voltage', unit: 'V', min: 0.5, max: 2000 },
       { kind: 'number', key: 'iout', symbol: 'I_out', label: 'Output current', unit: 'A', min: 1e-4, max: 500 },
-      { kind: 'number', key: 'etaPct', symbol: 'η', label: 'Assumed efficiency', suffix: '%', min: 10, max: 100, help: 'Sizes the primary currents: P_in = P_out/η (AN-4137). The loss estimate (Losses group) reports its own efficiency; set η to it to close the loop.' },
+      { kind: 'number', key: 'etaPct', symbol: 'η', label: 'Assumed efficiency', suffix: '%', min: 10, max: 100, limitNote: 'No converter delivers more power than it takes in, so the efficiency is at most 100 %.', help: 'Sizes the primary currents: P_in = P_out/η (AN-4137). The loss estimate (Losses group) reports its own efficiency; set η to it to close the loop.' },
       { kind: 'number', key: 'fsw', symbol: 'f_sw', label: 'Switching frequency', units: U_FREQ_K, unitKey: 'fswUnit', unitFamily: 'none', min: 1e3, max: 10e6 },
     ],
   },
@@ -178,14 +179,14 @@ const fields: FieldSpec[] = [
     fields: [
       { kind: 'number', key: 'vf', symbol: 'V_F', label: 'Rectifier drop', unit: 'V', min: 0, max: 5, help: 'Forward voltage of the output diode at the peak current (≈0 for a synchronous rectifier).' },
       { kind: 'number', key: 'cout', symbol: 'C_out', label: 'Output capacitance', units: U_CAP_U, unitKey: 'coutUnit', min: 1e-9, max: 1 },
-      { kind: 'number', key: 'esr', symbol: 'ESR', label: 'Output cap ESR', units: U_MOHM, unitKey: 'esrUnit', min: 0, max: 100, help: 'The flyback secondary current is pulsed, so the ESR term usually dominates the ripple.' },
+      { kind: 'number', key: 'esr', symbol: 'ESR', label: 'Output cap ESR', units: U_MOHM, unitKey: 'esrUnit', min: 0, max: 100, limitNote: 'A resistance cannot be negative: 0 Ω means an ideal, lossless part.', help: 'The flyback secondary current is pulsed, so the ESR term usually dominates the ripple.' },
     ],
   },
   {
     kind: 'section',
     title: 'Switch & clamp',
     fields: [
-      { kind: 'number', key: 'kClamp', symbol: 'k_c', label: 'Clamp ratio V_cl/V_OR', min: 1.01, max: 20, help: 'Clamp (snubber-capacitor) voltage over the reflected voltage. Lower clamps waste more: the loss scales with k_c/(k_c − 1) (AN-4147). See the RCD Clamp calculator to size the parts.' },
+      { kind: 'number', key: 'kClamp', symbol: 'k_c', label: 'Clamp ratio V_cl/V_OR', min: 1.01, max: 20, limitNote: 'At or below a ratio of 1 the clamp would conduct for the whole off-time and swallow the energy meant for the output.', help: 'Clamp (snubber-capacitor) voltage over the reflected voltage. Lower clamps waste more: the loss scales with k_c/(k_c − 1) (AN-4147). See the RCD Clamp calculator to size the parts.' },
       { kind: 'number', key: 'vdss', symbol: 'V_DSS', label: 'Switch rating', unit: 'V', min: 1, max: 5000, help: 'Drain–source breakdown rating of the MOSFET; keep the clamped peak below about 90 % of it.' },
     ],
   },
@@ -195,12 +196,12 @@ const fields: FieldSpec[] = [
     collapsed: true,
     note: 'Only feed the loss estimate; the design uses the assumed η.',
     fields: [
-      { kind: 'number', key: 'rds', symbol: 'R_DS(on)', label: 'Switch on-resistance', units: U_MOHM, unitKey: 'rdsUnit', min: 0, max: 100 },
+      { kind: 'number', key: 'rds', symbol: 'R_DS(on)', label: 'Switch on-resistance', units: U_MOHM, unitKey: 'rdsUnit', min: 0, max: 100, limitNote: 'A resistance cannot be negative: 0 Ω means an ideal, lossless part.' },
       { kind: 'number', key: 'tsw', symbol: 't_sw', label: 'Switch edge time', unit: 's', min: 0, max: 1e-5, help: 'Current/voltage overlap time per edge; used for the turn-off (and in CCM the turn-on) loss ½·V·I·t·f.' },
       { kind: 'number', key: 'qg', symbol: 'Q_g', label: 'Total gate charge', unit: 'C', min: 0, max: 1e-5 },
       { kind: 'number', key: 'vg', symbol: 'V_g', label: 'Gate drive voltage', unit: 'V', min: 0, max: 30 },
-      { kind: 'number', key: 'rp', symbol: 'R_p', label: 'Primary winding R', units: U_MOHM, unitKey: 'rpUnit', min: 0, max: 100 },
-      { kind: 'number', key: 'rs', symbol: 'R_s', label: 'Secondary winding R', units: U_MOHM, unitKey: 'rsUnit', min: 0, max: 100 },
+      { kind: 'number', key: 'rp', symbol: 'R_p', label: 'Primary winding R', units: U_MOHM, unitKey: 'rpUnit', min: 0, max: 100, limitNote: 'A resistance cannot be negative: 0 Ω means an ideal, lossless part.' },
+      { kind: 'number', key: 'rs', symbol: 'R_s', label: 'Secondary winding R', units: U_MOHM, unitKey: 'rsUnit', min: 0, max: 100, limitNote: 'A resistance cannot be negative: 0 Ω means an ideal, lossless part.' },
       { kind: 'number', key: 'pcore', symbol: 'P_core', label: 'Core loss', unit: 'W', min: 0, max: 1000, help: 'From the core maker’s loss curves at the flux swing and frequency.' },
     ],
   },
@@ -223,29 +224,54 @@ export interface FlybackDetails {
   state: FlybackState;
 }
 
-function noSolution(report: CalcReport, keys: string[], msg: string): CalcReport {
-  report.warnings.push(msg);
-  report.status = { text: 'NO SOLUTION', tone: 'fail' };
-  const label: Record<string, string> = { n: 'Turns ratio', lp: 'Primary inductance', dmaxPct: 'Max duty', krf: 'Ripple factor' };
-  for (const k of keys) report.results.push({ key: k, label: label[k], value: null, display: '—', primary: true, solved: true });
-  return report;
-}
+const ID = 'power/flyback-converter';
+const NUM_LABEL: Record<string, string> = Object.fromEntries(fields.flatMap((f) => (f.kind === 'section' ? f.fields : [f])).flatMap((f) => (f.kind === 'number' ? [[f.key, f.label]] : [])));
+const POSITIVE: Record<string, string> = {
+  vinMin: 'The lowest DC input sets the longest duty cycle and the peak primary current; with 0 V there is nothing to convert.',
+  vout: 'The output voltage sets the reflected voltage and the duty cycle. For a negative output, enter its size and reverse the secondary winding.',
+  iout: 'The primary currents are sized from the output power, so the load current must be more than 0. For a light-load check enter a small current.',
+  fsw: 'The switching frequency sets how much energy the transformer moves each cycle; at 0 Hz it would have to store the whole output energy at once.',
+  cout: 'The output capacitor supplies the load while the switch is on; without it the output ripple would be unbounded.',
+  n: 'The turns ratio N_p/N_s sets the reflected voltage; a ratio of 0 would mean no secondary turns.',
+  lp: 'The primary inductance is what stores the energy each cycle; with 0 H the primary current would rise without limit.',
+  krf: 'The ripple factor K_RF is the primary ripple over twice the average current: 1 is the CCM/DCM boundary, 0.25–0.6 is typical for CCM. 0 would need an infinite inductance.',
+};
+const L_P_EQ = { eq: 'L_p = (V_in,min × D)² / (2 × P_in × f_sw × K_RF)' };
+const N_EQ = { eq: 'N = V_in,min × D / ((1 − D) × (V_out + V_F))' };
 
 export function compute(st: FlybackState): CalcReport {
+  try {
+    return run(st);
+  } catch (err) {
+    return errorReport(ID, err);
+  }
+}
+
+function run(st: FlybackState): CalcReport {
   const num = ['vinMin', 'vinMax', 'vout', 'iout', 'etaPct', 'fsw', 'dmaxPct', 'n', 'krf', 'lp', 'llk', 'vf', 'cout', 'esr', 'kClamp', 'vdss', 'rds', 'tsw', 'qg', 'vg', 'rp', 'rs', 'pcore'] as const;
-  for (const k of num) if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new Error(`${k} must be a finite number.`);
-  if (!(st.vinMin > 0) || !(st.vout > 0) || !(st.iout > 0) || !(st.fsw > 0)) throw new Error('Input voltage, output voltage, output current and frequency must be > 0.');
-  if (!(st.etaPct > 0 && st.etaPct <= 100)) throw new Error('Efficiency must be in (0, 100] %.');
-  if (!(st.cout > 0)) throw new Error('Output capacitance must be > 0.');
-  if (!(st.kClamp > 1)) throw new Error('The clamp voltage must exceed the reflected voltage (k_c > 1), or the clamp would conduct the whole off-time.');
-  for (const k of ['llk', 'vf', 'esr', 'rds', 'tsw', 'qg', 'vg', 'rp', 'rs', 'pcore'] as const) if (st[k] < 0) throw new Error(`${k} must be ≥ 0.`);
+  for (const k of num) if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new InputError(`${NUM_LABEL[k]} is not a number.`, [`${NUM_LABEL[k]} needs a finite number, such as 12, 4.7µ or 200k.`]);
+  const needPos = (k: keyof typeof POSITIVE) => {
+    if (!((st as any)[k] > 0)) throw new InputError(`${NUM_LABEL[k]} must be more than 0.`, [POSITIVE[k]]);
+  };
+  for (const k of ['vinMin', 'vout', 'iout', 'fsw'] as const) needPos(k);
+  if (!(st.etaPct > 0 && st.etaPct <= 100))
+    throw new InputError(`Assumed efficiency (${+st.etaPct.toPrecision(4)} %) must be more than 0 and at most 100 %.`, ['The efficiency sizes the primary currents from the output power (input power = output power / efficiency). No converter delivers more power than it takes in, so it is at most 100 %; a flyback is usually 75–90 % efficient.']);
+  needPos('cout');
+  if (!(st.kClamp > 1))
+    throw new InputError(`The clamp ratio (${+st.kClamp.toPrecision(4)}) must be more than 1.`, [
+      'When the switch turns off, the transformer reflects the output voltage onto the drain (the reflected voltage). The clamp catches the extra spike from the leakage inductance on top of it.',
+      'If the clamp voltage were at or below the reflected voltage, the clamp would conduct for the whole off-time and swallow the energy meant for the output. 1.3–2 is typical: lower ratios waste more power in the clamp.',
+    ]);
+  for (const k of ['llk', 'vf', 'esr', 'rds', 'tsw', 'qg', 'vg', 'rp', 'rs', 'pcore'] as const)
+    if (st[k] < 0) throw new InputError(`${NUM_LABEL[k]} cannot be negative.`, [`${NUM_LABEL[k]} is a loss or part value: 0 means an ideal part, and a negative value would put energy back into the circuit.`]);
   const sv = st.solveFor;
   const nIn = sv === 'lp' || sv === 'dmax';
   const lpIn = sv === 'krf' || sv === 'dmax';
-  if (nIn && !(st.n > 0)) throw new Error('Turns ratio must be > 0.');
-  if (lpIn && !(st.lp > 0)) throw new Error('Primary inductance must be > 0.');
-  if (!nIn && !(st.dmaxPct > 0 && st.dmaxPct < 100)) throw new Error('Target duty must be between 0 and 100 %.');
-  if (!lpIn && !(st.krf > 0)) throw new Error('Ripple factor must be > 0.');
+  if (nIn) needPos('n');
+  if (lpIn) needPos('lp');
+  if (!nIn && !(st.dmaxPct > 0 && st.dmaxPct < 100))
+    throw new InputError(`Max duty (${+st.dmaxPct.toPrecision(4)} %) must be more than 0 % and less than 100 %.`, ['The duty cycle is the share of each cycle the switch is on. At 0 % no energy is stored; at 100 % the switch never turns off, so the transformer never passes its energy to the output. 40–50 % is the usual choice.']);
+  if (!lpIn) needPos('krf');
 
   const s: FlybackState = { ...st };
   const warnings: string[] = [];
@@ -257,42 +283,67 @@ export function compute(st: FlybackState): CalcReport {
     s.vinMax = st.vinMin;
   }
   const notes: string[] = [];
-  const report: CalcReport = { calc: 'power/flyback-converter', ok: true, solveFor: sv, results: [], graphs: [], tables: [], warnings, notes };
+  const report: CalcReport = { calc: ID, ok: true, solveFor: sv, results: [], graphs: [], tables: [], warnings, notes };
   const eta = s.etaPct / 100;
   const vs = s.vout + s.vf;
   const pin = (s.vout * s.iout) / eta;
   const D = s.dmaxPct / 100;
   const inRange = (k: 'n' | 'lp', v: number) => v >= LIM[k][0] && v <= LIM[k][1];
-  const rangeMsg = (k: 'n' | 'lp', v: number) => `${k === 'n' ? `N = ${v.toPrecision(4)}` : `L_p = ${si(v, 'H', 4)}`} is outside ${k === 'n' ? '0.001 – 10 000' : '1 nH – 1 H'}.`;
+  const fail = (msg: string, detail: Parameters<typeof failReport>[2]) => failReport(ID, msg, detail, { solveFor: sv });
+  const outOfRange = (k: 'n' | 'lp', v: number) =>
+    k === 'n'
+      ? fail(`The turns ratio would have to be ${v.toPrecision(4)}, outside the range this calculator accepts (0.001 to 10 000).`, [
+          'The turns ratio sets the reflected voltage, which together with the lowest input sets the duty cycle:',
+          N_EQ,
+          `With these inputs that gives ${v.toPrecision(4)}, which no practical transformer can wind. To fix it, ${v > LIM.n[1] ? 'lower the max duty or check the output voltage for a missing prefix' : 'raise the max duty or check the input voltage for a missing prefix'}.`,
+        ])
+      : fail(`The primary inductance would have to be ${si(v, 'H', 4)}, outside the range this calculator accepts (1 nH to 1 H).`, [
+          'The primary inductance is chosen so the current ripple matches the ripple factor at the lowest input and full load:',
+          L_P_EQ,
+          `With these inputs that gives ${si(v, 'H', 4)}. To fix it, ${v > LIM.lp[1] ? 'raise the switching frequency, the output power or the ripple factor' : 'lower the switching frequency or the ripple factor, or check the output current for a missing prefix'}.`,
+        ]);
 
   // ── solve (exact inverses of the forward model)
   if (sv === 'n') {
     const r = designNL(s.vinMin, vs, pin, s.fsw, D, s.krf);
-    if (!r) return noSolution(report, ['n', 'lp'], `D_max·√K_RF = ${(D * Math.sqrt(s.krf)).toPrecision(3)} must stay below 1: in DCM the duty is D_bcm/√K_RF. Lower D_max or K_RF.`);
-    if (!inRange('n', r.n)) return noSolution(report, ['n', 'lp'], rangeMsg('n', r.n));
-    if (!inRange('lp', r.lp)) return noSolution(report, ['n', 'lp'], rangeMsg('lp', r.lp));
+    if (!r) {
+      const dMax = 1 / Math.sqrt(Math.max(s.krf, 1));
+      return fail(`The max duty (${pct(D, 2)}) is too long for a ripple factor of ${+s.krf.toPrecision(4)}: no turns ratio gives it.`, [
+        'A ripple factor above 1 means discontinuous mode: the transformer empties before each cycle ends. Its duty is shorter than at the boundary between the modes, by the square root of the ripple factor:',
+        { eq: `D_boundary = D × √K_RF = ${pct(D, 2)} × √${+s.krf.toPrecision(4)} = ${pct(D * Math.sqrt(s.krf), 1)}` },
+        'The boundary duty must stay below 100 %, because the transformer needs some off-time to pass its energy to the output.',
+        `To fix it, use a max duty below ${pct(dMax, 1)}, or a ripple factor below ${(1 / (D * D)).toPrecision(3)}.`,
+      ]);
+    }
+    if (!inRange('n', r.n)) return outOfRange('n', r.n);
+    if (!inRange('lp', r.lp)) return outOfRange('lp', r.lp);
     s.n = r.n;
     s.lp = r.lp;
   } else if (sv === 'lp') {
     const dB = dBoundary(s.vinMin, s.n * vs);
     const lp = lBoundary(s.vinMin, dB, pin, s.fsw) / s.krf;
-    if (!inRange('lp', lp)) return noSolution(report, ['dmaxPct', 'lp'], rangeMsg('lp', lp));
+    if (!inRange('lp', lp)) return outOfRange('lp', lp);
     s.lp = lp;
   } else if (sv === 'krf') {
     const dd = dDcm(s.vinMin, pin, s.fsw, s.lp);
     if (D < dd * (1 - 1e-9)) {
       const n = (s.vinMin * D) / (1 - D) / vs;
-      if (!inRange('n', n)) return noSolution(report, ['n', 'krf'], rangeMsg('n', n));
+      if (!inRange('n', n)) return outOfRange('n', n);
       s.n = n;
     } else if (D <= dd * (1 + 1e-9)) {
       // In DCM the duty √(2·P_in·f·L_p)/V_in does not depend on N: every N above the boundary value gives it.
       // Keep the entered N when it is one of them (A → B → A round trip), otherwise take the boundary N.
       const nB = (s.vinMin * dd) / (1 - dd) / vs;
       if (!(s.n >= nB) || !inRange('n', s.n)) s.n = nB;
-      if (!inRange('n', s.n)) return noSolution(report, ['n', 'krf'], rangeMsg('n', s.n));
+      if (!inRange('n', s.n)) return outOfRange('n', s.n);
       notes.push(`With L_p = ${si(s.lp, 'H', 3)} the converter is in DCM at V_in,min, where the duty does not depend on N: any N ≥ ${nB.toPrecision(4)} gives D_max = ${pct(dd, 2)}.`);
     } else {
-      return noSolution(report, ['n', 'krf'], `L_p = ${si(s.lp, 'H', 3)} limits the duty to ${pct(dd, 2)} (the DCM value √(2·P_in·f_sw·L_p)/V_in,min): no N reaches ${pct(D, 2)}. Raise L_p or lower D_max.`);
+      const lpNeed = (D * s.vinMin) ** 2 / (2 * pin * s.fsw);
+      return fail(`The primary inductance (${si(s.lp, 'H', 3)}) is too small to reach the max duty (${pct(D, 2)}): it limits the duty to ${pct(dd, 2)}.`, [
+        'A small primary inductance stores the energy for each cycle quickly. The converter then runs in discontinuous mode, where the on-time depends only on the inductance, the input power, the frequency and the lowest input, not on the turns ratio:',
+        { eq: `D = √(2 × P_in × f_sw × L_p) / V_in,min = ${pct(dd, 2)}` },
+        `So no turns ratio can make the duty longer. To fix it, use a primary inductance of at least ${si(lpNeed, 'H', 3)}, or a max duty of at most ${pct(dd, 2)}.`,
+      ]);
     }
   }
 
@@ -537,7 +588,7 @@ function graphs(s: FlybackState, lo: FlybackOp, vclamp: number, tReset: number):
 
 export const def: CalcDef<FlybackState> = {
   id: 'power/flyback-converter',
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Steady-state single-output flyback (CCM/DCM) per Fairchild AN-4137 (P_in = P_out/η, V_RO, D_max, K_RF, L_m) and Erickson & Maksimović §6.3.4 / ch. 5 (volt-second balance, DCM); RCD clamp loss and leakage reset per Fairchild AN-4147; drain stress V_in,max + V_clamp and rectifier stress V_out + V_in,max/N (TI SLUP254). Output ripple evaluated exactly on the piecewise-linear secondary current (charge + ESR). N, L_p, D_max and K_RF are exact algebraic inverses of the forward model.',
   fields,

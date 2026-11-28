@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `signal/adc-snr` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-adc-snr.test.ts`
+**Id:** `signal/adc-snr` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-adc-snr.test.ts`
 
 ## Purpose and scope
 ADC SNR budget: quantization, front-end thermal noise, clock and aperture jitter, oversampling gain, THD, SINAD and ENOB. Solve for the bit count, the maximum clock jitter or the maximum input frequency that meets a target given as SINAD or ENOB. Not modelled (stated in the theory): DNL and spurs (SFDR), the shape of clock phase noise, noise shaping.
@@ -45,6 +45,8 @@ ADC SNR budget: quantization, front-end thermal noise, clock and aperture jitter
 - ENOB = 200 wrote SINAD 1205.9 dB (out of range).
 - Analysed SINAD −53 dB (1 µs aperture jitter) gave a red error (field min too high).
 - Oversampled-audio example: f_in marker outside the sweep, label clipped.
+- Error review (2026-11-28): an unreachable target was ok: true with value null and the reason in the warnings (jitter-100m-1ps example, solve N for 70 dB: the 1 ps clock caps SINAD at 64 dB); now a NO SOLUTION error. The diagram still shows the red "?".
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-22, reviewed and fixed 2026-11-22 (NSD, messages, theory), diagram 2026-11-22, mode-switch harness fixes and API control for `targetAs` 2026-11-23.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation), limit note on the input level; bug: an unreachable target stayed ok with a blank "—" box (NO SOLUTION in the warnings), so the API and round trips read the stale box as solved; it is now a §5b error.

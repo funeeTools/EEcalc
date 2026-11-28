@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `rf/noise-figure-cascade` · **Version:** 0.1.0 · **Files:** `def.ts` (the model lives here, there is no `model.ts`), `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-nf-cascade.test.ts`
+**Id:** `rf/noise-figure-cascade` · **Version:** 0.1.1 · **Files:** `def.ts` (the model lives here, there is no `model.ts`), `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-nf-cascade.test.ts`
 
 ## Purpose and scope
 Receiver line-up of amplifier, mixer and passive stages: cascade noise figure, gain, noise temperature, IIP3/OIP3, sensitivity, noise floor, SFDR, noise share per stage, stage table and a level diagram. Solve for the cascade NF (default) or for the largest NF one chosen stage may have to meet a target cascade NF.
@@ -42,6 +42,8 @@ Not covered: frequency dependence (all gains are available gains at the one freq
 - Harness: the solve example → stage 2 set to passive left no visible unknown (now goes back to analysis).
 - Removing stage 2 in the solve example silently moved the unknown to the mixer; removing or duplicating stages above the solved one also moved it.
 - Level-diagram legend hid the OIP3 trace.
+- Error review (2026-11-28): the NF boxes stopped at 60 dB, so real answers above it were OUT OF RANGE errors (stage 1 loss 100 dB → cascade NF 101.8 dB; solving the IF amp of the default line-up for a 56 dB target). Both NF limits are now 3000 dB.
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built and reviewed 2026-11-21 (phase 1, 2–3 independent rounds), diagram added 2026-11-22, mode-switch fixes 2026-11-23 (passive switch, stage re-indexing, legend).
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation), limit notes; bug: NF results above 60 dB were OUT OF RANGE errors (limits raised to 3000 dB).

@@ -143,11 +143,13 @@ describe('comparator hysteresis: solve round trips', () => {
     }
   it('unreachable targets report the real gap and the constraint that limits them', () => {
     const ex = def.examples!.find((e) => e.id === 'noninv')!.state;
-    expect(run({ ...ex, vr: 2 }).error).toMatch(/not below V_R.*Raise V_R/);
-    const e = run({ solveFor: 'r2', voh: 3, vth: 4.9, vtl: 4 }).error!;
-    expect(e).toMatch(/reaches ≈ 4\.600 V at best, 0\.300 V short of the 4\.900 V target/);
-    expect(e).toMatch(/raise V_R or the output-high level/);
-    expect(run({ solveFor: 'r2', vth: 5.5, vtl: 1 }).error).toMatch(/cannot exceed the higher of V_R and the output-high level/);
+    const nv = run({ ...ex, vr: 2 });
+    expect(nv.error).toMatch(/^The lower threshold \(.* V\) must be below the divider supply \(2 V\)\.$/);
+    expect(nv.errorDetail?.join(' ')).toMatch(/raise the divider supply above/);
+    const e = run({ solveFor: 'r2', voh: 3, vth: 4.9, vtl: 4 });
+    expect(e.error).toBe('The upper threshold reaches about 4.600 V at best, 0.300 V short of the target (4.900 V).');
+    expect(e.errorDetail?.join(' ')).toMatch(/raise the divider supply or the output-high level/);
+    expect(run({ solveFor: 'r2', vth: 5.5, vtl: 1 }).errorDetail?.join(' ')).toMatch(/cannot exceed the higher of the divider supply and the output-high level/);
   });
   it('thresholds outside the rails: warning for the inverting circuit only (a note for the non-inverting one)', () => {
     const ex = def.examples!.find((e) => e.id === 'noninv')!.state;
@@ -156,9 +158,9 @@ describe('comparator hysteresis: solve round trips', () => {
     expect(n.notes.some((w) => w.includes('source must swing'))).toBe(true);
   });
   it('impossible targets say why', () => {
-    expect(run({ solveFor: 'r2', vth: 2.3, vtl: 2.7 }).error).toMatch(/must be above/);
+    expect(run({ solveFor: 'r2', vth: 2.3, vtl: 2.7 }).error).toBe('The upper threshold (2.3 V) must be above the lower threshold (2.7 V).');
     expect(run({ solveFor: 'r2', vth: 6, vtl: 5.5 }).ok).toBe(false);
-    expect(run({ solveFor: 'r2', vth: 5.5, vtl: 5.2 }).error).toMatch(/No positive R₂/);
+    expect(run({ solveFor: 'r2', vth: 5.5, vtl: 5.2 }).error).toBe('No divider bottom resistor gives the lower threshold (5.2 V) with this divider supply (5 V).');
     expect(design({ topo: 'inv', out: 'pushpull', vr: 5, r1: 1e3, r2: 1, r3: 1, r4: 1, voh: 5, vol: 0, vpu: 5, rp: 1 }, 2.7, 2.3).ok).toBe(true);
   });
 });
@@ -218,5 +220,27 @@ describe('comparator hysteresis: examples and fuzz', () => {
       if (s.out === 'opendrain' ? s.vpu <= s.vol : s.voh <= s.vol) s.vol = (s.out === 'opendrain' ? s.vpu : s.voh) - 1;
     });
     expect(fail).toBe(0);
+  });
+});
+
+describe('comparator hysteresis: error messages (style guide §5b)', () => {
+  const err = (p: Partial<CompState>) => {
+    const r = run(p);
+    expect(r.ok, JSON.stringify(p)).toBe(false);
+    expect(r.errorDetail?.length).toBeGreaterThan(0);
+    return r.error;
+  };
+  it('every failure path has a short message and an explanation', () => {
+    expect(err({ vcc: NaN })).toBe('Comparator supply is not a number.');
+    expect(err({ r1: 0 })).toBe('Divider top must be more than 0.');
+    expect(err({ topo: 'noninv', r4: 0 })).toBe('Input resistor must be more than 0.');
+    expect(err({ out: 'opendrain', rp: 0 })).toBe('Pull-up resistor must be more than 0.');
+    expect(err({ vr: 0 })).toBe('Divider supply must be more than 0.');
+    expect(err({ voh: 0, vol: 0 })).toBe('The output high level (0 V) must be above the output low level (0 V).');
+    expect(err({ out: 'opendrain', vpu: 0, vol: 0.2 })).toBe('The pull-up voltage (0 V) must be above the output low level (200 mV).');
+    expect(err({ solveFor: 'r2', vth: 2, vtl: 2 })).toBe('The upper threshold (2 V) must be above the lower threshold (2 V).');
+    expect(err({ solveFor: 'r2', vth: 2, vtl: 0 })).toBe('The lower threshold cannot be exactly 0 V in the inverting circuit.');
+    expect(err({ solveFor: 'vth', r2: 0 })).toBe('Divider bottom must be more than 0.');
+    expect(err({ solveFor: 'vth', r3: 0 })).toBe('Feedback resistor must be more than 0.');
   });
 });

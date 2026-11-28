@@ -43,8 +43,8 @@ export function inFor(conv: Conv, side: Side, fout: number, flo: number): number
 /** Check that a frequency triple is consistent with the conversion and LO side; returns a reason or null. */
 export function planProblem(conv: Conv, side: Side, fin: number, fout: number, flo: number): string | null {
   if (!(fin > 0) || !(fout > 0) || !(flo > 0)) return 'all three frequencies must be positive';
-  if (conv === 'down' && !(fout < fin)) return 'a down-converter needs the output below the input (f_out < f_in)';
-  if (conv === 'up' && !(fout > fin)) return 'an up-converter needs the output above the input (f_out > f_in)';
+  if (conv === 'down' && !(fout < fin)) return 'a down-converter needs the output below the input';
+  if (conv === 'up' && !(fout > fin)) return 'an up-converter needs the output above the input';
   if (side === 'low' && !(flo < (conv === 'down' ? fin : fout))) return `low-side injection puts the LO below the ${conv === 'down' ? 'input' : 'output'}`;
   if (side === 'high' && !(flo > (conv === 'down' ? fin : fout))) return `high-side injection puts the LO above the ${conv === 'down' ? 'input' : 'output'}`;
   return null;

@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `general/crystal-load-capacitance` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-crystal-load-cap.test.ts`
+**Id:** `general/crystal-load-capacitance` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-crystal-load-cap.test.ts`
 
 ## Purpose and scope
 Pierce-oscillator load capacitors for a parallel-resonant crystal: the circuit C_L (analysis) or C_L1/C_L2 for the specified C_L, standard-value pairs, frequency pulling, start-up gain margin and drive level. Overall clock accuracy (tolerance, temperature, ageing) lives on `general/frequency-ppm-tolerance`.
@@ -43,6 +43,8 @@ Pierce-oscillator load capacitors for a parallel-resonant crystal: the circuit C
 - AN826 values 244 ppm apart → documented, not "fixed".
 - `unequal` example: equal on → off left C_L1 solved → the C_L2 solve is restored.
 - Card and table pulling thresholds differed → unified.
+- 2026-11-28: analysis with C_L1 = 0 (via the API, which skips field limits) gave a NaN circuit load → zero capacitors are input errors.
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: Pierce load capacitors with E-series pairs, BVD pulling, gain margin and drive level.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: C_L1 = 0 in analysis gave NaN.

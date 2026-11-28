@@ -1,7 +1,7 @@
 /** Zener shunt regulator — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport, type ErrorDetailItem } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_OHM } from '@/core/unitsets';
@@ -73,7 +73,7 @@ const fields: FieldSpec[] = [
       { kind: 'number', key: 'vinMax', symbol: 'V_in,max', label: 'Input, highest', unit: 'V', min: 0.1, max: 1000, help: 'Highest input voltage. Sets the worst-case zener and resistor dissipation.' },
       { kind: 'number', key: 'ilMin', symbol: 'I_L,min', label: 'Load current, min', units: U_I, unitKey: 'ilMinUnit', min: 0, max: 1000, help: 'Lightest load. At no load the zener absorbs the whole resistor current, which is its worst dissipation.' },
       { kind: 'number', key: 'ilMax', symbol: 'I_L,max', label: 'Load current, max', units: U_I, unitKey: 'ilMaxUnit', solvable: true, min: 0, max: 1000, help: 'Heaviest load. Solve for it (◎) to find how much load a given resistor can carry while the zener stays in regulation.' },
-      { kind: 'number', key: 'r', symbol: 'R', label: 'Series resistor', units: U_OHM, unitKey: 'rUnit', solvable: true, min: 0.01, max: 1e9 },
+      { kind: 'number', key: 'r', symbol: 'R', label: 'Series resistor', units: U_OHM, unitKey: 'rUnit', solvable: true, min: 0.01, max: 1e9, limitNote: 'With no series resistor the zener sits straight across the input and burns out.' },
       { kind: 'number', key: 'izMin', symbol: 'I_Z,min', label: 'Min zener current', units: U_I, unitKey: 'izMinUnit', solvable: true, min: 0, max: 1000, help: 'Smallest zener current you accept at the worst corner (◎: the worst-corner current of the R and load entered; 0 means the regulator drops out). Keep it well above the datasheet knee current I_ZK, and preferably near 10–25 % of I_ZT, where r_z is close to its datasheet value.' },
     ],
   },
@@ -114,9 +114,14 @@ const fP = (p: number) => si(p, 'W', 3);
 const pct = (x: number, d = 1) => `${(x * 100).toFixed(d)} %`;
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 12, 20m or 5.1.`]);
   return v;
 }
+
+const NO_R = 'With no series resistor the zener sits straight across the input and takes as much current as the supply can give: it burns out. The resistor is what sets the current.';
+const SHUNT = 'In a zener shunt regulator the series resistor carries the load current and the zener current together. The zener holds the output near its voltage only while it still gets some current, so at the lowest input and the heaviest load the resistor must still pass both:';
+const SHUNT_EQ = { eq: 'R = (V_in,min − V_Z − r_z × I_Z,min) / (I_Z,min + I_L,max)' };
+const SWAPPED = (lo: string, hi: string, a: string, b: string) => new InputError(`The ${hi} (${b}) is below the ${lo} (${a}).`, [`The page works over the range from the ${lo} to the ${hi}, so the ${hi} must be at least the ${lo}. Check that the two values are not swapped.`]);
 
 export interface Corner extends OpPoint {
   vin: number;
@@ -137,25 +142,32 @@ export function compute(st: ZenerState): CalcReport {
 
 function run(st: ZenerState): CalcReport {
   const s: ZenerState = { ...st };
-  const vinMin = finite('Lowest input voltage', s.vinMin);
-  const vinMax = finite('Highest input voltage', s.vinMax);
+  const vinMin = finite('Lowest input', s.vinMin);
+  const vinMax = finite('Highest input', s.vinMax);
   const ilMin = finite('Minimum load current', s.ilMin);
   const analysis = s.solveFor === 'izMin';
   let izMin = analysis ? 0 : finite('Minimum zener current', s.izMin);
-  const p: ZenerParams = { vz: finite('Zener voltage', s.vz), izt: finite('Test current', s.izt), rz: finite('Dynamic resistance', s.rz), tol: finite('Tolerance', s.tol) / 100 };
+  const p: ZenerParams = { vz: finite('Zener voltage', s.vz), izt: finite('Test current', s.izt), rz: finite('Dynamic resistance', s.rz), tol: finite('Voltage tolerance', s.tol) / 100 };
   const pd = finite('Power rating', s.pd);
   const izk = s.izk == null ? null : finite('Knee current', s.izk);
-  if (!(vinMin > 0) || !(vinMax > 0)) throw new Error('Input voltages must be > 0.');
-  if (vinMax < vinMin) throw new Error(`The highest input (${fV(vinMax)}) is below the lowest (${fV(vinMin)}). Swap them.`);
-  if (!(ilMin >= 0)) throw new Error('Minimum load current must be ≥ 0.');
+  if (!(vinMin > 0) || !(vinMax > 0)) throw new InputError(`${vinMin > 0 ? 'Highest' : 'Lowest'} input must be more than 0.`, ['The input supplies the current through the series resistor into the zener and the load. Enter the lowest and highest voltage the input can have.']);
+  if (vinMax < vinMin) throw SWAPPED('lowest input', 'highest input', fV(vinMin), fV(vinMax));
+  if (!(ilMin >= 0)) throw new InputError('Minimum load current cannot be negative.', ['The load draws current from the output, 0 A or more. Enter 0 for a load that can be disconnected.']);
   // I_Z,min = 0 (e.g. left by the analysis of a dropped-out design) designs for the very edge of regulation; it is
   // allowed, and the knee warning below says why it is a poor choice.
-  if (!(izMin >= 0)) throw new Error('Minimum zener current must be ≥ 0.');
-  if (!(p.vz > 0) || !(p.izt > 0) || !(p.rz >= 0) || !(p.tol >= 0) || !(pd > 0)) throw new Error('Zener voltage, test current and power rating must be > 0; r_z and tolerance ≥ 0.');
+  if (!(izMin >= 0)) throw new InputError('Minimum zener current cannot be negative.', ['The zener only regulates while current flows into it in breakdown. Enter the smallest current you accept, well above the knee current (often 10–25 % of the test current).']);
+  const DATASHEET = 'Take it from the zener’s datasheet, or pick a part preset.';
+  for (const [n, v, zeroOk] of [['Zener voltage', p.vz, false], ['Test current', p.izt, false], ['Power rating', pd, false], ['Dynamic resistance', p.rz, true], ['Voltage tolerance', p.tol, true]] as const)
+    if (!(zeroOk ? v >= 0 : v > 0)) throw new InputError(zeroOk ? `${n} cannot be negative.` : `${n} must be more than 0.`, [DATASHEET]);
   const v0hi = vz0(p, 1);
   const v0lo = vz0(p, -1);
-  if (!(v0lo > 0)) throw new Error(`r_z·I_ZT = ${fV(p.rz * p.izt, 3)} is not much smaller than V_Z: the linear zener model does not apply. Check r_z and I_ZT.`);
-  const fail = (msg: string): CalcReport => ({ ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } });
+  if (!(v0lo > 0))
+    throw new InputError(`The dynamic resistance (${fR(p.rz, 3)}) and the test current (${fI(p.izt)}) are too large for this zener voltage (${fV(p.vz, 3)}).`, [
+      'The page models the zener as a fixed voltage plus its dynamic resistance, fitted at the test current:',
+      { eq: `V_Z(I) = V_Z − r_z × I_ZT + r_z × I = ${fV(p.vz, 3)} − ${fV(p.rz * p.izt, 3)} + r_z × I` },
+      'Here the resistance part alone is more than the zener voltage (at the low end of its tolerance), so the model would give a negative voltage at low current. Check the dynamic resistance and the test current against the datasheet (a few ohms to a few tens of ohms is usual).',
+    ]);
+  const fail = (msg: string, detail: ErrorDetailItem[]): CalcReport => failReport(ID, msg, detail, { solveFor: s.solveFor });
   const vzHiAtMin = v0hi + p.rz * izMin; // highest zener voltage at I_Z,min
 
   let rUse: number;
@@ -163,31 +175,54 @@ function run(st: ZenerState): CalcReport {
   let ilMax: number;
   if (s.solveFor === 'r') {
     ilMax = finite('Maximum load current', s.ilMax);
-    if (!(ilMax >= ilMin)) throw new Error(`Maximum load (${fI(ilMax)}) is below the minimum (${fI(ilMin)}).`);
+    if (!(ilMax >= ilMin)) throw SWAPPED('minimum load current', 'maximum load current', fI(ilMin), fI(ilMax));
     rExact = rForIzMin(vinMin, ilMax, izMin, v0hi, p.rz);
-    if (!(rExact > 0)) return fail(`V_in,min = ${fV(vinMin)} is not above the zener voltage at I_Z,min (up to ${fV(vzHiAtMin)} with the +${(p.tol * 100).toFixed(1)} % tolerance), so no resistor can regulate. Raise the input or use a lower-voltage zener.`);
-    if (rExact > 1e9) return fail(`R would be ${fR(rExact)}: more than 1 GΩ. Check the currents.`);
-    if (rExact < 0.01) return fail(`R would be ${fR(rExact)}: under 10 mΩ. A shunt zener cannot supply this load; use a series regulator.`);
+    if (!(rExact > 0))
+      return fail(`The lowest input (${fV(vinMin)}) is not above the zener voltage (up to ${fV(vzHiAtMin)} with its tolerance).`, [
+        SHUNT,
+        SHUNT_EQ,
+        `The resistor needs a voltage across it to pass any current, so the input must stay above the zener voltage. A zener at the top of its tolerance (+${(p.tol * 100).toFixed(1)} %) at the minimum zener current needs ${fV(vzHiAtMin)}, and the input falls to ${fV(vinMin)}: no resistor can regulate.`,
+        `To fix it, keep the lowest input above ${fV(vzHiAtMin)} (1–2 V above is better), or use a lower-voltage zener.`,
+      ]);
+    if (rExact > 1e9)
+      return fail(`The series resistor would have to be ${fR(rExact, 3)}, more than 1 GΩ.`, [
+        SHUNT,
+        { eq: `R = (${fV(vinMin)} − ${fV(vzHiAtMin)}) / (${fI(izMin)} + ${fI(ilMax)})` },
+        izMin + ilMax === 0
+          ? 'With no load and a minimum zener current of 0, no current is needed at all, so any resistor (even an open circuit) meets the target. Enter the maximum load current and the zener current you want to keep.'
+          : `The load and the minimum zener current together (${fI(izMin + ilMax)}) are so small that the resistor becomes huge, and leakage would dominate. Check the currents for a wrong prefix.`,
+      ]);
+    if (rExact < 0.01)
+      return fail(`The series resistor would have to be ${fR(rExact, 3)}, less than 10 mΩ.`, [
+        SHUNT,
+        { eq: `R = (${fV(vinMin)} − ${fV(vzHiAtMin)}) / (${fI(izMin)} + ${fI(ilMax)})` },
+        `A load of ${fI(ilMax)} is far more than a shunt zener can regulate: at no load the zener would have to absorb all of it. Use a series regulator (an LDO or a zener driving a transistor) instead.`,
+      ]);
     s.r = rExact;
     rUse = bracketE(s.eseries, rExact)[0];
   } else if (s.solveFor === 'ilMax') {
     rUse = rExact = finite('Series resistor', s.r);
-    if (!(rUse > 0)) throw new Error('Series resistor must be > 0.');
+    if (!(rUse > 0)) throw new InputError('Series resistor must be more than 0.', [NO_R]);
     ilMax = ilMaxFor(vinMin, rUse, izMin, v0hi, p.rz);
     const rMax = rForIzMin(vinMin, ilMin, izMin, v0hi, p.rz);
     if (!(ilMax >= ilMin)) {
-      const fix = rMax > 0 ? `use R ≤ ${fR(rMax, 3)}` : `raise V_in,min above ${fV(vzHiAtMin)}`;
-      return fail(`With R = ${fR(rUse)} the zener current at V_in,min falls below I_Z,min = ${fI(izMin)} even at the minimum load ${fI(ilMin)}: ${fix}, or lower I_Z,min.`);
+      const fix = rMax > 0 ? `use a series resistor below ${fR(rMax, 3)}` : `keep the lowest input above ${fV(vzHiAtMin)}`;
+      return fail(`The series resistor (${fR(rUse)}) is too large: even at the minimum load (${fI(ilMin)}) the zener gets less than its minimum current (${fI(izMin)}).`, [
+        SHUNT,
+        { eq: `I_L,max = (V_in,min − V_Z − r_z × I_Z,min) / R − I_Z,min = ${fI(ilMax)}` },
+        `That is below the minimum load, so there is no load range this resistor can regulate. To fix it, ${fix}, or lower the minimum zener current.`,
+      ]);
     }
-    if (ilMax > 1000) return fail(`The maximum load would be ${fI(ilMax)}: more than 1 kA. Check R.`);
+    if (ilMax > 1000)
+      return fail(`The maximum load would be ${fI(ilMax)}, more than 1 kA.`, [SHUNT, SHUNT_EQ, `The series resistor (${fR(rUse)}) is very small. Check it for a missing prefix (k for kΩ); a shunt zener is only practical for loads up to some tens of milliamps.`]);
     s.ilMax = ilMax;
   } else if (analysis) {
     rUse = rExact = finite('Series resistor', s.r);
     ilMax = finite('Maximum load current', s.ilMax);
-    if (!(rUse > 0)) throw new Error('Series resistor must be > 0.');
-    if (!(ilMax >= ilMin)) throw new Error(`Maximum load (${fI(ilMax)}) is below the minimum (${fI(ilMin)}).`);
+    if (!(rUse > 0)) throw new InputError('Series resistor must be more than 0.', [NO_R]);
+    if (!(ilMax >= ilMin)) throw SWAPPED('minimum load current', 'maximum load current', fI(ilMin), fI(ilMax));
   } else {
-    throw new Error(`Unknown solve-for key "${String(s.solveFor)}".`);
+    throw new InputError(`Unknown solve-for choice "${String(s.solveFor)}".`, ['Click ◎ beside the series resistor, the maximum load current or the minimum zener current to choose what to solve for.']);
   }
 
   // ── every corner of the operating range: Vin × load × zener tolerance
@@ -209,7 +244,8 @@ function run(st: ZenerState): CalcReport {
   const voutHi = max((c) => c.vout);
   const anyOff = corners.some((c) => !c.on || c.iz <= 0);
   if (analysis) {
-    if (izLo > 1000) return fail(`The zener would carry ${fI(izLo)} even at the worst corner: over 1 kA. Check R.`);
+    if (izLo > 1000)
+      return fail(`The zener would carry ${fI(izLo)} even at its lowest, more than 1 kA.`, [SHUNT, SHUNT_EQ, `The series resistor (${fR(rUse)}) is far too small for this input. Check it for a missing prefix (k for kΩ).`]);
     // a rounding residue of a cancelled difference (V_in − V_Z0 − R·I_L) is a zero current, not 1e-18 A
     izMin = s.izMin = izLo < 1e-12 * Math.max(...corners.map((c) => c.ir)) ? 0 : izLo;
   }
@@ -378,7 +414,7 @@ const sameNum = (a: number | null, b: number) => a != null && Math.abs(a - b) <=
 
 export const def: CalcDef<ZenerState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Shunt zener regulator with a piecewise-linear zener (V_Z0 + r_z·I_Z through the datasheet point V_ZT at I_ZT; Sedra & Smith, Microelectronic Circuits 7e §4.4), solved exactly for the largest R or the largest load that keeps I_Z ≥ I_Z,min at the worst corner (V_in,min, I_L,max, +tolerance), with every corner of V_in × load × V_Z tolerance evaluated for power; presets from the Vishay 1N4728A–1N4761A and onsemi BZX84C datasheets; IEC 60063 preferred values.',
   fields,

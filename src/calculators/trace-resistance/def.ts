@@ -2,6 +2,7 @@
 
 import { invert } from '@/core/calc/solve';
 import type { CalcDef, CalcReport, GraphSpec, ResultItem } from '@/core/calc/types';
+import { InputError, errorReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_FREQ, U_LEN, U_LEN_PCB, U_ROUGH, U_THICK, withDefault } from '@/core/unitsets';
@@ -99,18 +100,32 @@ const byDrop = (root: any) => root.solveFor === 'wV' || root.solveFor === 'lenV'
 /** Input limits; solved widths and lengths are searched over exactly these ranges. */
 export const LIM = { w: [1e-6, 1], len: [1e-6, 100] } as const;
 
+/** Plain-English reasons for the input limits: the field's limitNote and the Notes explanation (style guide §5b). */
+const WHY = {
+  w: 'A trace of zero width has no copper cross-section, so its resistance would be infinite.',
+  len: 'A trace of zero length has no resistance at all, so there is nothing to calculate.',
+  t: 'The copper thickness and the width make the cross-section the current flows through. With no copper there is no conductor.',
+  i: 'The current sets the voltage drop and the loss. Enter the current the trace carries (the resistance itself does not depend on it).',
+  f: 'Frequency is 0 for DC or a positive AC frequency; a negative frequency has no meaning here.',
+  rough: 'Roughness is the RMS height of the copper surface bumps: 0 for perfectly smooth foil, never negative.',
+  rho20: 'Resistivity is how strongly the metal resists current: 1.7241 µΩ·cm for annealed copper. A zero or negative value would be a superconductor or worse.',
+  alpha: 'The tempco is how much the resistance rises per °C: 0.00393 /°C for copper. Metals all get more resistive when hot, so it is never negative here.',
+  r: 'As a target this is the largest resistance you accept. Every real trace has some resistance, so 0 Ω cannot be met.',
+  vd: 'As a target this is the largest drop you accept. Every real trace drops some voltage, so 0 V cannot be met.',
+} as const;
+
 const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Trace',
     fields: [
       {
-        kind: 'number', key: 'w', symbol: 'W', label: 'Trace width', units: U_LEN_PCB, unitKey: 'wUnit', min: LIM.w[0], max: LIM.w[1],
+        kind: 'number', key: 'w', symbol: 'W', label: 'Trace width', units: U_LEN_PCB, unitKey: 'wUnit', min: LIM.w[0], max: LIM.w[1], limitNote: WHY.w,
         solvable: true, solvedWhen: solvedIn('w', 'wV'), onSolve: (_s, r) => (r.solveFor = byDrop(r) ? 'wV' : 'w'), onUnsolve: (_s, r) => (r.solveFor = 'r'),
         help: 'Finished (etched) width. Click ◎ to find the width that meets the target R or ΔV.',
       },
       {
-        kind: 'number', key: 'len', symbol: 'ℓ', label: 'Trace length', units: withDefault(U_LEN, 'mm'), unitKey: 'lenUnit', min: LIM.len[0], max: LIM.len[1],
+        kind: 'number', key: 'len', symbol: 'ℓ', label: 'Trace length', units: withDefault(U_LEN, 'mm'), unitKey: 'lenUnit', min: LIM.len[0], max: LIM.len[1], limitNote: WHY.len,
         solvable: true, solvedWhen: solvedIn('len', 'lenV'), onSolve: (_s, r) => (r.solveFor = byDrop(r) ? 'lenV' : 'len'), onUnsolve: (_s, r) => (r.solveFor = 'r'),
         help: 'Routed length between the two ends. Click ◎ to find the longest trace that meets the target R or ΔV.',
       },
@@ -125,16 +140,16 @@ const fields: FieldSpec[] = [
         },
         help: 'Fills the thickness: 1 oz/ft² of copper foil ≈ 35 µm. Outer layers are usually plated up, so a 1 oz start often finishes nearer 45–50 µm.',
       },
-      { kind: 'number', key: 't', symbol: 'T', label: 'Copper thickness', units: withDefault(U_THICK, 'oz'), unitKey: 'tUnit', min: 1e-6, max: 1e-3, help: 'Finished copper thickness (“oz” = oz/ft², 1 oz ≈ 35 µm).' },
+      { kind: 'number', key: 't', symbol: 'T', label: 'Copper thickness', units: withDefault(U_THICK, 'oz'), unitKey: 'tUnit', min: 1e-6, max: 1e-3, limitNote: WHY.t, help: 'Finished copper thickness (“oz” = oz/ft², 1 oz ≈ 35 µm).' },
     ],
   },
   {
     kind: 'section',
     title: 'Operating point',
     fields: [
-      { kind: 'number', key: 'i', symbol: 'I', label: 'Current', unit: 'A', min: 1e-6, max: 1e4, help: 'DC current, or the RMS value of an AC current at frequency f. Sets the voltage drop and the power.' },
+      { kind: 'number', key: 'i', symbol: 'I', label: 'Current', unit: 'A', min: 1e-6, max: 1e4, limitNote: WHY.i, help: 'DC current, or the RMS value of an AC current at frequency f. Sets the voltage drop and the power.' },
       { kind: 'number', key: 'tC', symbol: 'T_c', label: 'Copper temperature', suffix: '°C', min: -100, max: 500, help: 'Temperature of the conductor itself: ambient plus its self-heating (see the IPC-2221 estimate in the results). Copper gains about 0.39 % resistance per °C.' },
-      { kind: 'number', key: 'f', symbol: 'f', label: 'Frequency', units: U_FREQ, unitKey: 'fUnit', min: 0, max: 1e11, help: '0 for DC. Above the frequency where the skin depth reaches the copper thickness the current crowds into the surface and the resistance rises roughly as √f.' },
+      { kind: 'number', key: 'f', symbol: 'f', label: 'Frequency', units: U_FREQ, unitKey: 'fUnit', min: 0, max: 1e11, limitNote: WHY.f, help: '0 for DC. Above the frequency where the skin depth reaches the copper thickness the current crowds into the surface and the resistance rises roughly as √f.' },
     ],
   },
   {
@@ -143,13 +158,13 @@ const fields: FieldSpec[] = [
     note: 'Green values are calculated. Click ◎ on R or ΔV to make it the target for W or ℓ.',
     fields: [
       {
-        kind: 'number', key: 'r', symbol: 'R', label: 'Resistance', units: U_RES, unitKey: 'rUnit', min: 1e-12, max: 1e12,
+        kind: 'number', key: 'r', symbol: 'R', label: 'Resistance', units: U_RES, unitKey: 'rUnit', min: 1e-12, max: 1e12, limitNote: WHY.r,
         solvable: true, solvedWhen: solvedIn('r', 'wV', 'lenV'), onSolve: (_s, r) => (r.solveFor = 'r'),
         onUnsolve: (_s, r) => (r.solveFor = r.solveFor === 'lenV' ? 'len' : 'w'),
         help: 'Resistance end to end at f and T_c (the DC value when f = 0). As a target it is the largest resistance you accept.',
       },
       {
-        kind: 'number', key: 'vd', symbol: 'ΔV', label: 'Voltage drop', units: U_VOLT, unitKey: 'vdUnit', min: 1e-15, max: 1e12,
+        kind: 'number', key: 'vd', symbol: 'ΔV', label: 'Voltage drop', units: U_VOLT, unitKey: 'vdUnit', min: 1e-15, max: 1e12, limitNote: WHY.vd,
         solvable: true, solvedWhen: solvedIn('r', 'w', 'len'), onSolve: (_s, r) => (r.solveFor = 'r'),
         onUnsolve: (_s, r) => (r.solveFor = r.solveFor === 'len' ? 'lenV' : 'wV'),
         help: 'Resistive drop I·R along the trace (the inductive part of an AC drop is not included). As a target it is the largest drop you accept.',
@@ -170,9 +185,9 @@ const fields: FieldSpec[] = [
         ],
         help: 'Where the AC current crowds: on the face toward a plane, on both faces between two planes, or round the whole perimeter of an isolated trace. Also picks the IPC-2221 external / internal curve for the heating estimate.',
       },
-      { kind: 'number', key: 'rough', symbol: 'Δ_rms', label: 'Copper roughness', units: U_ROUGH, unitKey: 'roughUnit', min: 0, max: 20e-6, help: 'RMS surface roughness of the foil (0 = smooth). Standard ED foil ≈ 1–2 µm, reverse-treated ≈ 0.5–1 µm, VLP/HVLP ≈ 0.2–0.5 µm. Used only at AC (Hammerstad–Jensen).' },
-      { kind: 'number', key: 'rho20', symbol: 'ρ₂₀', label: 'Resistivity at 20 °C', units: U_RHO, unitKey: 'rho20Unit', unitFamily: 'none', min: 1e-9, max: 1e-5, help: 'Annealed copper (IEC 60028): 1.7241 µΩ·cm. Electrodeposited PCB copper is typically a few percent higher.' },
-      { kind: 'number', key: 'alpha', symbol: 'α₂₀', label: 'Tempco at 20 °C', suffix: '/°C', min: 0, max: 0.01, help: 'Resistance tempco at 20 °C: 0.00393 /°C for annealed copper (IEC 60028).' },
+      { kind: 'number', key: 'rough', symbol: 'Δ_rms', label: 'Copper roughness', units: U_ROUGH, unitKey: 'roughUnit', min: 0, max: 20e-6, limitNote: WHY.rough, help: 'RMS surface roughness of the foil (0 = smooth). Standard ED foil ≈ 1–2 µm, reverse-treated ≈ 0.5–1 µm, VLP/HVLP ≈ 0.2–0.5 µm. Used only at AC (Hammerstad–Jensen).' },
+      { kind: 'number', key: 'rho20', symbol: 'ρ₂₀', label: 'Resistivity at 20 °C', units: U_RHO, unitKey: 'rho20Unit', unitFamily: 'none', min: 1e-9, max: 1e-5, limitNote: WHY.rho20, help: 'Annealed copper (IEC 60028): 1.7241 µΩ·cm. Electrodeposited PCB copper is typically a few percent higher.' },
+      { kind: 'number', key: 'alpha', symbol: 'α₂₀', label: 'Tempco at 20 °C', suffix: '/°C', min: 0, max: 0.01, limitNote: WHY.alpha, help: 'Resistance tempco at 20 °C: 0.00393 /°C for annealed copper (IEC 60028).' },
     ],
   },
 ];
@@ -188,21 +203,42 @@ export function inputsOf(s: TrState): TraceRIn {
 }
 
 export function compute(st: TrState): CalcReport {
+  try {
+    return run(st);
+  } catch (e) {
+    return { ...errorReport('pcb/trace-resistance', e), solveFor: st.solveFor };
+  }
+}
+
+const NAME: Record<string, string> = { w: 'Trace width', len: 'Trace length', t: 'Copper thickness', i: 'Current', tC: 'Copper temperature', f: 'Frequency', r: 'Resistance', vd: 'Voltage drop', rough: 'Copper roughness', rho20: 'Resistivity at 20 °C', alpha: 'Tempco at 20 °C' };
+const SETS_R = { eq: 'R = ρ(T) × ℓ / (W × T)' };
+
+function run(st: TrState): CalcReport {
   for (const k of ['w', 'len', 't', 'i', 'tC', 'f', 'r', 'vd', 'rough', 'rho20', 'alpha'] as const)
-    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new Error(`${k} must be a finite number.`);
-  if (!['micro', 'strip', 'iso'].includes(st.ret)) throw new Error('Return path must be "micro", "strip" or "iso".');
-  if (!['r', 'w', 'len', 'wV', 'lenV'].includes(st.solveFor)) throw new Error('solveFor must be r, w, len, wV or lenV.');
+    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new InputError(`${NAME[k]} is not a number.`, [`${NAME[k]} needs a finite number, such as 0.5m, 35u or 1.7241.`]);
+  if (!['micro', 'strip', 'iso'].includes(st.ret)) throw new InputError(`Unknown return path "${String(st.ret)}".`, ['Choose Plane below, Planes both sides or No nearby plane in the Return path box.']);
+  if (!['r', 'w', 'len', 'wV', 'lenV'].includes(st.solveFor)) throw new InputError(`Unknown solve-for choice "${String(st.solveFor)}".`, ['Click ◎ beside the trace width, the trace length, the resistance or the voltage drop to choose what to solve for.']);
   const s: TrState = { ...st };
-  if (!(s.t > 0)) throw new Error('Copper thickness must be > 0.');
-  if (!(s.i > 0)) throw new Error('Current must be > 0.');
-  if (!(s.rho20 > 0)) throw new Error('Resistivity must be > 0.');
-  if (s.f < 0 || s.rough < 0 || s.alpha < 0) throw new Error('Frequency, roughness and tempco must be ≥ 0.');
-  if (!(1 + s.alpha * (s.tC - 20) > 0)) throw new Error(`At ${degC(s.tC)} the linear tempco gives a resistivity ≤ 0: raise the temperature or lower α.`);
+  if (!(s.t > 0)) throw new InputError('Copper thickness must be more than 0.', [WHY.t]);
+  if (!(s.i > 0)) throw new InputError('Current must be more than 0.', [WHY.i]);
+  if (!(s.rho20 > 0)) throw new InputError('Resistivity at 20 °C must be more than 0.', [WHY.rho20]);
+  if (s.f < 0) throw new InputError('Frequency cannot be negative.', [WHY.f]);
+  if (s.rough < 0) throw new InputError('Copper roughness cannot be negative.', [WHY.rough]);
+  if (s.alpha < 0) throw new InputError('Tempco at 20 °C cannot be negative.', [WHY.alpha]);
+  if (!(1 + s.alpha * (s.tC - 20) > 0)) {
+    const tMin = 20 - 1 / s.alpha;
+    throw new InputError(`The copper temperature (${degC(s.tC)}) is too cold for this tempco (${+s.alpha.toPrecision(3)} /°C).`, [
+      'The resistivity is worked out with a straight-line temperature law, which falls as the copper cools:',
+      { eq: `ρ(T) = ρ₂₀ × (1 + α × (T − 20 °C)) = ρ₂₀ × (1 + ${+s.alpha.toPrecision(3)} × (${degC(s.tC)} − 20 °C))` },
+      `At ${degC(s.tC)} that line reaches zero or below, a resistivity no real metal has. The straight line is only good to about −50 °C for copper.`,
+      `To fix it, use a copper temperature above ${degC(tMin)} or a smaller tempco (copper is 0.00393 /°C).`,
+    ]);
+  }
   const solveW = s.solveFor === 'w' || s.solveFor === 'wV';
   const solveL = s.solveFor === 'len' || s.solveFor === 'lenV';
   const byV = s.solveFor === 'wV' || s.solveFor === 'lenV';
-  if (!solveW && !(s.w > 0)) throw new Error('Trace width must be > 0.');
-  if (!solveL && !(s.len > 0)) throw new Error('Trace length must be > 0.');
+  if (!solveW && !(s.w > 0)) throw new InputError('Trace width must be more than 0.', [WHY.w]);
+  if (!solveL && !(s.len > 0)) throw new InputError('Trace length must be more than 0.', [WHY.len]);
 
   const warnings: string[] = [];
   const notes: string[] = [];
@@ -213,7 +249,12 @@ export function compute(st: TrState): CalcReport {
     const key = solveW ? 'w' : 'len';
     const target = byV ? s.vd / s.i : s.r;
     const tgtText = byV ? `ΔV = ${si(s.vd, 'V', 3)} at ${si(s.i, 'A', 3)}` : `R = ${si(s.r, 'Ω', 3)}`;
-    if (!(target > 0)) throw new Error(`The target ${byV ? 'drop' : 'resistance'} must be > 0.`);
+    if (!(target > 0))
+      throw new InputError(`${byV ? 'Voltage drop' : 'Resistance'} must be more than 0 when it is the target.`, [
+        `The ${key === 'w' ? 'width' : 'length'} is chosen so that the trace resistance meets the target:`,
+        SETS_R,
+        `Every real trace has some resistance, so a target of 0 ${byV ? 'V' : 'Ω'} cannot be met by any ${key === 'w' ? 'width' : 'length'}. Enter the largest ${byV ? 'drop' : 'resistance'} you can accept.`,
+      ]);
     const g = (x: number) => traceR({ ...inputsOf(s), [key]: x }).r;
     const [lo, hi] = LIM[key];
     const stop = (why: string, display: string) => {
@@ -368,7 +409,7 @@ function graphs(s: TrState, rdc: number): GraphSpec[] {
 
 export const def: CalcDef<TrState> = {
   id: 'pcb/trace-resistance',
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'R = ρ(T)·ℓ/(W·T) with annealed-copper ρ₂₀ = 1.7241 µΩ·cm and α₂₀ = 0.00393 /°C (IEC 60028); AC resistance from a one-skin-depth current layer on the faces that carry the current (Johnson & Graham 1993; Bogatin 2018) times the Hammerstad–Jensen (1980) roughness factor; width or length solved by Brent root finding on that model; heating estimate from the IPC-2221 curve.',
   fields,

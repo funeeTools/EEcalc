@@ -1,6 +1,7 @@
 /** NTC Thermistor — calculator definition (β / Steinhart–Hart, divider readout, self-heating). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
+import { InputError } from '@/core/calc/types';
 import { nearestE } from '@/core/eseries';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
@@ -105,7 +106,7 @@ const fields: FieldSpec[] = [
       },
       { kind: 'number', key: 'r0', symbol: 'R₀', label: 'Resistance at T₀', units: U_OHM, unitKey: 'r0Unit', min: 1e-3, max: 1e12, visible: (s) => s.model === 'beta', help: 'Nominal resistance at the reference temperature T₀ (usually 25 °C, i.e. R₂₅).' },
       { kind: 'number', key: 't0', symbol: 'T₀', label: 'Reference temperature', suffix: '°C', min: -200, max: 500, visible: (s) => s.model === 'beta' },
-      { kind: 'number', key: 'beta', symbol: 'β', label: 'B-value', suffix: 'K', min: 100, max: 20000, visible: (s) => s.model === 'beta', help: 'Data sheets give B between two temperatures, e.g. B25/50 or B25/85. Use the one whose range covers your application.' },
+      { kind: 'number', key: 'beta', symbol: 'β', label: 'B-value', suffix: 'K', min: 100, max: 20000, limitNote: 'Real NTC thermistors have B-values of about 2000–5000 K; the limits only catch typing slips.', visible: (s) => s.model === 'beta', help: 'Data sheets give B between two temperatures, e.g. B25/50 or B25/85. Use the one whose range covers your application.' },
       { kind: 'number', key: 'shA', symbol: 'A', label: 'Coefficient A', min: -1, max: 1, visible: (s) => s.model === 'sh', help: '1/T = A + B·ln R + C·(ln R)³, T in kelvin, R in ohms.' },
       { kind: 'number', key: 'shB', symbol: 'B', label: 'Coefficient B', min: -1, max: 1, visible: (s) => s.model === 'sh' },
       { kind: 'number', key: 'shC', symbol: 'C', label: 'Coefficient C', min: -1, max: 1, visible: (s) => s.model === 'sh' },
@@ -122,7 +123,7 @@ const fields: FieldSpec[] = [
     title: 'Operating point',
     note: 'Give one of T, R or V_out (click ◎ on a green value to type it); the other two are calculated.',
     fields: [
-      { kind: 'number', key: 'temp', symbol: 'T', label: 'Temperature', suffix: '°C', min: T_MIN, max: 1000, solvable: true, solvedWhen: (_s, root) => given(root) !== 'temp', onSolve: (_s, root) => (root.solveFor = 'temp'), onUnsolve: (_s, root) => (root.solveFor = 'rt'), help: 'Thermistor body temperature.' },
+      { kind: 'number', key: 'temp', symbol: 'T', label: 'Temperature', suffix: '°C', min: T_MIN, max: 1000, limitNote: 'Nothing is colder than −273.15 °C (absolute zero).', solvable: true, solvedWhen: (_s, root) => given(root) !== 'temp', onSolve: (_s, root) => (root.solveFor = 'temp'), onUnsolve: (_s, root) => (root.solveFor = 'rt'), help: 'Thermistor body temperature.' },
       { kind: 'number', key: 'r', symbol: 'R_T', label: 'Resistance', units: U_RT, unitKey: 'rUnit', min: 1e-3, max: 1e13, solvable: true, solvedWhen: (_s, root) => given(root) !== 'r', onSolve: (_s, root) => (root.solveFor = 'rt'), onUnsolve: (_s, root) => (root.solveFor = 'temp'), help: 'Measured thermistor resistance.' },
       { kind: 'number', key: 'vout', symbol: 'V_out', label: 'Divider output', unit: 'V', min: 0, max: 1000, solvable: true, solvedWhen: (_s, root) => given(root) !== 'vout', onSolve: (_s, root) => (root.solveFor = 'rt'), onUnsolve: (_s, root) => (root.solveFor = 'tempFromV'), help: 'Voltage read by the ADC. Type it to get the temperature.' },
     ],
@@ -159,15 +160,28 @@ const fields: FieldSpec[] = [
 const finite = (x: unknown) => typeof x === 'number' && Number.isFinite(x);
 const fmtC = (c: number) => `${c.toFixed(Math.abs(c) < 100 ? 2 : 1)} °C`;
 const fmtR = (r: number) => si(r, 'Ω', 4);
+/** °C with a true minus sign, for error messages */
+const mC = (c: number) => fmtC(c).replace('-', '−');
+const LABEL: Record<string, string> = { temp: 'Temperature', r: 'Resistance', vout: 'Divider output', vs: 'Divider supply', rs: 'Series resistor', adcBits: 'ADC resolution', tLo: 'Range low end', tHi: 'Range high end', delta: 'Dissipation constant' };
+const NTC = 'An NTC thermistor’s resistance falls steeply and smoothly as it warms, so every resistance belongs to exactly one temperature.';
+const ABS_ZERO = 'Temperatures are in °C, and nothing is colder than −273.15 °C (absolute zero, 0 K).';
+const MODEL_RANGE = 'The model curve then reaches this resistance at no real temperature: it would have to be above infinitely hot or below absolute zero. Usually the resistance or the model inputs have a typing slip (k for kΩ, a wrong β); also check that the series resistor and the divider position match the circuit.';
 
 function buildModel(s: NtcState, warnings: string[], details: Record<string, unknown>): { n: Ntc; coef?: ShCoef; fitRange?: [number, number] } {
   if (s.model === 'beta') {
-    if (!(s.r0 > 0) || !(s.beta > 0) || !(s.t0 > T_MIN)) throw new Error('R₀ and β must be > 0 and T₀ above absolute zero.');
+    if (!(s.r0 > 0)) throw new InputError('Resistance at T₀ must be more than 0.', ['This is the thermistor’s nominal resistance at the reference temperature, its name value: 10 kΩ at 25 °C for a typical part.']);
+    if (!(s.beta > 0)) throw new InputError('B-value must be more than 0.', [NTC, 'The B-value sets how steeply it falls (3000–4500 K for most parts). Zero would mean no change with temperature, and a negative value a PTC. Take it from the datasheet.']);
+    if (!(s.t0 > T_MIN)) throw new InputError('Reference temperature must be above absolute zero.', [ABS_ZERO, 'The reference temperature is the one at which the nominal resistance is specified, almost always 25 °C.']);
     return { n: betaModel(s.r0, s.t0 + K0, s.beta) };
   }
   if (s.model === 'sh') {
-    if (!finite(s.shA) || !finite(s.shB) || !finite(s.shC)) throw new Error('Enter finite Steinhart–Hart coefficients.');
-    if (!(s.shB > 0)) throw new Error('Coefficient B must be > 0 for an NTC (resistance falling with temperature).');
+    if (!finite(s.shA) || !finite(s.shB) || !finite(s.shC)) throw new InputError('A Steinhart–Hart coefficient is not a number.', ['Enter the three coefficients A, B and C from the datasheet, such as 1.009e-3, 2.378e-4 and 2.019e-7.']);
+    if (!(s.shB > 0))
+      throw new InputError('Coefficient B must be more than 0 for an NTC.', [
+        'The Steinhart–Hart equation gives the temperature from the resistance:',
+        { eq: '1/T = A + B × ln R + C × (ln R)³' },
+        'For an NTC, whose resistance falls as it warms, B is positive (about 2–3 × 10⁻⁴ for common parts). A zero or negative B would describe a resistance that rises with temperature. Check the coefficients and their signs.',
+      ]);
     const coef = { a: s.shA, b: s.shB, c: s.shC };
     return { n: shModel(coef), coef };
   }
@@ -176,10 +190,13 @@ function buildModel(s: NtcState, warnings: string[], details: Record<string, unk
     { r: s.fr2, tC: s.ft2 },
     { r: s.fr3, tC: s.ft3 },
   ];
-  if (pts.some((p) => !(p.r > 0) || !(p.tC > T_MIN))) throw new Error('Fit points need R > 0 and T above absolute zero.');
+  if (pts.some((p) => !(p.r > 0))) throw new InputError('Each fit point needs a resistance of more than 0.', ['Copy the three points (resistance and temperature) from the datasheet’s R–T table.']);
+  if (pts.some((p) => !(p.tC > T_MIN))) throw new InputError('Each fit point needs a temperature above absolute zero.', [ABS_ZERO]);
   const sorted = [...pts].sort((a, b) => a.tC - b.tC);
-  if (sorted[0].tC === sorted[1].tC || sorted[1].tC === sorted[2].tC) throw new Error('The three fit points need three different temperatures.');
-  if (!(sorted[0].r > sorted[1].r && sorted[1].r > sorted[2].r)) throw new Error('For an NTC the resistance must fall as temperature rises: check the fit points.');
+  const FIT = 'The three points fix the three Steinhart–Hart coefficients, so they must be three different points of one NTC curve. Pick them across your working range, for example 0, 25 and 50 °C.';
+  if (sorted[0].tC === sorted[1].tC || sorted[1].tC === sorted[2].tC) throw new InputError('The three fit points need three different temperatures.', [FIT]);
+  if (!(sorted[0].r > sorted[1].r && sorted[1].r > sorted[2].r))
+    throw new InputError('The fit points’ resistances must fall as their temperatures rise.', [NTC, `Sorted by temperature, the points are ${sorted.map((p) => `${fmtR(p.r)} at ${mC(p.tC)}`).join(', ')}. Check that each resistance is paired with its own temperature.`]);
   const k = fitSH(pts.map((p) => ({ r: p.r, tK: p.tC + K0 })));
   details.shFit = k;
   if (!(k.b > 0)) warnings.push('The fitted B coefficient is not positive: the three points are inconsistent with an NTC curve. Check them against the data-sheet table.');
@@ -188,9 +205,11 @@ function buildModel(s: NtcState, warnings: string[], details: Record<string, unk
 
 export function compute(st: NtcState): CalcReport {
   const s: NtcState = { ...st };
-  for (const k of ['temp', 'r', 'vout', 'vs', 'rs', 'adcBits', 'tLo', 'tHi', 'delta'] as const) if (!finite(s[k])) throw new Error(`${k} must be a finite number.`);
-  if (!(s.vs > 0) || !(s.rs > 0) || !(s.delta > 0)) throw new Error('V_S, R_S and δ must be > 0.');
-  if (!(s.tHi > s.tLo)) throw new Error('The range high end must be above the low end.');
+  for (const k of ['temp', 'r', 'vout', 'vs', 'rs', 'adcBits', 'tLo', 'tHi', 'delta'] as const) if (!finite(s[k])) throw new InputError(`${LABEL[k]} is not a number.`, [`${LABEL[k]} needs a finite number, such as 25, 10k or 3.3.`]);
+  if (!(s.vs > 0)) throw new InputError('Divider supply must be more than 0.', ['The thermistor is read as a voltage divider with the series resistor; with no supply the output is 0 V at every temperature.']);
+  if (!(s.rs > 0)) throw new InputError('Series resistor must be more than 0.', ['With a 0 Ω series resistor the divider output sits at 0 V or the full supply whatever the thermistor does. The usual choice is about the thermistor’s resistance in the middle of the range.']);
+  if (!(s.delta > 0)) throw new InputError('Dissipation constant must be more than 0.', ['The dissipation constant is the power that warms the thermistor 1 K above its surroundings (about 1–2 mW/K for small beads in still air). Zero would mean any current heats it without limit.']);
+  if (!(s.tHi > s.tLo)) throw new InputError(`The range high end (${mC(s.tHi)}) must be above the low end (${mC(s.tLo)}).`, ['The range is the span of temperatures you need to measure; it sets the series resistor, the plots and the R–T table. Enter the lowest temperature as the low end.']);
   const warnings: string[] = [];
   const notes: string[] = [];
   const details: Record<string, unknown> = {};
@@ -205,18 +224,35 @@ export function compute(st: NtcState): CalcReport {
   const g = given(s);
   let tK: number;
   if (g === 'temp') {
-    if (!(s.temp > T_MIN)) throw new Error('Temperature must be above absolute zero.');
+    if (!(s.temp > T_MIN)) throw new InputError('Temperature must be above absolute zero.', [ABS_ZERO]);
     tK = s.temp + K0;
     s.r = n.r(tK);
-    if (!(s.r > 0) || !Number.isFinite(s.r)) throw new Error(turn && tK <= turn.tK ? `T = ${fmtC(s.temp)} is beyond the model’s turning point: ${turnText}, so they give no resistance below T_t. Fit with points that cover this temperature.` : `The model gives no resistance at ${fmtC(s.temp)}: check the coefficients.`);
+    if (!(s.r > 0) || !Number.isFinite(s.r))
+      throw new InputError(
+        turn && tK <= turn.tK ? `The temperature (${mC(s.temp)}) is below where these coefficients stop working (${mC(turn.tK - K0)}).` : `The model gives no resistance at this temperature (${mC(s.temp)}).`,
+        turn && tK <= turn.tK
+          ? [`With a negative C the Steinhart–Hart curve turns back on itself: ${turnText}. Below that temperature it describes no resistance at all.`, { eq: '1/T = A + B × ln R + C × (ln R)³' }, 'A negative C usually means the three fit points are not quite consistent. To fix it, fit with points that cover this temperature, or use the β model.']
+          : ['The model curve gives no real, positive resistance here. Check the coefficients for a typing slip.'],
+        'NO SOLUTION',
+      );
   } else {
     if (g === 'vout') {
-      if (!(s.vout > 0 && s.vout < s.vs)) throw new Error(`V_out must lie strictly between 0 and V_S = ${si(s.vs, 'V')}.`);
+      if (!(s.vout > 0 && s.vout < s.vs))
+        throw new InputError(`The divider output (${si(s.vout, 'V', 4)}) must be between 0 V and the divider supply (${si(s.vs, 'V', 4)}).`, [
+          'The thermistor and the series resistor share the supply, so the output is always a fraction of it:',
+          { eq: s.divider === 'low' ? 'V_out = V_S × R_T / (R_T + R_S)' : 'V_out = V_S × R_S / (R_T + R_S)' },
+          'Exactly 0 V or the full supply would need a thermistor of 0 Ω or an infinite one, which no temperature gives. A reading at either end usually means an open or shorted sensor. Enter a reading between the two.',
+        ]);
       s.r = rFromV(s.vout, s.rs, s.vs, s.divider);
     }
-    if (!(s.r > 0)) throw new Error('Resistance must be > 0.');
+    if (!(s.r > 0)) throw new InputError('Resistance must be more than 0.', [NTC, 'Even very hot, a thermistor keeps a positive resistance. Enter the measured resistance.']);
     tK = n.t(s.r);
-    if (!(tK > 0) || !Number.isFinite(tK)) throw new Error(`R = ${fmtR(s.r)} is outside the model’s range (no physical temperature). Check R and the model inputs.`);
+    if (!(tK > 0) || !Number.isFinite(tK))
+      throw new InputError(g === 'vout' ? `The thermistor resistance for this divider output (${fmtR(s.r)}) matches no real temperature.` : `The resistance (${fmtR(s.r)}) matches no real temperature in this model.`, [
+        NTC,
+        s.model === 'beta' ? { eq: `1/T = 1/T₀ + ln(R/R₀)/β = 1/${si(s.t0 + K0, 'K', 4)} + ln(${fmtR(s.r)} / ${fmtR(s.r0)}) / ${s.beta} K` } : { eq: '1/T = A + B × ln R + C × (ln R)³' },
+        MODEL_RANGE,
+      ], 'NO SOLUTION');
     s.temp = tK - K0;
     if (turn && Math.log(s.r) > turn.lnR) warnings.push(`R = ${fmtR(s.r)} lies beyond the model’s turning point (${turnText}): the temperature shown is on the non-physical branch of the curve.`);
   }
@@ -243,7 +279,14 @@ export function compute(st: NtcState): CalcReport {
   const rsSwing = Math.sqrt(rLo * rHi);
   const rsInfl = rsInflection(n, tmK);
   const rsMid = n.r(tmK);
-  if (!(rLo > 0 && rHi > 0 && Number.isFinite(rLo) && Number.isFinite(rHi))) throw new Error(turn && loK <= turn.tK ? `T_lo = ${s.tLo} °C is beyond the model’s turning point: ${turnText}. Raise T_lo or refit with points covering the range.` : 'The model gives no resistance over the T_lo…T_hi range: check the range and coefficients.');
+  if (!(rLo > 0 && rHi > 0 && Number.isFinite(rLo) && Number.isFinite(rHi)))
+    throw new InputError(
+      turn && loK <= turn.tK ? `The range low end (${mC(s.tLo)}) is below where these coefficients stop working (${mC(turn.tK - K0)}).` : 'The model gives no resistance over the range.',
+      turn && loK <= turn.tK
+        ? [`With a negative C the Steinhart–Hart curve turns back on itself: ${turnText}. Below that it describes no resistance.`, `To fix it, raise the range low end above ${mC(turn.tK - K0)}, or refit with points that cover the range.`]
+        : ['The model curve gives no real, positive resistance at one end of the range. Check the range and the model inputs for a typing slip.'],
+      'NO SOLUTION',
+    );
 
   // ── validity checks
   if (s.temp < -55 || s.temp > 150) warnings.push(`T = ${fmtC(s.temp)} is outside the −55…150 °C range of most epoxy-coated NTCs (glass-encapsulated types reach about 250–300 °C). Check the part’s data sheet.`);
@@ -396,7 +439,8 @@ export function compute(st: NtcState): CalcReport {
 
 function niceStep(x: number): number {
   for (const s of [0.5, 1, 2, 5, 10, 20, 25, 50, 100]) if (s >= x) return s;
-  return 100;
+  // beyond the 700 K the fields allow (API or saved state): keep the table at about 20 rows, never millions
+  return Number.isFinite(x) ? 10 ** Math.ceil(Math.log10(x)) : 100;
 }
 
 function graphs(s: NtcState, n: Ntc, rsSwing: number, fitPts: { t: number; r: number }[]): GraphSpec[] {
@@ -467,7 +511,7 @@ function graphs(s: NtcState, n: Ntc, rsSwing: number, fitPts: { t: number; r: nu
 
 export const def: CalcDef<NtcState> = {
   id: 'sensor/ntc-thermistor',
-  version: '0.1.0',
+  version: '0.1.1',
   method: 'β model (IEC 60539-1 B-value) or Steinhart–Hart 1/T = A + B·lnR + C·ln³R (Steinhart & Hart 1968; coefficients given or fitted exactly through three points, R(T) by Cardano); voltage-divider readout with ratiometric ADC; max-swing series resistor √(R_lo·R_hi) and inflection-point (linearity) resistor derived from V(T); self-heating ΔT = P/δ (IEC 60539-1 dissipation constant).',
   fields,
   defaults,

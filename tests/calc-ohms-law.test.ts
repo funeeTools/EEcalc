@@ -102,12 +102,12 @@ describe('Ohm’s law — round trips, physics, errors', () => {
     expect(res(i, 'pMax')).toBeCloseTo(1e-4 * 1050, 12);
   });
   it('open, short and active pairs are refused with a reason', () => {
-    expect(run({ given: 'vi', v: 5, i: 0 }).error).toMatch(/open circuit/);
-    expect(run({ given: 'vi', v: 0, i: 1 }).error).toMatch(/short circuit/);
-    expect(run({ given: 'vi', v: 5, i: -1 }).error).toMatch(/opposite signs/);
-    expect(run({ given: 'vp', v: 5, p: 0 }).error).toMatch(/open circuit/);
-    expect(run({ given: 'ip', i: 2, p: 0 }).error).toMatch(/short circuit/);
-    expect(run({ given: 'vi', v: 1e-6, i: 1e5 }).error).toMatch(/outside 0.1 mΩ/);
+    expect(run({ given: 'vi', v: 5, i: 0 }).error).toBe('Current cannot be zero with a voltage across the resistor (5 V).');
+    expect(run({ given: 'vi', v: 0, i: 1 }).error).toBe('Voltage cannot be zero with current flowing (1 A).');
+    expect(run({ given: 'vi', v: 5, i: -1 }).error).toBe('Voltage (5 V) and current (−1 A) must have the same sign.');
+    expect(run({ given: 'vp', v: 5, p: 0 }).error).toBe('Power cannot be zero with a voltage across the resistor (5 V).');
+    expect(run({ given: 'ip', i: 2, p: 0 }).error).toBe('Power cannot be zero with current flowing (2 A).');
+    expect(run({ given: 'vi', v: 1e-6, i: 1e5 }).error).toBe('The resistance would be 10 pΩ, less than the smallest value this page handles (100 µΩ).');
   });
   it('◎ on a computed value makes it known, keeping the latest known', async () => {
     const f = (def.fields[0] as any).fields.find((x: any) => x.key === 'p');
@@ -160,4 +160,36 @@ describe('Ohm’s law — examples and fuzz', () => {
     for (let n = 0; n < 50; n++) run({});
     expect((performance.now() - t0) / 50).toBeLessThan(10);
   });
+});
+
+describe('Ohm’s law — errors (style guide §5b)', () => {
+  const cases: [Partial<OhmState>, string][] = [
+    [{ given: 'vi', v: 5, i: 0 }, 'Current cannot be zero with a voltage across the resistor (5 V).'],
+    [{ given: 'vi', v: 0, i: 1 }, 'Voltage cannot be zero with current flowing (1 A).'],
+    [{ given: 'vi', v: 0, i: 0 }, 'Voltage and current cannot both be zero: they say nothing about the resistance.'],
+    [{ given: 'vi', v: 5, i: -1 }, 'Voltage (5 V) and current (−1 A) must have the same sign.'],
+    [{ given: 'vp', v: 5, p: 0 }, 'Power cannot be zero with a voltage across the resistor (5 V).'],
+    [{ given: 'vp', v: 0, p: 1 }, 'A resistor with no voltage across it cannot dissipate power (1 W).'],
+    [{ given: 'vp', v: 0, p: 0 }, 'Voltage and power cannot both be zero: they say nothing about the resistance.'],
+    [{ given: 'ip', i: 2, p: 0 }, 'Power cannot be zero with current flowing (2 A).'],
+    [{ given: 'ip', i: 0, p: 1 }, 'A resistor with no current through it cannot dissipate power (1 W).'],
+    [{ given: 'ip', i: 0, p: 0 }, 'Current and power cannot both be zero: they say nothing about the resistance.'],
+    [{ given: 'vi', v: 1e-6, i: 1e5 }, 'The resistance would be 10 pΩ, less than the smallest value this page handles (100 µΩ).'],
+    [{ given: 'vr', v: 1e6, r: 1e-4 }, 'The current would be 10 GA, more than the largest value this page handles (1 MA).'],
+    [{ given: 'ir', r: 0 }, 'Resistance must be more than 0.'],
+    [{ given: 'rp', p: -1 }, 'Power cannot be negative.'],
+    [{ given: 'vi', v: 2e6 }, 'Voltage (2 MV) is above the largest value this page accepts (1 MV).'],
+    [{ given: 'vi', v: Number.NaN }, 'Voltage is not a number.'],
+    [{ tol: 100 }, 'Resistor tolerance (100 %) must be at least 0 % and below 100 %.'],
+    [{ part: 'x' }, 'Unknown resistor rating "x".'],
+    [{ eseries: 'E7' }, 'Unknown preferred-value series "E7".'],
+    [{ given: 'xx' as never }, 'Unknown pair of known values "xx".'],
+  ];
+  for (const [p, msg] of cases)
+    it(msg, () => {
+      const r = run(p);
+      expect(r.ok).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    });
 });

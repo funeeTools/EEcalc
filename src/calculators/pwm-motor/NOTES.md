@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `motor/pwm-duty-cycle-motor` (directory `pwm-motor`) · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-pwm-motor.test.ts`
+**Id:** `motor/pwm-duty-cycle-motor` (directory `pwm-motor`) · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-pwm-motor.test.ts`
 
 ## Purpose and scope
 A PWM-driven brushed DC motor: average voltage and current from duty, current ripple, CCM versus DCM, speed for a duty (or duty for a target speed, or load torque at a speed and duty), RMS current and losses. Three drives: low-side switch with a freewheel diode, sign-magnitude H-bridge with synchronous rectification, and locked anti-phase.
@@ -42,6 +42,8 @@ Not covered: switching losses (a note says they dominate above about 100 kHz), m
 - Solved values out of range: V_s 1e4 with K 1 mN·m/A gave n = 8.8e6 rad/s (max 1e6); V_s 5819 with K_v 0.65 gave T_L = 8.7e5 N·m (max 1e4). Now specific errors.
 - A no-op `− (sg.vDiode ? 0 : 0)` in the model and a wrong attribution of the sign-magnitude drive to Mohan's "unipolar" scheme. Removed and reworded.
 - Harness: a topology switch with a T_L solve was a red error; T_L = 0 solved back gave a red round-off error; speed at 100 % duty failed to solve back; anti-phase 50 % printed "−8.67 fA". All fixed. Remaining flags: stall-region round trips, legitimate.
+- Duty solve with a load too heavy to start (`{solveFor: 'duty', tL: 100}`) said the top speed was "0.00 rpm" → its own message (2026-11-28).
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed and fixed 2026-11-23 (K_v sync, range errors, attribution), harness 2026-11-23.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); a load the motor cannot start even at 100 % duty says so instead of "top speed 0.00 rpm".

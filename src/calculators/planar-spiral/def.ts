@@ -1,8 +1,8 @@
 /** Printed spiral inductor — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import { invert } from '@/core/calc/solve';
-import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import type { CalcDef, CalcReport, ErrorDetailItem, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_FREQ, U_IND, U_LEN_PCB, U_THICK, withDefault } from '@/core/unitsets';
@@ -69,7 +69,7 @@ export const defaults = (): SpiralState => ({
 });
 
 /** Field limits (every solved value stays inside them). */
-const LIM = { l: [1e-12, 1e-2], n: [1, 200], dout: [50e-6, 1] } as const;
+const LIM = { l: [1e-12, 1], n: [1, 200], dout: [50e-6, 1] } as const;
 
 const EXPR_NAME: Record<Expr, string> = { sheet: 'current sheet', wheeler: 'modified Wheeler', monomial: 'monomial fit' };
 
@@ -132,9 +132,13 @@ const fL = (h: number) => si(h, 'H', 4);
 const fR = (r: number) => si(r, 'Ω', 4);
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 5, 10 mm or 0.2 mm.`]);
   return v;
 }
+
+const FIT = 'A planar spiral winds its turns inwards from the outer diameter. Each turn takes a track width and a spacing on both sides of the centre, so the turns use up the diameter and leave a hollow centre:';
+const DIN_EQ = { eq: 'd_in = d_out − 2n·w − 2(n − 1)·s' };
+const HOW_L = 'The inductance grows roughly with the square of the turns and with the coil’s mean diameter, but turns near the centre add little: as the coil fills up, the inductance levels off and can even dip.';
 
 export function compute(st: SpiralState): CalcReport {
   try {
@@ -144,8 +148,9 @@ export function compute(st: SpiralState): CalcReport {
   }
 }
 
-function fail(msg: string, s: SpiralState): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
+/** No answer for these (valid) inputs: short message + Notes explanation (style guide §5b). */
+function fail(msg: string, detail: ErrorDetailItem[], s: SpiralState): CalcReport {
+  return failReport(ID, msg, detail, { solveFor: s.solveFor });
 }
 
 const geom = (s: SpiralState): SpiralGeom => ({ shape: s.shape, n: s.n, dout: s.dout, w: s.w, s: s.s });
@@ -167,22 +172,36 @@ function run(st: SpiralState): CalcReport {
   const s: SpiralState = { ...st };
   let other: number | undefined;
   const k = s.solveFor;
-  if (!['square', 'hexagonal', 'octagonal', 'circular'].includes(s.shape)) throw new Error('Unknown shape.');
+  if (!['square', 'hexagonal', 'octagonal', 'circular'].includes(s.shape)) throw new InputError(`Unknown shape "${String(s.shape)}".`, ['Choose a square, hexagonal, octagonal or circular spiral.']);
   if (s.expr !== 'sheet' && s.shape === 'circular') s.expr = 'sheet';
-  for (const [key, name] of [['w', 'Track width'], ['s', 'Track spacing'], ['t', 'Copper thickness'], ['f', 'Frequency']] as const)
-    if (!(finite(name, s[key]) > 0)) throw new Error(`${name} must be > 0.`);
-  if (k !== 'n' && !(finite('Turns', s.n) >= 1)) throw new Error('Turns must be ≥ 1.');
-  if (k !== 'dout' && !(finite('Outer diameter', s.dout) > 0)) throw new Error('Outer diameter must be > 0.');
-  if (k !== 'l' && !(finite('Inductance', s.l) > 0)) throw new Error('Target inductance must be > 0.');
+  const POS = {
+    w: ['Track width', 'A track of zero width has no copper. Enter the width of the spiral track.'],
+    s: ['Track spacing', 'With zero spacing neighbouring turns touch and short together. Enter the gap between turns.'],
+    t: ['Copper thickness', 'The copper thickness sets the resistance and Q. Enter it: 35 µm for 1 oz.'],
+    f: ['Frequency for Q', 'The frequency sets the reactance and Q only. Enter the operating frequency, such as 13.56 MHz.'],
+  } as const;
+  for (const key of ['w', 's', 't', 'f'] as const) if (!(finite(POS[key][0], s[key]) > 0)) throw new InputError(`${POS[key][0]} must be more than 0.`, [POS[key][1]]);
+  if (k !== 'n' && !(finite('Turns', s.n) >= 1)) throw new InputError(`Turns (${+s.n.toPrecision(4)}) must be at least 1.`, ['A spiral needs at least one full turn; the formulas are for coils of one turn or more (fractions above 1 are allowed).']);
+  if (k !== 'dout' && !(finite('Outer diameter', s.dout) > 0)) throw new InputError('Outer diameter must be more than 0.', ['The outer diameter is the size of the coil across its outermost turn. Enter it, such as 10 mm.']);
+  if (k !== 'l' && !(finite('Inductance', s.l) > 0)) throw new InputError('Inductance must be more than 0.', ['When you solve for the turns or the outer diameter, the inductance is the target. Enter the value you need, such as 1 µH.']);
 
   if (k === 'l') {
     if (!(innerDiameter(geom(s)) > 0)) {
       const nmax = maxTurns(s.dout, s.w, s.s);
-      return fail(`${+s.n.toPrecision(4)} turns of ${fLen(s.w)} track at ${fLen(s.s)} spacing do not fit in d_out = ${fLen(s.dout)}: the inner diameter would be ${fLen(innerDiameter(geom(s)))}. At most ${nmax.toFixed(2)} turns fit; reduce n, w or s, or enlarge d_out.`, s);
+      return fail(`${+s.n.toPrecision(4)} turns of this track (${fLen(s.w)} wide, ${fLen(s.s)} apart) do not fit in the outer diameter (${fLen(s.dout)}).`, [
+        FIT,
+        { eq: `d_in = ${fLen(s.dout)} − ${fLen(2 * s.n * s.w + 2 * (s.n - 1) * s.s)} = ${fLen(innerDiameter(geom(s)))}` },
+        `The inner diameter would be ${innerDiameter(geom(s)) === 0 ? 'zero' : 'negative'}: the turns would overlap at the centre. At most ${nmax.toFixed(2)} turns fit. To fix it, use fewer turns, a narrower track or spacing, or an outer diameter of at least ${fLen(2 * s.n * s.w + 2 * (s.n - 1) * s.s)}.`,
+      ], s);
     }
   } else {
     const r = rangeFor(s, k);
-    if (!(r.hi > r.lo)) return fail(k === 'n' ? `Not even one turn of ${fLen(s.w)} track fits in d_out = ${fLen(s.dout)}.` : 'No outer diameter fits these turns.', s);
+    if (!(r.hi > r.lo))
+      return fail(
+        k === 'n' ? `Not even one turn of this track (${fLen(s.w)}) fits in the outer diameter (${fLen(s.dout)}).` : `No outer diameter up to ${fLen(LIM.dout[1])} fits ${+s.n.toPrecision(4)} turns of this track.`,
+        [FIT, DIN_EQ, k === 'n' ? 'One turn needs two track widths across the coil. To fix it, use a narrower track or a larger outer diameter.' : `These turns need an outer diameter of at least ${fLen(2 * s.n * s.w + 2 * (s.n - 1) * s.s)}. To fix it, use fewer turns or a narrower track and spacing.`],
+        s,
+      );
     const g = (x: number) => inductance({ ...geom(s), [k]: x }, s.expr);
     const inv = invert(g, s.l, { lo: r.lo, hi: r.hi, log: true, samples: 200 });
     // Near a full coil L(n) peaks and dips, so a target can have two turn counts: take the smaller (the hollower
@@ -199,17 +218,30 @@ function run(st: SpiralState): CalcReport {
       if (k === 'n')
         return fail(
           s.l > max
-            ? `L = ${fL(s.l)} needs more turns than fit in d_out = ${fLen(s.dout)} (at most ${fL(max)} with ${r.hi.toFixed(2)} turns). Enlarge d_out or use a narrower track and spacing.`
-            : `L = ${fL(s.l)} is below one turn (${fL(min)}): shrink d_out instead.`,
+            ? `The inductance (${fL(s.l)}) needs more turns than fit in the outer diameter (${fLen(s.dout)}): the most is ${fL(max)}.`
+            : `The inductance (${fL(s.l)}) is less than one turn gives (${fL(min)}).`,
+          s.l > max
+            ? [HOW_L, FIT, DIN_EQ, `With ${r.hi.toFixed(2)} turns the coil is full and gives ${fL(max)}. To fix it, use a larger outer diameter, or a narrower track and spacing so more turns fit.`]
+            : [HOW_L, `Even a single turn of this ${fLen(s.dout)} coil has ${fL(min)}. To fix it, use a smaller outer diameter, or solve for the outer diameter instead.`],
           s,
         );
-      return fail(s.l > max ? `L = ${fL(s.l)} needs d_out above ${fLen(r.hi)}.` : `L = ${fL(s.l)} needs a smaller coil than ${+s.n.toPrecision(4)} turns of this track can make (minimum ${fL(min)} at d_out = ${fLen(r.lo)}): reduce n.`, s);
+      return fail(
+        s.l > max ? `The inductance (${fL(s.l)}) needs an outer diameter above ${fLen(r.hi)}, the largest this page accepts.` : `The inductance (${fL(s.l)}) is less than ${+s.n.toPrecision(4)} turns of this track can give (${fL(min)}).`,
+        s.l > max
+          ? [HOW_L, `Even at ${fLen(r.hi)} these turns give only ${fL(max)}. To fix it, use more turns.`]
+          : [HOW_L, FIT, DIN_EQ, `The smallest coil these turns fit in (${fLen(r.lo)}) already has ${fL(min)}. To fix it, use fewer turns, or a narrower track and spacing so the coil can be smaller.`],
+        s,
+      );
     }
     s[k] = root;
   }
   const lim = LIM[k];
   const v = k === 'l' ? inductance(geom(s), s.expr) : s[k];
-  if (!(v >= lim[0] && v <= lim[1])) return fail(`${LABEL[k]} = ${k === 'l' ? fL(v) : k === 'n' ? v.toPrecision(4) : fLen(v)} is outside the field range: check the units.`, s);
+  if (!(v >= lim[0] && v <= lim[1])) {
+    const big = v > lim[1];
+    const fmt = (x: number) => (k === 'l' ? fL(x) : k === 'n' ? String(+x.toPrecision(4)) : fLen(x));
+    return fail(`The ${LABEL[k].toLowerCase()} would be ${fmt(v)}, ${big ? 'more' : 'less'} than the ${fmt(big ? lim[1] : lim[0])} this page accepts.`, [HOW_L, 'A value this far out usually means a dimension was typed with the wrong unit or prefix. Check the outer diameter, the track width and spacing, and the turns.'], s);
+  }
   if (k === 'l') s.l = v;
   const rep = report(s);
   if (other != null) rep.notes.unshift(`A second solution exists: ${k === 'n' ? `n = ${other.toPrecision(4)} turns` : `d_out = ${fLen(other)}`} gives the same L with a fuller coil (L peaks as the turns reach the centre). The page shows the hollower one, which has the better Q.`);
@@ -376,7 +408,7 @@ function turnsTable(s: SpiralState): TableSpec {
 
 export const def: CalcDef<SpiralState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Mohan, Hershenson, Boyd & Lee (IEEE JSSC 1999): modified Wheeler, current-sheet and monomial expressions for square, hexagonal, octagonal and circular spirals (typ. 1–3 % vs field solver). R_dc from n × mean perimeter; skin effect by Yue & Wong (2000); current-crowding onset by Kuhn & Ibrahim (2001). Solve-for by bracketed Brent root finding.',
   fields,

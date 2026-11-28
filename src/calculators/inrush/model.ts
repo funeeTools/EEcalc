@@ -3,6 +3,7 @@
  * Ported from electronics-calculator/electronics_calc/calculators/inrush.py.
  */
 
+import { InputError } from '@/core/calc/types';
 import {
   type CapacitorModel,
   type CeramicInput,
@@ -77,7 +78,7 @@ export interface InrushOutputs {
 
 function buildCap(ceramics: CeramicInput[], electrolytics: ElectrolyticInput[], vBias: number, f: number): CapacitorModel {
   const models = [...ceramics.map((c) => ceramicModel(c, vBias, f)), ...electrolytics.map((e) => electrolyticModel(e, f))];
-  if (!models.length) throw new Error('Each capacitor group needs at least one capacitor type.');
+  if (!models.length) throw new InputError('Each capacitor group needs at least one capacitor.', ['The inrush current is the current that charges the capacitors when the supply is applied. A group with no capacitor has nothing to charge, so its trace carries no current.', 'Add a ceramic or electrolytic capacitor to the empty group, or remove the group.']);
   return parallelCombine(models);
 }
 
@@ -134,7 +135,7 @@ function suggestions(out: InrushOutputs): string[] {
 }
 
 export function calculateInrush(inp: InrushInputs): InrushOutputs {
-  if (!inp.groups.length) throw new Error('Add at least one capacitor group.');
+  if (!inp.groups.length) throw new InputError('There are no capacitor groups.', ['The inrush current is the current that charges the capacitors on the board when the supply is applied. With no capacitors there is no inrush and nothing to simulate.', 'Add at least one capacitor group: a trace from the shared feed to one or more capacitors.']);
   const warnings: string[] = [];
   let dummyC = 0;
   for (const g of inp.groups) {

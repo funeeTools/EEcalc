@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `signal/filter-designer` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `circuit.ts` (ladder schematic), `index.ts`, `tests/calc-filter.test.ts`
+**Id:** `signal/filter-designer` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `circuit.ts` (ladder schematic), `index.ts`, `tests/calc-filter.test.ts`
 
 ## Purpose and scope
 Doubly terminated LC ladder filters, Butterworth or Chebyshev, low-pass, high-pass, band-pass and band-stop: minimum order for a stopband spec, the stopband attenuation of a given order, element values with optional E12/E24/E48/E96 rounding and finite inductor Q, response, passband detail and group delay, and a ladder schematic. Solve for the order n or for the stopband attenuation A_s.
@@ -46,3 +46,4 @@ Not covered: Bessel, elliptic or coupled-resonator filters (the description once
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built and reviewed 2026-11-21 (phase 1, three review rounds), ladder schematic and description fix 2026-11-22, mode-switch fixes 2026-11-23.
+- 0.1.1 (2026-11-28) — error review (§5b): no failure paths to convert (every input gives a design); limit notes on the ripple and the order.

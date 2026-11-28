@@ -2,7 +2,7 @@
 
 import { ldoPower } from '@/calculators/ldo-thermal/model';
 import type { CalcDef, CalcReport, GraphSpec, ResultItem } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport, type ErrorDetailItem } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { type DropModel, type DropParams, type Source, batterySource, dcSource, iForVdo, margin, vdoAt } from './model';
@@ -90,7 +90,7 @@ const fields: FieldSpec[] = [
     title: 'Regulator',
     note: 'Click ◎ to choose the unknown. Use the dropout at your worst temperature (usually hot).',
     fields: [
-      { kind: 'number', key: 'vout', symbol: 'V_out', label: 'Output voltage', unit: 'V', solvable: true, min: 0.01, max: 1000, onUnsolve: (_s, r) => (r.solveFor = 'margin'), help: 'Regulated output. Solving for it gives the highest output this input can hold with the target margin.' },
+      { kind: 'number', key: 'vout', symbol: 'V_out', label: 'Output voltage', unit: 'V', solvable: true, min: 0.01, max: 1000, limitNote: 'A regulator with no output voltage regulates nothing.', onUnsolve: (_s, r) => (r.solveFor = 'margin'), help: 'Regulated output. Solving for it gives the highest output this input can hold with the target margin.' },
       { kind: 'number', key: 'iout', symbol: 'I_out', label: 'Load current', unit: 'A', solvable: true, min: 0, max: 100, visible: (_s, r) => r.model !== 'fixed', onUnsolve: (_s, r) => (r.solveFor = 'margin'), help: 'Maximum steady load current: dropout is worst at full load. Solving for it gives the largest load that keeps the target margin.' },
       // A fixed dropout does not depend on the load, so there is nothing to solve the current for: same state key, no ◎.
       { kind: 'number', key: 'iout', symbol: 'I_out', label: 'Load current', unit: 'A', min: 0, max: 100, visible: (_s, r) => r.model === 'fixed', help: 'Maximum steady load current (for the dissipation; a fixed dropout does not depend on it).' },
@@ -170,9 +170,16 @@ const fI = (i: number) => si(i, 'A', 3);
 const fP = (p: number) => si(p, 'W', 3);
 const pct = (x: number) => `${(x * 100).toFixed(1)} %`;
 
-function fail(msg: string, s: DropState): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
+function fail(msg: string, detail: ErrorDetailItem[], s: DropState): CalcReport {
+  return failReport(ID, msg, detail, { solveFor: s.solveFor });
 }
+
+const NAME: Record<string, string> = {
+  vout: 'Output voltage', iout: 'Load current', vdo: 'Dropout voltage', vdo1: 'Dropout at I₁', i1: 'Current I₁', vdo2: 'Dropout at I₂', i2: 'Current I₂', ignd: 'Ground current',
+  vin: 'Supply (average)', vinTol: 'Supply tolerance', ripple: 'Ripple peak-to-peak', cells: 'Cells in series', vFull: 'Full cell voltage', vNom: 'Nominal cell voltage', vEnd: 'End-of-discharge', margin: 'Headroom margin',
+};
+const HEADROOM = 'A linear regulator can only hold its output while the input stays above the output by at least the dropout voltage, the smallest voltage its pass transistor needs across it. The headroom margin is what is left over at the lowest input:';
+const HEADROOM_EQ = { eq: 'ΔV = V_in,min − V_out − V_DO(I_out)' };
 
 const dropParams = (s: DropState): DropParams => ({ model: s.model, vdo: s.vdo, ron: s.vdo1 / s.i1, i1: s.i1, vdo1: s.vdo1, i2: s.i2, vdo2: s.vdo2 });
 const sourceOf = (s: DropState): Source => (s.source === 'battery' ? batterySource(s.cells, s.vFull, s.vNom, s.vEnd) : dcSource(s.vin, s.vinTol / 100, s.ripple));
@@ -188,16 +195,17 @@ export function compute(st: DropState): CalcReport {
 function run(st: DropState): CalcReport {
   const s: DropState = { ...st };
   for (const k of ['vout', 'iout', 'vdo', 'vdo1', 'i1', 'vdo2', 'i2', 'ignd', 'vin', 'vinTol', 'ripple', 'cells', 'vFull', 'vNom', 'vEnd', 'margin'] as const) {
-    if (typeof s[k] !== 'number' || !Number.isFinite(s[k])) throw new Error(`${k} must be a finite number.`);
+    if (typeof s[k] !== 'number' || !Number.isFinite(s[k])) throw new InputError(`${NAME[k]} is not a number.`, [`${NAME[k]} needs a finite number, such as 3.3, 0.5 or 300m.`]);
   }
-  if (s.vdo < 0 || s.vdo1 < 0 || s.vdo2 < 0 || s.ignd < 0 || s.ripple < 0) throw new Error('Dropout voltages, ground current and ripple must be ≥ 0.');
-  if (s.model !== 'fixed' && !(s.i1 > 0)) throw new Error('I₁ must be > 0.');
+  for (const k of ['vdo', 'vdo1', 'vdo2', 'ignd', 'ripple'] as const)
+    if (s[k] < 0) throw new InputError(`${NAME[k]} cannot be negative.`, [k === 'ignd' ? 'The ground current is what the regulator itself draws from the input, 0 A or more. Take it from the data sheet at your load.' : k === 'ripple' ? 'Ripple is a peak-to-peak amplitude, 0 V or more. Enter 0 for a clean DC supply.' : 'A dropout voltage is the smallest voltage the pass transistor needs across it, 0 V or more. Take it from the data sheet at your temperature.']);
+  if (s.model !== 'fixed' && !(s.i1 > 0)) throw new InputError('Current I₁ must be more than 0.', ['The dropout model is scaled from the data-sheet point: the dropout at I₁ divided by I₁ gives the pass transistor’s on-resistance. Enter the load current at which the data sheet gives that dropout (often the rated current).']);
   // Two points at the same current define no slope: use the line through the origin instead (and say so),
   // so switching to this model from a state with I₂ = I₁ still gives an answer.
   const samePoint = s.model === 'points' && Math.abs(s.i2 - s.i1) < 1e-12 * Math.max(s.i1, s.i2);
   if (samePoint) s.model = 'rdson';
-  if (s.source === 'dc' && (s.vinTol < 0 || s.vinTol >= 100)) throw new Error('Supply tolerance must be between 0 and 100 %.');
-  if (s.source === 'battery' && !(s.cells >= 1)) throw new Error('At least one cell.');
+  if (s.source === 'dc' && (s.vinTol < 0 || s.vinTol >= 100)) throw new InputError(`Supply tolerance (${s.vinTol} %) must be between 0 and 100 %.`, ['The tolerance is how far below its nominal value the supply may sag: ±5 % for USB at the host, wider after cable drop. 100 % or more would let the supply fall to 0 V.']);
+  if (s.source === 'battery' && !(s.cells >= 1)) throw new InputError('Cells in series must be 1 or more.', ['A battery has at least one cell. Enter how many cells are in series (a 2S pack has 2).']);
   if (s.solveFor === 'vin' && s.source !== 'dc') s.solveFor = 'margin';
   if (s.solveFor === 'vEnd' && s.source !== 'battery') s.solveFor = 'margin';
   const p = dropParams(s);
@@ -210,38 +218,96 @@ function run(st: DropState): CalcReport {
     case 'margin':
       break;
     case 'iout': {
-      if (s.model === 'fixed') return fail('A fixed dropout does not depend on the load current, so there is no maximum load to solve for. Pick a load-dependent dropout model.', s);
-      if (s.model === 'points' && !((s.vdo2 - s.vdo1) / (s.i2 - s.i1) > 0)) return fail('The two dropout points give a dropout that does not rise with load, so no maximum load follows from them. Check the data-sheet points (dropout normally grows with current).', s);
+      if (s.model === 'fixed')
+        return fail('A fixed dropout does not depend on the load current, so there is no maximum load to solve for.', [
+          'A 78xx or LM317 needs about the same 2–3 V of headroom at any load, so the headroom does not limit the load current: its current limit and its dissipation do.',
+          'To fix it, choose a load-dependent dropout model (MOS pass or two data-sheet points), or solve for the headroom margin and check the dissipation.',
+        ], s);
+      if (s.model === 'points' && !((s.vdo2 - s.vdo1) / (s.i2 - s.i1) > 0))
+        return fail(`The two dropout points (${fV(s.vdo1, 3)} at ${fI(s.i1)}, ${fV(s.vdo2, 3)} at ${fI(s.i2)}) give a dropout that does not rise with load.`, [
+          'The maximum load is where the dropout grows into the available headroom. Real regulators need more headroom at higher current, so the dropout rises with load. With a flat or falling line there is no such point.',
+          'To fix it, check the data-sheet points: the higher current should have the higher dropout. Check also that the currents are not swapped.',
+        ], s);
       const x = sourceOf(s).vMin - s.vout - s.margin;
+      const unlimited = () =>
+        fail('The dropout does not limit the load here: even 100 A would keep the headroom margin.', [
+          HEADROOM,
+          HEADROOM_EQ,
+          `With this input and output the dropout could grow to ${fV(x, 3)} before the margin is used up, which this dropout model only reaches above 100 A. The load is limited by the regulator’s current limit and its dissipation instead.`,
+          'Solve for the headroom margin to see the dissipation at your load, or check the dropout data-sheet point.',
+        ], s);
+      // a 0 V dropout point gives a zero on-resistance: no load current ever uses up the headroom
+      if (s.model === 'rdson' && p.ron === 0 && x >= 0) return unlimited();
       const i = iForVdo(p, x);
-      if (i == null) return fail(`The input leaves ${fV(x, 3)} for the dropout, less than the smallest dropout this model gives (${fV(vdoAt(p, 0), 3)} at zero load): no load current keeps the margin. Raise the input or lower V_out.`, s);
-      if (i > 100) return fail(`Over 100 A of load would still keep the margin: the dropout does not limit this design.`, s);
+      if (i == null)
+        return fail(
+          x < 0
+            ? `The lowest input (${fV(sourceOf(s).vMin, 3)}) is below the output voltage plus the headroom margin (${fV(s.vout + s.margin, 3)}), even with no load.`
+            : `The lowest input leaves ${fV(x, 3)} for the dropout, less than this regulator needs even with no load (${fV(vdoAt(p, 0), 3)}).`,
+          [
+            HEADROOM,
+            HEADROOM_EQ,
+            `The dropout is smallest at zero load (${fV(vdoAt(p, 0), 3)} in this model), and the input leaves only ${fV(x, 3)} for it, so no load current keeps the margin.`,
+            `To fix it, raise the input above ${fV(s.vout + s.margin + vdoAt(p, 0), 3)} at its lowest, lower the output voltage, or lower the margin target.`,
+          ],
+          s,
+        );
+      if (i > 100) return unlimited();
       s.iout = i;
       break;
     }
     case 'vout': {
-      const v = sourceOf(s).vMin - vdoAt(p, s.iout) - s.margin;
-      if (!(v >= 0.01)) return fail(`The lowest input (${fV(sourceOf(s).vMin, 3)}) minus the dropout (${fV(vdoAt(p, s.iout), 3)}) and the margin leaves no output. Raise the input or reduce the load.`, s);
-      if (v > 1000) return fail(`This allows ${fV(v, 3)} out, above the 1 kV the page accepts: lower the input or raise the margin target.`, s);
+      const vMin = sourceOf(s).vMin;
+      const v = vMin - vdoAt(p, s.iout) - s.margin;
+      if (!(v >= 0.01))
+        return fail(`The lowest input (${fV(vMin, 3)}) is used up by the dropout (${fV(vdoAt(p, s.iout), 3)}) and the headroom margin (${fV(s.margin, 3)}), leaving no output.`, [
+          HEADROOM,
+          { eq: `V_out,max = V_in,min − V_DO − ΔV = ${fV(vMin, 3)} − ${fV(vdoAt(p, s.iout), 3)} − ${fV(s.margin, 3)} = ${fV(v, 3)}` },
+          'A regulator cannot raise the voltage, so there is no output it could hold. To fix it, raise the input, reduce the load current (less dropout) or lower the margin target. To get more voltage out than in you need a boost converter.',
+        ], s);
+      if (v > 1000)
+        return fail(`The highest output would be ${fV(v, 3)}, more than this page accepts (1 kV).`, [HEADROOM, HEADROOM_EQ, 'Check the input voltage for a wrong prefix, or raise the margin target.'], s);
       s.vout = v;
       break;
     }
     case 'vin': {
       const v = (need() + s.ripple / 2) / (1 - s.vinTol / 100);
-      if (!(v >= 0)) return fail(`A margin target of ${fV(s.margin, 3)} is below −(V_out + V_DO): any supply would do. Enter a margin of 0 V or more.`, s);
-      if (v > 1000) return fail(`This needs an average supply of ${fV(v, 3)}, above the 1 kV the page accepts.`, s);
+      if (!(v >= 0))
+        return fail(`The headroom margin target (${fV(s.margin, 3)}) is so negative that any supply would do.`, [
+          HEADROOM,
+          HEADROOM_EQ,
+          `A negative margin means the regulator is allowed to be in dropout, and this one (${fV(s.margin, 3)}) is more than the output voltage plus the dropout, so even 0 V of input would meet it.`,
+          'Enter the margin you want to keep: 0 V means exactly at dropout; 0.2–0.5 V is a sensible design margin.',
+        ], s);
+      if (v > 1000)
+        return fail(`The supply would have to be ${fV(v, 3)} on average, more than this page accepts (1 kV).`, [
+          HEADROOM,
+          { eq: `V_in = (V_out + V_DO + ΔV + V_pp / 2) / (1 − tol) = ${fV(v, 3)}` },
+          'Check the output voltage, the dropout and the margin for a wrong prefix; a supply tolerance near 100 % also makes the required supply grow without limit.',
+        ], s);
       s.vin = v;
       break;
     }
     case 'vEnd': {
       const v = need() / s.cells;
-      if (!(v >= 0)) return fail(`A margin target of ${fV(s.margin, 3)} is below −(V_out + V_DO): any cell voltage would do. Enter a margin of 0 V or more.`, s);
-      if (v > 10) return fail(`Each of the ${s.cells} cells would have to stay above ${fV(v, 3)}, beyond any cell chemistry. Add cells or lower V_out.`, s);
+      if (!(v >= 0))
+        return fail(`The headroom margin target (${fV(s.margin, 3)}) is so negative that any cell voltage would do.`, [
+          HEADROOM,
+          HEADROOM_EQ,
+          `A negative margin means the regulator is allowed to be in dropout, and this one (${fV(s.margin, 3)}) is more than the output voltage plus the dropout, so even flat cells would meet it.`,
+          'Enter the margin you want to keep: 0 V means exactly at dropout; 0.2–0.5 V is a sensible design margin.',
+        ], s);
+      if (v > 10)
+        return fail(`${s.cells === 1 ? 'The cell' : `Each of the ${s.cells} cells`} would have to stay above ${fV(v, 3)}, more than any battery cell gives.`, [
+          HEADROOM,
+          { eq: `V_end = (V_out + V_DO + ΔV) / n = ${fV(need(), 3)} / ${s.cells} = ${fV(v, 3)}` },
+          `Cells give 1–4.2 V each. To fix it, use more cells in series (at least ${Math.ceil(need() / 3)} Li-ion cells at a 3 V cut-off), or lower the output voltage.`,
+        ], s);
       s.vEnd = v;
       break;
     }
     default:
-      throw new Error(`Unknown solve-for key "${String(s.solveFor)}".`);
+      throw new InputError(`Unknown solve-for choice "${String(s.solveFor)}".`, ['Click ◎ beside the headroom margin, the load current, the output voltage, the supply or the end-of-discharge voltage to choose what to solve for.']);
   }
 
   const src = sourceOf(s);
@@ -374,7 +440,7 @@ function graphs(s: DropState, p: DropParams, src: Source, vdoI: number): GraphSp
 
 export const def: CalcDef<DropState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Headroom check V_in,min ≥ V_out + V_DO(I_out) (TI SLVA079 dropout definition) with a fixed, R_DS(on)-proportional or two-point linear dropout model; lowest input from supply tolerance and ripple valley or battery end-of-discharge (Linden’s Handbook of Batteries); exact linear inverses for the maximum load, maximum output, minimum supply and cut-off cell voltage; dissipation and efficiency from the LDO thermal model (TI SLVA118A).',
   fields,

@@ -1,6 +1,6 @@
 /** BGA land pad — calculator definition (inputs, solve-for, report). DOM-free. */
 
-import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, type TableSpec, emptyReport, errorReport } from '@/core/calc/types';
+import { type CalcDef, type CalcReport, type ErrorDetailItem, type GraphSpec, InputError, type ResultItem, type TableSpec, emptyReport, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_LEN_PCB } from '@/core/unitsets';
@@ -152,15 +152,30 @@ const f = (m: number) => (m === 0 ? '0' : si(m, 'm', 3));
 const f4 = (m: number) => (m === 0 ? '0' : si(m, 'm', 4));
 const pctS = (x: number) => `${+x.toFixed(2)} %`;
 
+/** Why each input must be positive (or not negative): the Notes explanation of its error. */
+const WHY: Record<string, string> = {
+  'Ball pitch': 'The pitch is the centre-to-centre distance between balls, from the package drawing: 0.4–1.27 mm for most BGAs.',
+  'Nominal ball diameter': 'Enter the nominal ball diameter from the package drawing, such as 0.45 mm for a 0.8 mm pitch.',
+  'Mask clearance': 'The mask clearance is how far the solder-mask opening extends past the copper (NSMD) or the copper past the opening (SMD), on each side, typically 0.05 mm. Use 0 for none.',
+  'Trace width': 'This is the width of the traces routed between the lands. Enter it from your design rules.',
+  Clearance: 'This is the copper-to-copper clearance between a trace and a land or another trace. Enter it from your design rules.',
+  'Traces needed': 'This is how many traces must pass between two neighbouring lands: 0 for none, 1 or 2 for a typical breakout.',
+  'Package pad diameter': 'The package pad is the ball pad on the package substrate, from the package drawing. The land is sized from it under this rule.',
+  'Land diameter': 'Enter the diameter of the land you want to check.',
+};
+
 function num(name: string, v: unknown, strict = true): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
-  if (strict ? !(v > 0) : !(v >= 0)) throw new Error(`${name} must be ${strict ? '> 0' : '≥ 0'}.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 0.4 (in the box’s unit).`]);
+  if (strict ? !(v > 0) : !(v >= 0)) throw new InputError(strict ? `${name} must be more than 0.` : `${name} cannot be negative.`, [WHY[name] ?? `Enter the ${name.toLowerCase()}.`]);
   return v;
 }
 
-function noSol(s: LandState, error: string): CalcReport {
-  return { ...emptyReport(ID), ok: false, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' }, error };
+function noSol(s: LandState, error: string, detail: ErrorDetailItem[]): CalcReport {
+  return failReport(ID, error, detail, { solveFor: s.solveFor, status: 'OUT OF RANGE' });
 }
+
+const LAND_EQ = (s: LandState) => ({ eq: s.ballType === 'collapse' ? 'D_land = D_ball × (1 − r)' : 'D_land = D_ball × (1 + r)' });
+const SIZED = (s: LandState) => `The land is sized from the ball: ${s.ballType === 'collapse' ? 'smaller than a collapsing ball by the land change r, because the ball flattens as it melts' : 'larger than a non-collapsing ball by the land change r, because the ball keeps its shape'}:`;
 
 export const ruleLabel = (s: Pick<LandState, 'rule' | 'ballType'>) => ({ ipc: s.ballType === 'collapse' ? 'IPC-7351B Table 14-5' : 'IPC-7351B Table 14-6', A: 'IPC-7352 level A', B: 'IPC-7352 level B', C: 'IPC-7352 level C', pkg: 'package pad', custom: 'custom' })[s.rule];
 
@@ -205,31 +220,46 @@ export function compute(st: LandState): CalcReport {
  */
 function run(st: LandState): CalcReport {
   const s: LandState = { ...st };
-  if (s.solveFor !== 'land' && s.solveFor !== 'pct') throw new Error('solveFor must be land or pct.');
-  if (!RULE_OPTIONS.some((o) => o.value === s.rule)) throw new Error('Unknown sizing rule.');
-  if (s.ballType !== 'collapse' && s.ballType !== 'noncollapse') throw new Error('Unknown ball type.');
-  if (s.padDef !== 'nsmd' && s.padDef !== 'smd') throw new Error('Unknown land definition.');
+  if (s.solveFor !== 'land' && s.solveFor !== 'pct') throw new InputError(`Unknown solve-for choice "${String(s.solveFor)}".`, ['Click ◎ beside the land diameter or the land change to choose what to solve for.']);
+  if (!RULE_OPTIONS.some((o) => o.value === s.rule)) throw new InputError(`Unknown sizing rule "${String(s.rule)}".`, ['Choose the sizing rule from the list: IPC-7351B, an IPC-7352 level, the package pad, or a custom percentage.']);
+  if (s.ballType !== 'collapse' && s.ballType !== 'noncollapse') throw new InputError(`Unknown ball type "${String(s.ballType)}".`, ['Choose collapsing (most BGAs: SAC solder balls) or non-collapsing (high-lead or copper-core balls).']);
+  if (s.padDef !== 'nsmd' && s.padDef !== 'smd') throw new InputError(`Unknown land definition "${String(s.padDef)}".`, ['Choose copper-defined (NSMD) or mask-defined (SMD) from the list.']);
   num('Ball pitch', s.p);
-  num('Ball diameter', s.ball);
+  num('Nominal ball diameter', s.ball);
   num('Mask clearance', s.maskClr, false);
   num('Trace width', s.w);
   num('Clearance', s.s);
   s.n = Math.round(num('Traces needed', s.n, false));
-  if (s.rule === 'pkg') num('Package pad', s.pkgPad);
-  if (s.ball >= s.p) throw new Error(`A ${f(s.ball)} ball on a ${f(s.p)} pitch touches its neighbours. Check the ball diameter and the pitch.`);
+  if (s.rule === 'pkg') num('Package pad diameter', s.pkgPad);
+  if (s.ball >= s.p)
+    throw new InputError(`The ball diameter (${f(s.ball)}) must be smaller than the ball pitch (${f(s.p)}).`, [
+      'The pitch is the distance between ball centres. A ball as wide as the pitch touches its neighbours, so the joints would bridge.',
+      `Real packages use a ball of about 50–60 % of the pitch (0.45 mm at 0.8 mm). Check both values against the package drawing: one is probably in the wrong unit.`,
+    ]);
   const rp = rulePct(s);
   if (s.solveFor === 'land') {
-    if (!rp && !Number.isFinite(s.pct)) throw new Error('Land change must be a finite number.');
+    if (!rp && !Number.isFinite(s.pct)) throw new InputError('Land change is not a number.', ['Land change needs a finite percentage, such as 20 (a land 20 % smaller than a collapsing ball).']);
     const pct = rp ? rp.pct : s.pct;
-    if (!(pct >= LIM.pct[0] && pct <= LIM.pct[1])) return noSol(s, `The ${f(s.pkgPad)} package pad is ${pctS(Math.abs(pctFrom(s.ballType, s.ball, s.pkgPad)))} away from the ${f(s.ball)} ball: outside the field range of the land change. Check the package pad and the ball.`);
+    if (!(pct >= LIM.pct[0] && pct <= LIM.pct[1]))
+      return s.rule === 'pkg'
+        ? noSol(s, `The package pad (${f(s.pkgPad)}) is too far from the ball size (${f(s.ball)}) for this page.`, [SIZED(s), LAND_EQ(s), `This package pad would need a land change of ${pctS(pct)}, beyond the ±10000 % this page accepts. Check the package pad and the ball diameter and their units.`])
+        : noSol(s, `The land change (${pctS(pct)}) is outside the range this page accepts (±10000 %).`, [SIZED(s), LAND_EQ(s), 'Real land changes are 0–25 %. Enter a percentage in that range.']);
     const land = landFrom(s.ballType, s.ball, pct);
-    if (!(land >= LIM.land[0] && land <= LIM.land[1])) return noSol(s, `The land would be ${f(land)}, outside the 0.02–3 mm field range. Check the ball and the percentage.`);
+    if (!(land >= LIM.land[0] && land <= LIM.land[1])) {
+      const high = land > LIM.land[1];
+      return noSol(s, land <= 0 ? `A land change of ${pctS(pct)} takes away the whole ball, leaving no land.` : `The land diameter would have to be ${f(land)}, ${high ? 'more than the largest' : 'less than the smallest'} this page accepts (${f(high ? LIM.land[1] : LIM.land[0])}).`, [
+        SIZED(s),
+        { eq: `D_land = ${f(s.ball)} × (1 ${s.ballType === 'collapse' ? '−' : '+'} ${pctS(pct)}) = ${f(land)}` },
+        land <= 0 ? 'A land change of 100 % or more takes the whole ball away, leaving no land. Use a land change of 0–25 %.' : 'Check the ball diameter and the land change: one is probably in the wrong unit.',
+      ]);
+    }
     s.pct = pct;
     s.land = land;
   } else {
     num('Land diameter', s.land);
     const pct = pctFrom(s.ballType, s.ball, s.land);
-    if (!(pct >= LIM.pct[0] && pct <= LIM.pct[1])) return noSol(s, `A ${f(s.land)} land is ${pctS(Math.abs(pct))} ${s.land > s.ball ? 'larger' : 'smaller'} than the ${f(s.ball)} ball, outside the field range. Check the land and the ball.`);
+    if (!(pct >= LIM.pct[0] && pct <= LIM.pct[1]))
+      return noSol(s, `The land (${f(s.land)}) is ${pctS(Math.abs(pct))} ${s.land > s.ball ? 'larger' : 'smaller'} than the ball (${f(s.ball)}), beyond the ±10000 % this page accepts.`, [SIZED(s), LAND_EQ(s), 'Real lands are within about 25 % of the ball. Check the land and the ball diameter: one is probably in the wrong unit.']);
     s.pct = pct;
   }
   return report(s, rp);
@@ -404,7 +434,7 @@ function graphs(s: LandState, range: ReturnType<typeof ipcRange>): GraphSpec[] {
 
 export const def: CalcDef<LandState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Land = ball × (1 ∓ r): r by ball size from IPC-7351B Table 14-5 (collapsing: 25 / 20 / 15 %) or Table 14-6 (non-collapsing: +15 / +10 / +5 %), by IPC-7352 density level, or from the package pad (TI SPRAA99C §2.1); the land is judged against the tabulated variation. NSMD/SMD copper and mask opening from the mask clearance; routing channel between lands N = ⌊(p − D_cu − s)/(W + s)⌋ (Intel AN 114, imported from the BGA breakout page). Mask-web threshold is a labelled rule of thumb.',
   fields,

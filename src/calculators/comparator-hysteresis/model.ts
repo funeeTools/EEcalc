@@ -17,6 +17,7 @@
  */
 
 import { invert } from '@/core/calc/solve';
+import type { ErrorDetailItem } from '@/core/calc/types';
 
 export type Topo = 'inv' | 'noninv';
 export type OutKind = 'pushpull' | 'opendrain';
@@ -71,8 +72,18 @@ export interface Design {
   ok: boolean;
   r2: number;
   r3: number;
+  /** Why no design exists: the short message and its Notes explanation (style guide §5b) */
   reason?: string;
+  detail?: ErrorDetailItem[];
 }
+
+const fv = (v: number) => `${+v.toPrecision(4)} V`.replace('-', '−');
+const fx = (v: number, d: number) => v.toPrecision(d).replace('-', '−');
+const AVG_INV = 'In the inverting circuit the threshold is the voltage on IN+, set by three resistors: R₁ from the divider supply, R₂ to ground and R₃ from the output. It is a weighted average of those three voltages, so it always lies between the lowest and the highest of them:';
+const AVG_INV_EQ = { eq: 'V_TH = (V_R/R₁ + V_H/R₃) / (1/R₁ + 1/R₂ + 1/R₃),  V_TL = (V_R/R₁ + V_OL/R₃) / (1/R₁ + 1/R₂ + 1/R₃)' };
+const REF_NONINV = 'In the non-inverting circuit IN− sits at a fixed reference from the R₁/R₂ divider, and the input switches the output when IN+ crosses it. The two thresholds lie either side of that reference:';
+const REF_NONINV_EQ = { eq: 'V_ref = V_R × R₂ / (R₁ + R₂),  V_TL < V_ref < V_TH' };
+const no = (reason: string, detail: ErrorDetailItem[]): Design => ({ ok: false, r2: NaN, r3: NaN, reason, detail });
 
 /**
  * R₂ and R₃ for target thresholds, keeping R₁ (and R₄). For each R₃ the low-state threshold equation is
@@ -93,7 +104,11 @@ function intervals(lo: number, hi: number, breaks: number[], ok: (r: number) => 
 }
 
 export function design(i: CompIn, vth: number, vtl: number, r3hint = i.r3): Design {
-  if (!(vth > vtl)) return { ok: false, r2: NaN, r3: NaN, reason: 'The upper threshold V_TH must be above the lower threshold V_TL.' };
+  if (!(vth > vtl))
+    return no(`The upper threshold (${fv(vth)}) must be above the lower threshold (${fv(vtl)}).`, [
+      'Hysteresis means the output switches at a higher voltage when the input rises than when it falls. The gap between the two thresholds is the hysteresis, so the upper one must be the larger.',
+      vth === vtl ? 'Equal thresholds mean no hysteresis at all: use a plain comparator, or ask for a small gap.' : `To fix it, swap them: upper ${fv(vtl)}, lower ${fv(vth)}.`,
+    ]);
   const lo = 1e-2;
   const hi = 1e13;
   const vL = i.vol;
@@ -103,7 +118,12 @@ export function design(i: CompIn, vth: number, vtl: number, r3hint = i.r3): Desi
   let breaks: number[];
   if (i.topo === 'inv') {
     // low state, exact in 1/R₂: 1/R₂ = [G₁(V_R − V_TL) − (V_TL − V_OL)/R₃] / V_TL, which must be > 0
-    if (vtl === 0) return { ok: false, r2: NaN, r3: NaN, reason: 'V_TL = 0 V exactly would need the divider node at ground in the low state; move the target slightly.' };
+    if (vtl === 0)
+      return no('The lower threshold cannot be exactly 0 V in the inverting circuit.', [
+        AVG_INV,
+        AVG_INV_EQ,
+        'With the divider top resistor kept, IN+ reaches exactly 0 V only when the divider bottom resistor is 0 Ω, a short to ground that would also pin the upper threshold to 0 V. To fix it, move the lower threshold slightly above 0 V (1 mV, say).',
+      ]);
     const g1 = 1 / i.r1;
     r2of = (r3: number) => vtl / (g1 * (i.vr - vtl) - (vtl - vL) / r3);
     f = (r3: number) => thresholds({ ...i, r2: r2of(r3), r3 }).vth;
@@ -111,7 +131,12 @@ export function design(i: CompIn, vth: number, vtl: number, r3hint = i.r3): Desi
     breaks = [(i.r1 * (vtl - vL)) / (i.vr - vtl)];
   } else {
     // the reference at IN− always lies between the two thresholds, and a divider from V_R cannot exceed V_R
-    if (vtl >= i.vr) return { ok: false, r2: NaN, r3: NaN, reason: `V_TL = ${vtl.toPrecision(4)} V is not below V_R = ${+i.vr.toPrecision(4)} V: the reference at IN− sits between the two thresholds and the divider cannot put it above V_R. Raise V_R above V_TL, or divide the input down first.` };
+    if (vtl >= i.vr)
+      return no(`The lower threshold (${fv(vtl)}) must be below the divider supply (${fv(i.vr)}).`, [
+        REF_NONINV,
+        REF_NONINV_EQ,
+        `A divider can only give a fraction of its supply, so the reference stays below ${fv(i.vr)}, and the lower threshold below the reference. To fix it, raise the divider supply above ${fv(vtl)}, or divide the input down before it reaches the comparator.`,
+      ]);
     // V_ref follows exactly from V_TH for each R₃; it must lie in (0, V_R) for R₂ > 0
     const vrefOf = (r3: number) => (vth * r3 + vL * i.r4) / (r3 + i.r4);
     r2of = (r3: number) => {
@@ -123,7 +148,18 @@ export function design(i: CompIn, vth: number, vtl: number, r3hint = i.r3): Desi
     breaks = [(-vL * i.r4) / vth, (i.r4 * (i.vr - vL)) / (vth - i.vr)];
   }
   const ranges = intervals(lo, hi, breaks, (r3) => r2of(r3) > 0);
-  if (!ranges.length) return { ok: false, r2: NaN, r3: NaN, reason: i.topo === 'inv' ? `No positive R₂ gives V_TL = ${vtl.toPrecision(4)} V with V_R = ${+i.vr.toPrecision(4)} V and R₁ = ${fmtR(i.r1)}: the divider can only reach voltages between its supplies.` : `These thresholds need a reference outside 0 … V_R = ${+i.vr.toPrecision(4)} V. Raise V_R or move the thresholds.` };
+  if (!ranges.length)
+    return i.topo === 'inv'
+      ? no(`No divider bottom resistor gives the lower threshold (${fv(vtl)}) with this divider supply (${fv(i.vr)}).`, [
+          AVG_INV,
+          AVG_INV_EQ,
+          `In the low state the lower threshold is an average of the divider supply (${fv(i.vr)}), 0 V and the output low level (${fv(i.vol)}), so it can only lie between the lowest and the highest of them. To fix it, put the lower threshold inside that range, or raise the divider supply.`,
+        ])
+      : no(`These thresholds need a reference outside 0 V to the divider supply (${fv(i.vr)}).`, [
+          REF_NONINV,
+          REF_NONINV_EQ,
+          `With this input resistor (${fmtR(i.r4)}) and the output levels, no reference between 0 V and ${fv(i.vr)} puts the thresholds at ${fv(vtl)} and ${fv(vth)}. To fix it, raise the divider supply, or move the thresholds towards the middle of the supply.`,
+        ]);
   const roots: number[] = [];
   let best = Infinity;
   let bestV = NaN;
@@ -142,10 +178,15 @@ export function design(i: CompIn, vth: number, vtl: number, r3hint = i.r3): Desi
     const advice =
       i.topo === 'inv'
         ? vth >= Math.max(i.vr, vH)
-          ? `V_TH cannot exceed the higher of V_R and the output-high level (${+Math.max(i.vr, vH).toPrecision(4)} V); raise V_R or move the thresholds down.`
-          : 'Both thresholds are weighted averages of V_R, 0 V and the output level, and scaling the resistors (R₁) does not change that: raise V_R or the output-high level, or ask for less hysteresis.'
-        : 'R₃ can set any hysteresis, so the limit is the reference: it must sit between the thresholds and inside 0 … V_R. Raise V_R or move the thresholds.';
-    return { ok: false, r2: NaN, r3: NaN, reason: `The ${what} reaches ≈ ${bestV.toPrecision(4)} V at best, ${gap.toPrecision(3)} V short of the ${target.toPrecision(4)} V target. ${advice}` };
+          ? `The upper threshold cannot exceed the higher of the divider supply and the output-high level (${fv(Math.max(i.vr, vH))}). To fix it, raise the divider supply or move the thresholds down.`
+          : 'Both thresholds are weighted averages of the divider supply, 0 V and the output level, and scaling the resistors (the divider top) does not change that. To fix it, raise the divider supply or the output-high level, or ask for less hysteresis.'
+        : `The feedback resistor can set any hysteresis, so the limit is the reference: it must sit between the thresholds and inside 0 V to the divider supply (${fv(i.vr)}). To fix it, raise the divider supply or move the thresholds.`;
+    return no(`The ${what} reaches about ${fx(bestV, 4)} V at best, ${fx(gap, 3)} V short of the target (${fx(target, 4)} V).`, [
+      i.topo === 'inv' ? AVG_INV : REF_NONINV,
+      i.topo === 'inv' ? AVG_INV_EQ : REF_NONINV_EQ,
+      `Over every feedback resistor from 10 mΩ to 10 TΩ the ${what} comes no closer than ${fx(bestV, 4)} V.`,
+      advice,
+    ]);
   }
   // with an open-drain output the target can be met by two R₃ values; keep the one nearest the present R₃
   const near = (r: number) => Math.abs(Math.log(r / (r3hint > 0 ? r3hint : 1e5)));

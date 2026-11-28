@@ -55,7 +55,8 @@ describe('MOSFET dissipation — physics', () => {
     expect(d.rdsTj).toBeCloseTo(9.3e-3 * (1 + 0.0055 * (res(r, 'tj') - 25)), 12);
     const hot = run({ iL: 60, dIL: 0, fsw: 1e3, rthJA: 400, alphaPct: 1, vdrv: 10 });
     expect(hot.status?.text).toBe('NO SOLUTION');
-    expect(warned(hot, /Thermal runaway/)).toBe(true);
+    expect(hot.error).toBe('Thermal runaway: the conduction loss rises with temperature faster than the thermal path can remove the heat.');
+    expect(hot.errorDetail?.length).toBeGreaterThan(1);
   });
   it('monotone in current, frequency and thermal resistance', () => {
     const t = (p: Partial<FetState>) => res(run(p), 'tj');
@@ -96,7 +97,8 @@ describe('MOSFET dissipation — solve round trips', () => {
   it('max current is capped by the gate drive (plateau at the peak below V_drv)', () => {
     const r = run({ solveFor: 'iL', tj: 150, rthJA: 1, ta: 25, vdrv: 3, fsw: 10e3 });
     expect(r.status?.text).toBe('NO SOLUTION');
-    expect(warned(r, /gate drive limits/)).toBe(true);
+    expect(r.error).toMatch(/^The gate drive limits the current to \S+ A before the junction reaches the target \(150\.0 °C\)\.$/);
+    expect(r.errorDetail?.length).toBeGreaterThan(1);
   });
   it('a target inside the soft→hard turn-on step is reported, not mis-solved', () => {
     const lo = res(run({ iL: 1.5, dIL: 3, qrr: 200e-9, v: 24 }), 'tj'); // just below ΔI/2: soft
@@ -104,7 +106,8 @@ describe('MOSFET dissipation — solve round trips', () => {
     expect(hi - lo).toBeGreaterThan(2);
     const r = run({ solveFor: 'iL', dIL: 3, qrr: 200e-9, v: 24, tj: (lo + hi) / 2 });
     expect(r.status?.text).toBe('NO SOLUTION');
-    expect(warned(r, /jumps past/)).toBe(true);
+    expect(r.error).toMatch(/^The junction temperature jumps past the target \(\S+ °C\) at 1\.5\d* A, so no current gives exactly the target\.$/);
+    expect(r.errorDetail?.length).toBeGreaterThan(1);
   });
 });
 
@@ -120,8 +123,11 @@ describe('MOSFET dissipation — review 2026-11-26 regressions', () => {
     expect(warned(run({ qgth: 4e-9 }), /exceeds Q_gs/)).toBe(true);
   });
   it('the SR is not limited by the Miller plateau (ZVS)', () => {
-    expect(() => run({ vdrv: 2, iL: 30 })).toThrow(/Miller plateau/);
-    expect(run({ role: 'sr', vdrv: 2, iL: 30 }).ok).toBe(true);
+    const r = run({ vdrv: 2, iL: 30 });
+    expect(r.ok).toBe(false);
+    expect(r.error).toBe('The gate drive voltage (2 V) is too low to carry the peak current (31.5 A) through this MOSFET.');
+    expect(r.errorDetail?.join(' ')).toMatch(/raise the gate drive above/);
+    expect(run({ role: 'sr', vdrv: 2, iL: 30, rthJA: 5 }).ok).toBe(true);
   });
 });
 
@@ -133,9 +139,33 @@ describe('MOSFET dissipation — warnings at the limits', () => {
     expect(warned(run({ fsw: 5e6, rgExt: 20 }), /too slow for this frequency/)).toBe(true);
     expect(warned(run({ role: 'sr', tdt: 300e-9 }), /dead times/)).toBe(true);
     expect(warned(run({ solveFor: 'rthJA', iL: 140, tj: 125 }), /not achievable for a board-mounted/)).toBe(true);
-    expect(run({ solveFor: 'rthSA', path: 'jc', iL: 25, rthCS: 30, tj: 125 }).status?.text).toBe('NO SOLUTION');
-    expect(run({ solveFor: 'iL', tj: 40 }).status?.text).toBe('NO SOLUTION'); // target below ambient
-    expect(() => run({ vdrv: 2, iL: 30 })).toThrow(/Miller plateau/);
+    const sa = run({ solveFor: 'rthSA', path: 'jc', iL: 25, rthCS: 30, tj: 125 });
+    expect(sa.status?.text).toBe('NO SOLUTION');
+    expect(sa.error).toMatch(/^The junction-to-case and case-to-sink resistances \(\S+ °C\/W\) already use up the \S+ °C\/W the target allows: no heatsink is good enough\.$/);
+    const below = run({ solveFor: 'iL', tj: 40 });
+    expect(below.status?.text).toBe('NO SOLUTION'); // target below ambient
+    expect(below.error).toBe('The target junction temperature (40.0 °C) must be above the ambient temperature (50.0 °C).');
+    expect(run({ vdrv: 2, iL: 30 }).error).toMatch(/too low to carry the peak current/);
+  });
+  it('the other no-solution cases have a short message and an explanation', () => {
+    const cases: [Partial<FetState>, RegExp][] = [
+      [{ solveFor: 'iL', fsw: 10e6, rthJA: 1e5 }, /^Even at 1 mA the junction reaches \S+ °C, above the target \(100\.0 °C\): the switching losses alone are too high\.$/],
+      [{ solveFor: 'fsw', iL: 30, rthJA: 1e3 }, /^Even at 1 kHz the junction reaches .*: the conduction losses alone are too high\.$/],
+      [{ solveFor: 'fsw', iL: 0.01, rthJA: 1e-3 }, /^The junction stays below the target \(100\.0 °C\) up to 10 MHz, the top of the search range/],
+      [{ solveFor: 'rthJA', iL: 1e-3, fsw: 1e3, tj: 149, qg: 1e-10, coss: 0, cossOpp: 0, qrr: 0, dIL: 0 }, /^The losses are only \S+ \S?W: any thermal resistance keeps the junction below the target/],
+      [{ solveFor: 'rthJA', iL: 100, vdrv: 20, tj: 50.01 }, /^The losses \(30\.8 W\) are too high: the target junction temperature \(50\.0 °C\) would need a thermal resistance of 0\.000325 °C\/W\.$/],
+      [{ v: 0 }, /^Switched voltage must be more than 0\.$/],
+      [{ duty: 100 }, /^Control duty cycle \(100 %\) must be more than 0 % and less than 100 %\.$/],
+      [{ qg: -1 }, /^Total gate charge cannot be negative\.$/],
+      [{ rthJA: 0 }, /^Junction–ambient must be more than 0\.$/],
+      [{ vth: NaN }, /^Gate threshold is not a number\.$/],
+    ];
+    for (const [p, re] of cases) {
+      const r = run(p);
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      expect(r.error).toMatch(re);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    }
   });
 });
 
@@ -167,6 +197,6 @@ describe('MOSFET dissipation — examples, mode switches, fuzz', () => {
       fuzz(def, 300, 77, (s, rnd) =>
         Object.assign(s, { v: 5 + 100 * rnd(), iL: 0.5 + 30 * rnd(), dIL: 10 * rnd(), duty: 5 + 90 * rnd(), fsw: 2e4 * 100 ** rnd(), vdrv: 5 + 7 * rnd(), rgExt: 10 * rnd(), rthJA: 10 + 80 * rnd(), rthSA: 1 + 30 * rnd(), tj: 60 + 100 * rnd(), ta: 60 * rnd(), vth: 1 + 2 * rnd(), gfs: 20 + 100 * rnd(), qgs: 5e-9, qgth: 2e-9, qgd: 5e-9 }),
       ),
-    ).toBeGreaterThan(200);
+    ).toBeGreaterThan(180); // no-solution states are ok: false since 0.1.2 (§5b errors), so fewer count
   });
 });

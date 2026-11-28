@@ -1,7 +1,7 @@
 /** BJT bias point — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport, type ErrorDetailItem } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_OHM } from '@/core/unitsets';
@@ -175,9 +175,12 @@ const fP = (p: number) => si(p, 'W', 3);
 const TOPO_NAME: Record<Topology, string> = { divider: 'voltage-divider bias', fixed: 'fixed bias', feedback: 'collector-feedback bias' };
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 12, 4.7k or 100.`]);
   return v;
 }
+const LOOP = 'In the active region the transistor needs some voltage across it, and the rest of the supply is shared by the collector and emitter resistors:';
+const LOOP_EQ = { eq: 'V_CC = I_C R_C + V_CE + V_E' };
+const RNAME: Record<string, string> = { r1: 'Base resistor to V_CC', r2: 'Base resistor to ground', rb: 'Base resistor', rc: 'Collector resistor', re: 'Emitter resistor' };
 
 /** Circuit in the NPN frame (see model.ts): a PNP exchanges the divider resistors. */
 export function frame(s: Pick<BjtState, 'type' | 'topo' | 'vcc' | 'r1' | 'r2' | 'rb' | 'rc' | 're'>): Bias {
@@ -199,30 +202,50 @@ export function compute(st: BjtState): CalcReport {
 function run(st: BjtState): CalcReport {
   const s: BjtState = { ...st };
   const vcc = finite('Supply voltage', s.vcc);
-  const t: Bjt = { beta: finite('β', s.beta), vbe: finite('V_BE', s.vbe), vceSat: finite('V_CE(sat)', s.vceSat) };
-  const bMin = finite('β min', s.betaMin);
-  const bMax = finite('β max', s.betaMax);
-  if (!(vcc > 0) || !(t.beta > 0) || !(t.vbe > 0) || !(t.vceSat >= 0)) throw new Error('V_CC, β and V_BE must be > 0, V_CE(sat) ≥ 0.');
-  if (!(bMin > 0) || !(bMax >= bMin)) throw new Error('β min must be > 0 and not above β max.');
-  if (!['divider', 'fixed', 'feedback'].includes(s.topo)) throw new Error(`Unknown bias network "${String(s.topo)}".`);
-  if (s.type !== 'npn' && s.type !== 'pnp') throw new Error(`Unknown transistor type "${String(s.type)}".`);
-  const fail = (msg: string): CalcReport => ({ ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } });
+  const t: Bjt = { beta: finite('Current gain (design)', s.beta), vbe: finite('Base–emitter voltage', s.vbe), vceSat: finite('Saturation voltage', s.vceSat) };
+  const bMin = finite('Current gain, min', s.betaMin);
+  const bMax = finite('Current gain, max', s.betaMax);
+  const GAIN = 'The current gain β (h_FE) is the collector current divided by the base current; small-signal transistors have 100–300. Take it from the data sheet.';
+  if (!(vcc > 0)) throw new InputError('Supply voltage must be more than 0.', ['The supply voltage powers the stage; with none there is no bias point.']);
+  if (!(t.beta > 0)) throw new InputError('Current gain (design) must be more than 0.', [GAIN]);
+  if (!(t.vbe > 0)) throw new InputError('Base–emitter voltage must be more than 0.', ['A silicon transistor conducts once its base–emitter junction has about 0.6–0.7 V across it, like a diode. Take V_BE from the data sheet at your current.']);
+  if (!(t.vceSat >= 0)) throw new InputError('Saturation voltage cannot be negative.', ['The saturation voltage is the smallest collector–emitter voltage a fully-on transistor can reach, about 0.05–0.3 V. It is 0 V or more.']);
+  if (!(bMin > 0)) throw new InputError('Current gain, min must be more than 0.', [GAIN]);
+  if (!(bMax >= bMin)) throw new InputError(`Current gain, max (${bMax}) must not be below the minimum (${bMin}).`, [GAIN, 'The page checks the bias point at both ends of the data-sheet spread, so the maximum must be at least the minimum. Swap the two values.']);
+  if (!['divider', 'fixed', 'feedback'].includes(s.topo)) throw new InputError(`Unknown bias network "${String(s.topo)}".`, ['Choose voltage divider, fixed bias or collector feedback in the Bias network list.']);
+  if (s.type !== 'npn' && s.type !== 'pnp') throw new InputError(`Unknown transistor type "${String(s.type)}".`, ['Choose NPN or PNP in the Transistor type list.']);
+  const fail = (msg: string, detail: ErrorDetailItem[]): CalcReport => failReport(ID, msg, detail, { solveFor: s.solveFor });
   const div = s.topo === 'divider';
   const design0 = s.solveFor === 'design';
   let stdParts: { r1: number; r2: number; rb: number; rc: number; re: number } | null = null;
 
   if (design0) {
-    const ic = finite('Target I_C', s.ic);
-    const vce = finite('Target V_CE', s.vce);
+    const ic = finite('Collector current', s.ic);
+    const vce = finite('Collector–emitter voltage', s.vce);
     const ve = finite('Emitter voltage', s.ve);
-    const k = finite('Divider ratio', s.k);
-    if (!(ic > 0)) throw new Error('Target collector current must be > 0.');
-    if (!(ve >= 0)) throw new Error('Emitter voltage must be ≥ 0.');
-    if (div && !(k > 0)) throw new Error('Divider current ratio must be > 0.');
+    const k = finite('Divider current', s.k);
+    if (!(ic > 0)) throw new InputError('Collector current must be more than 0.', ['The design sizes the resistors for this collector current. With 0 A the transistor is off and the resistors would all be infinite. Small-signal stages run at about 0.1–10 mA.']);
+    if (!(ve >= 0)) throw new InputError('Emitter voltage cannot be negative.', ['The emitter voltage is the drop across the emitter resistor, so it is 0 V (no emitter resistor) or more. About 10 % of the supply (at least 1 V) keeps the bias stable as V_BE drifts with temperature.']);
+    if (div && !(k > 0)) throw new InputError('Divider current must be more than 0.', ['The divider current is the current in the lower base resistor as a multiple of the base current; 10 is the usual rule. With none, the divider would not hold the base voltage.']);
     const d = design(s.topo, vcc, t, ic, vce, ve, k);
-    if (d === 'sat') return fail(`Target V_CE = ${fV(vce, 3)} is at or below V_CE(sat) = ${fV(t.vceSat, 3)}: the transistor would saturate. Choose a larger V_CE.`);
-    if (d === 'headroom') return fail(`V_CC = ${fV(vcc, 3)} leaves nothing for R_C: V_CE + V_E = ${fV(vce + ve, 3)}. Lower V_CE or V_E, or raise V_CC.`);
-    if (d === 'feedback-vce') return fail(`With collector feedback V_CE = V_CB + V_BE, so it cannot be below V_BE = ${fV(t.vbe, 3)}. Choose V_CE > ${fV(t.vbe, 3)}.`);
+    if (d === 'sat')
+      return fail(`The collector–emitter voltage (${fV(vce, 3)}) is below the saturation voltage (${fV(t.vceSat, 3)}): the transistor would be saturated.`, [
+        `A transistor works as an amplifier only while its collector–emitter voltage is above its saturation voltage; below that it is a closed switch and the collector current no longer follows the base current.`,
+        `To fix it, ask for a collector–emitter voltage above ${fV(t.vceSat, 3)}; about half the supply (${fV(vcc / 2, 3)}) leaves the most room for the signal to swing.`,
+      ]);
+    if (d === 'headroom')
+      return fail(`The supply voltage (${fV(vcc, 3)}) leaves nothing for the collector resistor: the collector–emitter and emitter voltages already take ${fV(vce + ve, 3)}.`, [
+        LOOP,
+        LOOP_EQ,
+        { eq: `I_C R_C = ${fV(vcc, 3)} − ${fV(vce, 3)} − ${fV(ve, 3)} = ${fV(vcc - vce - ve, 3)}` },
+        `A resistor cannot have a negative or zero drop at a positive current, so no collector resistor works. To fix it, lower the collector–emitter voltage (to about ${fV((vcc - ve) / 2, 3)}) or the emitter voltage, or raise the supply above ${fV(vce + ve, 3)}.`,
+      ]);
+    if (d === 'feedback-vce')
+      return fail(`With collector feedback the collector–emitter voltage (${fV(vce, 3)}) cannot be below the base–emitter voltage (${fV(t.vbe, 3)}).`, [
+        'In collector-feedback bias the base resistor runs from the collector to the base, so the collector sits a resistor drop above the base:',
+        { eq: 'V_CE = I_B R_B + V_BE ≥ V_BE' },
+        `To fix it, ask for a collector–emitter voltage above ${fV(t.vbe, 3)} (about half the supply is usual), or choose voltage-divider bias.`,
+      ]);
     const pnp = s.type === 'pnp';
     if (div) {
       s.r1 = pnp ? d.rLo : d.rHi;
@@ -231,15 +254,25 @@ function run(st: BjtState): CalcReport {
     s.rc = d.rc;
     s.re = d.re;
     const bad = (div ? [['R₁', s.r1], ['R₂', s.r2]] : [['R_B', s.rb]]).concat([['R_C', s.rc], ['R_E', s.re]]).find(([n, v]) => (v as number) > 1e9 || ((n === 'R₁' || n === 'R₂' || n === 'R_B') && (v as number) < 1));
-    if (bad) return fail(`${bad[0]} would be ${fR(bad[1] as number)}, outside 1 Ω … 1 GΩ. Check the target current.`);
+    if (bad) {
+      const name = ({ 'R₁': RNAME.r1, 'R₂': RNAME.r2, R_B: RNAME.rb, R_C: RNAME.rc, R_E: RNAME.re } as Record<string, string>)[bad[0] as string];
+      const big = (bad[1] as number) > 1e9;
+      return fail(`The ${name.toLowerCase().replace('v_cc', 'V_CC')} would be ${fR(bad[1] as number)}, ${big ? 'more than 1 GΩ' : 'less than 1 Ω'}.`, [
+        'The resistors scale inversely with the currents: the collector and emitter resistors with the collector current, the base resistors with the base current (collector current / β) or the divider current.',
+        `Resistors outside 1 Ω to 1 GΩ are not practical bias parts${big ? ': leakage and the base current\'s spread would swamp a gigaohm' : ''}. To fix it, ${big ? 'raise the collector current (or, for a divider, the divider current)' : 'lower the collector current'}, and check its unit (mA, not A).`,
+      ]);
+    }
     const e = (r: number) => (r > 0 ? nearestE(r, s.eseries) : 0);
     stdParts = { r1: div ? e(s.r1) : s.r1, r2: div ? e(s.r2) : s.r2, rb: div ? s.rb : e(s.rb), rc: e(s.rc), re: e(s.re) };
   } else if (s.solveFor === 'ic') {
-    for (const [n, v] of [['R₁', s.r1], ['R₂', s.r2], ['R_B', s.rb], ['R_C', s.rc], ['R_E', s.re]] as const) finite(n, v);
-    if (div && !(s.r1 > 0 && s.r2 > 0)) throw new Error('R₁ and R₂ must be > 0.');
-    if (!div && !(s.rb > 0)) throw new Error('R_B must be > 0.');
-    if (!(s.rc >= 0) || !(s.re >= 0)) throw new Error('R_C and R_E must be ≥ 0.');
-  } else throw new Error(`Unknown solve-for key "${String(s.solveFor)}".`);
+    for (const k of ['r1', 'r2', 'rb', 'rc', 're'] as const) finite(RNAME[k], s[k]);
+    const BASE = 'The base resistors set the base current that turns the transistor on. A 0 Ω base resistor ties the base straight to a rail, which either shorts the base–emitter junction or drives it with unlimited current.';
+    if (div && !(s.r1 > 0)) throw new InputError(`${RNAME.r1} must be more than 0.`, [BASE]);
+    if (div && !(s.r2 > 0)) throw new InputError(`${RNAME.r2} must be more than 0.`, [BASE]);
+    if (!div && !(s.rb > 0)) throw new InputError(`${RNAME.rb} must be more than 0.`, [BASE]);
+    if (!(s.rc >= 0)) throw new InputError(`${RNAME.rc} cannot be negative.`, ['The collector resistor is 0 Ω (collector straight to the rail) or more.']);
+    if (!(s.re >= 0)) throw new InputError(`${RNAME.re} cannot be negative.`, ['The emitter resistor is 0 Ω (no degeneration) or more.']);
+  } else throw new InputError(`Unknown solve-for choice "${String(s.solveFor)}".`, ['Click ◎ beside the collector current (analysis) or a resistor (design) to choose what to solve for.']);
 
   const c = frame(s);
   const p = solveBias(c, t);
@@ -455,7 +488,7 @@ const near = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(Math.a
 
 export const def: CalcDef<BjtState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'DC bias by the constant-V_BE large-signal model (Sedra & Smith, Microelectronic Circuits 7e, §6.5–6.7 and §7.4; Horowitz & Hill, AoE 3e §2.2): Thévenin base network, active region I_C = β·I_B, saturation solved from both loops with V_CE = V_CE(sat), cutoff for V_BB ≤ V_BE; β sensitivity and −2 mV/°C V_BE drift by differentiation; exact design for target I_C, V_CE, V_E and divider current; onsemi datasheet h_FE ranges; IEC 60063 values.',
   fields,

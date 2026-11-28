@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `antenna/eirp-calculator` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-eirp.test.ts`
+**Id:** `antenna/eirp-calculator` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-eirp.test.ts`
 
 ## Purpose and scope
 EIRP and ERP from transmit power, cable loss, other losses and antenna gain (dBi or dBd, power in dBm or W), compared with a regulatory or user-entered limit. Solve options: EIRP (analysis), transmit power, antenna gain, cable loss (the attenuator needed). Reports the maximum Tx power and maximum gain under the limit.
@@ -20,7 +20,7 @@ Not covered: 868 MHz and 433 MHz SRD rule presets (no rule text was available; t
 - **The FCC limit is applied to P_t as entered, so cable loss earns no credit** (builder; a note on the page says so). It is the conservative reading of "conducted output power".
 - The EIRP box range is −400 … 200 dBm so that every analysis from the input limits (−350 … 170 dBm) is accepted (reviewer finding, builder fix, 2026-11-23).
 - ETSI is split into non-FHSS (adds a bandwidth input shown only for that preset, plus a PSD result) and FHSS presets (reviewer, 2026-11-23). The 1 W FCC preset is labelled to say it also covers FHSS cases; the notes cite §4.3.1.2.2 for FHSS and §4.3.2.2.2 for other wideband modulations.
-- A cable cannot add power: solving for cable loss that would need negative loss is a NO SOLUTION (soft failure). The harness round-trip flags after a "soft NO SOLUTION" state are legitimate and commented in `stop` / `fail` (harness review, 2026-11-23).
+- A cable cannot add power: solving for cable loss that would need negative loss is a NO SOLUTION (since 0.1.1 a §5b error: the solved box keeps its last value). The harness round-trip flags after a "soft NO SOLUTION" state are legitimate and commented in `stop` / `fail` (harness review, 2026-11-23).
 - Large jumps in margin after a limit change are expected (harness note).
 - Default: 2.4 GHz access point, 20 dBm, 1.5 dB cable, 0.5 dB other, 8 dBi, FCC 15.247 (1 W, minus gain above 6 dBi), 36 dBm limit.
 
@@ -41,6 +41,8 @@ Not covered: 868 MHz and 433 MHz SRD rule presets (no rule text was available; t
 - Presets missing or mislabelled: 902 MHz FHSS (b)(2), 2.4 GHz FHSS point-to-point (c)(1)(i), the 1 W label said digital modulation only.
 - Note cited §4.3.1.2.2 (FHSS clause) for the wideband definition; should be §4.3.2.2.2.
 - Drawing label overlap fixed 2026-11-23.
+- ; NO SOLUTION is now a real error instead of a warning beside blank results
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed and fixed 2026-11-23 (range, ETSI split, FCC presets, citation), diagram label fixed 2026-11-23.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); NO SOLUTION is now a real error instead of a warning beside blank results.

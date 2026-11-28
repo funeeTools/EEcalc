@@ -100,10 +100,33 @@ describe('three-phase — limits and warnings', () => {
   it('P above √3·V·I is NO SOLUTION for the PF', () => {
     const r = run({ solveFor: 'pf', p: 10e3 });
     expect(r.status?.text).toBe('NO SOLUTION');
+    expect(r.ok).toBe(false);
+    expect(r.error).toBe('The real power (10 kW) is more than the apparent power the line voltage and current can carry (6.93 kVA).');
+    expect(r.errorDetail?.join(' ')).toMatch(/raise the line current above 14\.4 A/);
   });
   it('a current outside 1 µA – 1 MA is NO SOLUTION, never written back', () => {
     const r = run({ solveFor: 'il', pBy: 's', s: 1e13, vl: 1 });
     expect(r.status?.text).toBe('NO SOLUTION');
+    expect(r.error).toBe('The line current would have to be 5.77 TA, outside the range this calculator accepts (1 µA to 1 MA).');
+    expect(r.errorDetail?.length).toBeGreaterThan(1);
+  });
+  it('input checks have a short message and an explanation', () => {
+    const cases: [Partial<TpState>, string][] = [
+      [{ vl: 0 }, 'Line voltage must be more than 0.'],
+      [{ il: 0 }, 'Line current must be more than 0.'],
+      [{ f: 0 }, 'Frequency must be more than 0.'],
+      [{ pf: 1.5 }, 'Power factor (1.5) must be between 0 and 1.'],
+      [{ solveFor: 'il', p: 0 }, 'Real power must be more than 0 when solving for the line current.'],
+      [{ solveFor: 'vl', pf: 0 }, 'Power factor cannot be 0 when solving for the line voltage from the real power.'],
+      [{ solveFor: 'pf', p: -1 }, 'Real power cannot be negative.'],
+      [{ unbal: true, conn: 'wye', ia: -1 }, 'Phase A current cannot be negative.'],
+      [{ vl: NaN }, 'Line voltage is not a number.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    }
   });
   it('neutral above the largest phase current warns', () => {
     const r = run({ unbal: true, ia: 10, ib: 10, ic: 10, aDeg: 0, bDeg: 0, cDeg: 0 });
@@ -160,9 +183,14 @@ describe('three-phase — examples and fuzz', () => {
       const r = runCompute(def, st);
       const text = JSON.stringify([r.results.map((x) => x.display + (x.note ?? '')), r.warnings, r.notes, r.summary ?? '']);
       expect(text).not.toMatch(/NaN|undefined|Infinity|\[object/);
+      if (!r.ok && r.status?.text === 'NO SOLUTION') {
+        // an answer outside the field range, or P above S (ok: false since 0.1.1, §5b errors)
+        expect(r.error).toMatch(/outside the range this calculator accepts|more than the apparent power/);
+        continue;
+      }
       if (!r.ok) {
         // typed-input errors only: P = 0 or PF = 0 as a target
-        expect(r.error).toMatch(/must be > 0|PF = 0/);
+        expect(r.error).toMatch(/must be more than 0 when solving|cannot be 0 when solving/);
         refused++;
         continue;
       }

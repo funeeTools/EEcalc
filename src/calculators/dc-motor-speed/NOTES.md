@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `motor/dc-motor-speed` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-dc-motor-speed.test.ts`
+**Id:** `motor/dc-motor-speed` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-dc-motor-speed.test.ts`
 
 ## Purpose and scope
 Steady-state permanent-magnet brushed DC motor from its datasheet constants: speed, current, power and efficiency at a load; the supply voltage for a target speed; the torque available at a speed; K_t ↔ K_v conversion; no-load speed, stall, maximum power and maximum efficiency.
@@ -44,6 +44,8 @@ Not covered: transients, inductance (see `motor/pwm-duty-cycle-motor`, which imp
 - α₂₀ = 0.00393 was applied relative to 25 °C, making R(100 °C) 0.44 % high. Now referred to 20 °C (regression test).
 - Shared root finder applied its tolerance twice (found while testing this page); fixed in core, large solved values were slightly wrong.
 - Harness 2026-11-23: after 2 high flags (the core rounding bug, not this page), 8 medium; V ≤ I₀·R drew two empty graphs (now none); round-trip flags in the held region are legitimate.
+- Solving V for an overhauling load (`{solveFor: 'v', tL: -0.5, n: 1000 rpm}`) returned ok with a warning instead of an error, and a negative speed target (`{solveFor: 'v', n: -1000 rpm}`) blamed the load torque → NO SOLUTION errors with their own messages (2026-11-28).
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-22, reviewed and fixed 2026-11-22, circuit diagram 2026-11-22, harness 2026-11-23.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: a negative-supply solve was ok with only a warning, now a NO SOLUTION error; a negative speed target no longer blames the load torque; compute returns error reports instead of throwing.

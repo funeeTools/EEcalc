@@ -1,7 +1,7 @@
 /** Via stub resonance — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import { brent } from '@/core/calc/solve';
-import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, type TableSpec, emptyReport, errorReport } from '@/core/calc/types';
+import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, type TableSpec, type ErrorDetailItem, InputError, emptyReport, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_CAP, U_LEN_PCB } from '@/core/unitsets';
@@ -84,16 +84,31 @@ export const defaults = (): StubState => ({
   cEndUnit: 'pF',
 });
 
+/** Plain-English reasons for the input limits: the field's limitNote and the Notes explanation (style guide §5b). */
+const WHY = {
+  rate: 'The data rate sets the Nyquist frequency the stub resonance must stay above. With no data there is no signal to protect.',
+  k: 'The required margin is how many times above the Nyquist frequency the stub resonance must sit. Below 1 the notch would fall inside the signal band; published rules use 2× to 10×.',
+  h: 'A through via is as long as the board is thick; 1.6 mm is the most common board.',
+  nL: 'A board has at least two copper layers, top and bottom; the layers are taken as evenly spaced.',
+  exit: 'The exit layer is where the signal leaves the via: L1 is the top layer, the last layer the bottom one.',
+  stub: 'The residual stub is what back-drilling leaves below the exit layer; leave the box blank for no back-drill. Fabricators typically hold 0.1–0.25 mm.',
+  er: 'The permittivity of any material is at least 1, the value of vacuum. FR-4 is about 4.',
+  tanD: 'The loss tangent sets how deep the notch is: 0 for a lossless laminate, about 0.02 for FR-4, never negative.',
+  zVia: 'The via impedance is that of the barrel in its antipads, typically 30–60 Ω; the Via Calculator estimates it.',
+  z0: 'The trace impedance is that of the lines either side of the via: 50 Ω single-ended is the most common.',
+  cEnd: 'The end capacitance is the pad or plane at the bottom of the stub: 0 (or blank) for an open end, never negative.',
+} as const;
+
 const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Link',
     note: 'Click ◎ on the stub or the rate to size it for the margin; click the achieved margin to check the via as entered.',
     fields: [
-      { kind: 'number', key: 'rate', symbol: 'R_b', label: 'Data rate', units: U_RATE, unitKey: 'rateUnit', unitFamily: 'none', min: 1e6, max: 1e15, solvable: true, help: 'Bit rate of the link. Solving gives the fastest rate the stub allows at the chosen margin.' },
+      { kind: 'number', key: 'rate', symbol: 'R_b', label: 'Data rate', units: U_RATE, unitKey: 'rateUnit', unitFamily: 'none', min: 1e6, max: 1e15, limitNote: WHY.rate, solvable: true, help: 'Bit rate of the link. Solving gives the fastest rate the stub allows at the chosen margin.' },
       { kind: 'select', key: 'mod', label: 'Signalling', options: [{ value: 'nrz', label: 'NRZ (f_N = R_b/2)' }, { value: 'pam4', label: 'PAM4 (f_N = R_b/4)' }] },
       { kind: 'select', key: 'rule', label: 'Margin rule', options: Object.keys(RULES), apply: (v, s) => setRule(s as StubState, v), help: 'How far above Nyquist the stub resonance must sit. Published rules range from about 2× to Bogatin’s “stub under 300 mil per Gb/s”, which is ≈10× Nyquist at Dk 4.' },
-      { kind: 'number', key: 'k', symbol: 'k', label: 'Required margin', suffix: '× f_N', min: 1, max: 100, help: 'How far above the Nyquist frequency the stub resonance must sit: the design rule the stub and the rate are sized for.' },
+      { kind: 'number', key: 'k', symbol: 'k', label: 'Required margin', suffix: '× f_N', min: 1, max: 100, limitNote: WHY.k, help: 'How far above the Nyquist frequency the stub resonance must sit: the design rule the stub and the rate are sized for.' },
       { kind: 'number', key: 'kAch', symbol: 'k_via', label: 'Margin achieved', suffix: '× f_N', min: 1e-4, max: 1e8, solvable: true, solvedWhen: () => true, onSolve: (_s, r) => (r.solveFor = 'kAch'), onUnsolve: (_s, r) => (r.solveFor = 'kAch'), help: 'f_res / f_N of the via as it is (always computed). Click ◎ to analyse the via with the stub and the rate as entered.' },
     ],
   },
@@ -101,10 +116,10 @@ const fields: FieldSpec[] = [
     kind: 'section',
     title: 'Via & board',
     fields: [
-      { kind: 'number', key: 'h', symbol: 'H', label: 'Board thickness', units: U_LEN_PCB, unitKey: 'hUnit', min: 0.1e-3, max: 10e-3 },
-      { kind: 'number', key: 'nL', symbol: 'N_L', label: 'Copper layers', min: 2, max: 60, integer: true, help: 'Layers are taken as evenly spaced: L1 on top, the last on the bottom.' },
-      { kind: 'number', key: 'exit', symbol: 'L_exit', label: 'Exit layer', min: 1, max: 60, integer: true, help: 'Layer where the signal leaves the via (it enters on L1). The barrel below it is the stub.' },
-      { kind: 'number', key: 'stub', symbol: 'ℓ_stub', label: 'Residual stub', units: U_LEN_PCB, unitKey: 'stubUnit', optional: true, zeroHint: 'full stub (no back-drill)', min: 10e-6, max: 10e-3, solvable: true, help: 'Stub left after back-drilling. Blank: not back-drilled, the whole barrel below the exit layer. Solving gives the longest stub the margin allows, which is the back-drill target.' },
+      { kind: 'number', key: 'h', symbol: 'H', label: 'Board thickness', units: U_LEN_PCB, unitKey: 'hUnit', min: 0.1e-3, max: 10e-3, limitNote: WHY.h },
+      { kind: 'number', key: 'nL', symbol: 'N_L', label: 'Copper layers', min: 2, max: 60, integer: true, limitNote: WHY.nL, help: 'Layers are taken as evenly spaced: L1 on top, the last on the bottom.' },
+      { kind: 'number', key: 'exit', symbol: 'L_exit', label: 'Exit layer', min: 1, max: 60, integer: true, limitNote: WHY.exit, help: 'Layer where the signal leaves the via (it enters on L1). The barrel below it is the stub.' },
+      { kind: 'number', key: 'stub', symbol: 'ℓ_stub', label: 'Residual stub', units: U_LEN_PCB, unitKey: 'stubUnit', optional: true, zeroHint: 'full stub (no back-drill)', min: 10e-6, max: 10e-3, limitNote: WHY.stub, solvable: true, help: 'Stub left after back-drilling. Blank: not back-drilled, the whole barrel below the exit layer. Solving gives the longest stub the margin allows, which is the back-drill target.' },
     ],
   },
   {
@@ -112,11 +127,11 @@ const fields: FieldSpec[] = [
     title: 'Stub as a line',
     fields: [
       { kind: 'select', key: 'material', label: 'Laminate', options: Object.keys(MATERIALS), apply: (v, s) => setMaterial(s as StubState, v) },
-      { kind: 'number', key: 'er', symbol: 'ε_eff', label: 'Effective εr', min: 1, max: 20, help: 'The stub’s field lies almost entirely in the laminate, so its effective permittivity is close to the laminate Dk at the frequency of interest.' },
-      { kind: 'number', key: 'tanD', symbol: 'tan δ', label: 'Loss tangent', min: 0, max: 0.2, help: 'Sets how deep the loss notch is; it does not move the resonance.' },
-      { kind: 'number', key: 'zVia', symbol: 'Z_via', label: 'Via impedance', unit: 'Ω', min: 5, max: 200, help: 'Impedance of the barrel in its antipads (the Via Calculator estimates it). Affects the notch width and the loss, not the resonance of an open stub.' },
-      { kind: 'number', key: 'z0', symbol: 'Z₀', label: 'Trace impedance', unit: 'Ω', min: 10, max: 200, help: 'Reference impedance on both sides. For a differential pair use the pair values (e.g. 85 and 100 Ω) throughout.' },
-      { kind: 'number', key: 'cEnd', symbol: 'C_end', label: 'End capacitance', units: U_CAP, unitKey: 'cEndUnit', optional: true, zeroHint: 'open end', min: 0, max: 10e-12, help: 'Pad or plane capacitance at the bottom of the stub; it lowers the resonance below the quarter-wave value. Blank: open end.' },
+      { kind: 'number', key: 'er', symbol: 'ε_eff', label: 'Effective εr', min: 1, max: 20, limitNote: WHY.er, help: 'The stub’s field lies almost entirely in the laminate, so its effective permittivity is close to the laminate Dk at the frequency of interest.' },
+      { kind: 'number', key: 'tanD', symbol: 'tan δ', label: 'Loss tangent', min: 0, max: 0.2, limitNote: WHY.tanD, help: 'Sets how deep the loss notch is; it does not move the resonance.' },
+      { kind: 'number', key: 'zVia', symbol: 'Z_via', label: 'Via impedance', unit: 'Ω', min: 5, max: 200, limitNote: WHY.zVia, help: 'Impedance of the barrel in its antipads (the Via Calculator estimates it). Affects the notch width and the loss, not the resonance of an open stub.' },
+      { kind: 'number', key: 'z0', symbol: 'Z₀', label: 'Trace impedance', unit: 'Ω', min: 10, max: 200, limitNote: WHY.z0, help: 'Reference impedance on both sides. For a differential pair use the pair values (e.g. 85 and 100 Ω) throughout.' },
+      { kind: 'number', key: 'cEnd', symbol: 'C_end', label: 'End capacitance', units: U_CAP, unitKey: 'cEndUnit', optional: true, zeroHint: 'open end', min: 0, max: 10e-12, limitNote: WHY.cEnd, help: 'Pad or plane capacitance at the bottom of the stub; it lowers the resonance below the quarter-wave value. Blank: open end.' },
     ],
   },
 ];
@@ -140,15 +155,18 @@ const fRate = (r: number) => si(r, 'b/s', 4);
 /** Loss in dB; a lossless stub notches to the 1e-30 |S21| floor (600 dB), which is shown as deep rather than as a number. */
 const fDb = (x: number, digits: number) => (x > 100 ? '> 100 dB (deep notch)' : `${x.toFixed(digits)} dB`);
 
-function num(name: string, v: unknown, min = 0, strict = true): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
-  if (strict ? !(v > min) : !(v >= min)) throw new Error(`${name} must be ${strict ? '>' : '≥'} ${min}.`);
+function num(name: string, v: unknown, why: string, strict = true): number {
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 25G, 1.6m or 0.018.`]);
+  if (strict ? !(v > 0) : !(v >= 0)) throw new InputError(strict ? `${name} must be more than 0.` : `${name} cannot be negative.`, [why]);
   return v;
 }
 
-function fail(msg: string, s: StubState): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
+function fail(msg: string, detail: ErrorDetailItem[], s: StubState, status?: 'OUT OF RANGE'): CalcReport {
+  return failReport(ID, msg, detail, { solveFor: s.solveFor, status });
 }
+
+const QUARTER = 'The unused barrel below the exit layer is an open-ended stub. It resonates when it is a quarter wavelength long, and at that frequency it shorts the signal to nothing:';
+const QUARTER_EQ = { eq: 'f_res = c / (4 × ℓ_stub × √ε_eff)' };
 
 export function compute(st: StubState): CalcReport {
   try {
@@ -169,24 +187,29 @@ const RANGE = { kAch: [1e-4, 1e8], rate: [1e6, 1e15], stub: [10e-6, 10e-3] } as 
 function run(st: StubState): CalcReport {
   const s: StubState = { ...st };
   const k = s.solveFor;
-  if (!['kAch', 'stub', 'rate'].includes(k)) throw new Error('solveFor must be kAch, stub or rate.');
-  if (s.mod !== 'nrz' && s.mod !== 'pam4') throw new Error('Signalling must be NRZ or PAM4.');
-  if (k !== 'rate') num('Data rate', s.rate);
-  num('Required margin', s.k);
-  num('Board thickness', s.h);
-  if (!Number.isInteger(s.nL) || s.nL < 2) throw new Error('Copper layers must be a whole number ≥ 2.');
-  if (!Number.isInteger(s.exit) || s.exit < 1) throw new Error('Exit layer must be a whole number ≥ 1.');
-  if (s.exit > s.nL) throw new Error(`Exit layer L${s.exit} does not exist on a ${s.nL}-layer board.`);
-  if (num('Effective εr', s.er) < 1) throw new Error('Effective εr must be ≥ 1.');
-  num('Loss tangent', s.tanD, 0, false);
-  num('Via impedance', s.zVia);
-  num('Trace impedance', s.z0);
-  if (s.cEnd != null) num('End capacitance', s.cEnd, 0, false);
-  if (k !== 'stub' && s.stub != null) num('Residual stub', s.stub);
+  if (!['kAch', 'stub', 'rate'].includes(k)) throw new InputError(`Unknown solve-for choice "${String(k)}".`, ['Click ◎ beside the data rate, the residual stub or the margin achieved to choose what to solve for.']);
+  if (s.mod !== 'nrz' && s.mod !== 'pam4') throw new InputError(`Unknown signalling "${String(s.mod)}".`, ['Choose NRZ or PAM4 in the Signalling box.']);
+  if (k !== 'rate') num('Data rate', s.rate, WHY.rate);
+  num('Required margin', s.k, WHY.k);
+  num('Board thickness', s.h, WHY.h);
+  if (!Number.isInteger(s.nL) || s.nL < 2) throw new InputError(`Copper layers must be a whole number of 2 or more (not ${s.nL}).`, [WHY.nL]);
+  if (!Number.isInteger(s.exit) || s.exit < 1) throw new InputError(`Exit layer must be a whole number of 1 or more (not ${s.exit}).`, [WHY.exit]);
+  if (s.exit > s.nL) throw new InputError(`The exit layer (L${s.exit}) does not exist on a ${s.nL}-layer board.`, [WHY.exit, `To fix it, choose an exit layer from L1 to L${s.nL}, or raise the number of copper layers.`]);
+  if (num('Effective εr', s.er, WHY.er) < 1) throw new InputError('Effective εr must be at least 1.', [WHY.er]);
+  num('Loss tangent', s.tanD, WHY.tanD, false);
+  num('Via impedance', s.zVia, WHY.zVia);
+  num('Trace impedance', s.z0, WHY.z0);
+  if (s.cEnd != null) num('End capacitance', s.cEnd, WHY.cEnd, false);
+  if (k !== 'stub' && s.stub != null) num('Residual stub', s.stub, WHY.stub);
   const cEnd = s.cEnd ?? 0;
   const depth = (s.h * (s.exit - 1)) / (s.nL - 1);
   const full = s.h - depth;
-  if (!(full > 1e-12)) return fail(`The signal leaves on the bottom layer (L${s.exit} of ${s.nL}): the via has no stub, so there is nothing to resonate. Pick a higher exit layer to study a stub.`, s);
+  if (!(full > 1e-12))
+    return fail(`The signal leaves on the bottom layer (L${s.exit} of ${s.nL}), so the via has no stub.`, [
+      QUARTER,
+      'A signal that runs from the top layer to the bottom layer uses the whole barrel, so there is no unused stub and nothing resonates: this via has no stub problem at any data rate.',
+      `To study a stub, choose an exit layer above L${s.nL}.`,
+    ], s);
 
   const f1 = (len: number) => stubResonances(len, s.er, s.zVia, cEnd, 1)[0];
   const mult = s.mod === 'pam4' ? 4 : 2;
@@ -200,9 +223,22 @@ function run(st: StubState): CalcReport {
     const fT = s.k * nyquist(s.rate, s.mod);
     const g = (len: number) => f1(len) - fT;
     const [lo, hi] = [1e-7, 1];
-    if (g(lo) < 0) return fail(`Even a ${fLen(lo)} stub resonates below ${fF(fT)} (${+s.k.toPrecision(4)}× Nyquist) with this end capacitance: reduce C_end or the margin.`, s);
-    lMax = g(hi) > 0 ? hi : brent(g, lo, hi, 1e-16);
-    if (lMax < RANGE.stub[0]) return fail(`${fRate(s.rate)} at ${+s.k.toPrecision(4)}× Nyquist needs a stub shorter than ${fLen(lMax)}, below what back-drilling can leave. Exit on a deeper layer, use a blind via, or relax the margin.`, s);
+    // without an end capacitance this is just a rate too fast for any stub: the message below says so
+    if (g(lo) < 0 && cEnd > 0)
+      return fail(`The end capacitance (${si(cEnd, 'F', 3)}) is too large: even the shortest stub resonates below ${fF(fT)}.`, [
+        'A capacitance at the bottom of the stub makes it look electrically longer, so it resonates below its quarter-wave frequency, when',
+        { eq: 'tan(2π f ℓ √ε_eff / c) = 1 / (2π f × C_end × Z_via)' },
+        `With ${si(cEnd, 'F', 3)} on a ${si(s.zVia, 'Ω', 3)} barrel, the resonance stays below ${fF(fT)} (${+s.k.toPrecision(4)} × the Nyquist frequency) however short the stub.`,
+        'To fix it, reduce the end capacitance (a smaller pad, or remove the non-functional pad at the stub end), lower the required margin, or use a lower data rate.',
+      ], s);
+    lMax = g(lo) < 0 ? lo : g(hi) > 0 ? hi : brent(g, lo, hi, 1e-16);
+    if (lMax < RANGE.stub[0])
+      return fail(`The data rate (${fRate(s.rate)}) needs a stub shorter than ${fLen(lMax)}, below the 10 µm this calculator accepts.`, [
+        QUARTER,
+        QUARTER_EQ,
+        `To keep the resonance ${+s.k.toPrecision(4)} × above the Nyquist frequency (${fF(fT)}), the stub can be at most ${fLen(lMax)}. Back-drilling typically leaves 0.1–0.25 mm, so no real back-drill gets there.`,
+        'To fix it, exit on a layer nearer the bottom, use a blind via (no stub at all), lower the required margin, or lower the data rate.',
+      ], s);
     // the residual stub is the stub this via will have: the back-drill target, or the full stub when it already fits.
     // A full stub shorter than ℓ_max then sits above the margin, so a later solve for R_b from this state returns a
     // higher rate than the one entered (mode-switch harness: legitimate round-trip difference, the answer is clamped).
@@ -212,12 +248,23 @@ function run(st: StubState): CalcReport {
   const fres = f1(resid);
   if (k === 'rate') {
     const r = (mult * fres) / s.k;
-    if (!(r >= RANGE.rate[0] && r <= RANGE.rate[1])) return fail(`The fastest rate at ${+s.k.toPrecision(4)}× Nyquist would be ${fRate(r)}, outside the field’s ${fRate(RANGE.rate[0])} – ${fRate(RANGE.rate[1])}.`, s);
+    if (!(r >= RANGE.rate[0] && r <= RANGE.rate[1]))
+      return fail(`The fastest data rate for this stub (${fRate(r)}) is outside the ${fRate(RANGE.rate[0])} to ${fRate(RANGE.rate[1])} this calculator accepts.`, [
+        QUARTER,
+        QUARTER_EQ,
+        `This stub resonates at ${fF(fres)}; with the resonance ${+s.k.toPrecision(4)} × above Nyquist the fastest rate is ${fRate(r)}.`,
+        'A rate this far outside the range is usually a typing slip in the stub, the board thickness or the required margin. Check those inputs.',
+      ], s, 'OUT OF RANGE');
     s.rate = r;
   }
   const fN = nyquist(s.rate, s.mod);
   const kk = fres / fN;
-  if (!(kk >= RANGE.kAch[0] && kk <= RANGE.kAch[1])) return fail(`f_res / f_N = ${kk.toPrecision(3)} is outside the field’s range: check the data rate and the stub.`, s);
+  if (!(kk >= RANGE.kAch[0] && kk <= RANGE.kAch[1]))
+    return fail(`The stub resonance (${fF(fres)}) is ${kk.toPrecision(3)} times the Nyquist frequency (${fF(fN)}), outside what this calculator accepts.`, [
+      QUARTER,
+      QUARTER_EQ,
+      'The margin achieved is the resonance divided by the Nyquist frequency; this calculator accepts 0.0001 to 100 million. A margin this far out is usually a typing slip in the data rate (Mb/s against Gb/s) or the stub length. Check those inputs.',
+    ], s, 'OUT OF RANGE');
   s.kAch = kk;
   const rep = report(s, { depth, full, resid, fres, fN, lMax, cEnd, mult });
   if (st.stub != null && st.stub > full && k !== 'stub') rep.notes.unshift(`The residual stub entered (${fLen(st.stub)}) is longer than the barrel below L${s.exit} (${fLen(full)}): no back-drill, the full stub is used.`);
@@ -353,7 +400,7 @@ function graphs(s: StubState, line: StubLine, v: Derived, lMax: number, fT: numb
 
 export const def: CalcDef<StubState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Open-circuited stub below the exit layer: quarter-wave resonance c/(4ℓ√εeff), or the root of tan(βℓ) = 1/(ωC·Z_via) with an end capacitance (Pozar ch. 2). Nyquist R_b/2 (NRZ) or R_b/4 (PAM4); longest stub and back-drill depth for f_res = k·f_N. Insertion loss from the ABCD cascade of the used barrel and the shunt stub between Z₀ (Pozar §4.4), dielectric loss only. Stub length and data rate solved on the same equations (Brent).',
   fields,

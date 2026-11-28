@@ -154,7 +154,8 @@ describe('edge-coupled stripline — solve-for', () => {
   it('unreachable targets give NO SOLUTION with a reason; a target in the S = 5t step gives S = 5t with a warning', () => {
     const r = run({ solveFor: 's', zdiff: 400 });
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/2·Z₀|cannot exceed/);
+    expect(r.error).toBe('No edge gap between 1 µm and 40 mm gives a differential impedance of 400 Ω (the closest is 123.9 Ω, at 4.398 mm).');
+    expect(r.errorDetail?.join(' ')).toMatch(/raise the impedance with narrower traces/);
     // step: narrow traces, t = 35 µm → zdiff jumps at S = 175 µm
     const p = { w: 150e-6, b: 600e-6, t: 35e-6, er: 4.2 };
     const lo = coupledStripline(p.w, 175e-6 * (1 - 1e-9), p.b, p.t, p.er).zdiff;
@@ -193,7 +194,8 @@ describe('edge-coupled stripline — validity warnings', () => {
   it('t/b above the checked limit is refused with the reason (review: t = 0.999b gave 0.21 Ω)', () => {
     const r = run({ solveFor: 'zdiff', t: 0.999 * 0.4e-3, b: 0.4e-3 });
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/t\/b = 0.999 is above 0.2/);
+    expect(r.error).toBe('The copper (399.6 µm) is too thick for this plane spacing (400 µm).');
+    expect(r.errorDetail?.length).toBeGreaterThan(1);
     expect(run({ solveFor: 'zdiff', t: TB_MAX * 0.4e-3 * 0.999, b: 0.4e-3 }).ok).toBe(true);
     // solving b never goes below t/TB_MAX
     const sb = run({ solveFor: 'b', zdiff: 30, t: 35e-6, w: 0.3e-3, s: 0.1e-3 });
@@ -218,7 +220,30 @@ describe('edge-coupled stripline — validity warnings', () => {
     }
     const low = run({ solveFor: 'zdiff', w: 0.04, s: 1e-6, b: 0.4e-3, t: 0, er: 100 });
     expect(low.ok).toBe(false);
-    expect(low.error).toMatch(/outside 1–1000 Ω/);
+    expect(low.error).toBe('The differential impedance (184.7 mΩ) is outside the 1 Ω to 1 kΩ this page can show.');
+    expect(low.errorDetail?.length).toBeGreaterThan(1);
+  });
+  it('every failure path gives the §5b short message and a Notes explanation', () => {
+    const cases: [Partial<StriplineDiffState>, string][] = [
+      [{ solveFor: 'zdiff', t: -1e-6 }, 'Thickness cannot be negative.'],
+      [{ er: 0.5 }, 'Permittivity (0.5) must be at least 1.'],
+      [{ f: 0 }, 'Frequency must be more than 0.'],
+      [{ solveFor: 'zdiff', w: 0 }, 'Trace width must be more than 0.'],
+      [{ solveFor: 'zdiff', s: 0 }, 'Edge gap must be more than 0.'],
+      [{ solveFor: 'zdiff', b: 0 }, 'Plane spacing must be more than 0.'],
+      [{ zdiff: 0 }, 'Differential impedance must be more than 0.'],
+      [{ solveFor: 'zdiff', t: 1e-3, b: 0.5e-3 }, 'The copper thickness (1 mm) must be less than the plane spacing (500 µm).'],
+      [{ solveFor: 'zdiff', w: 0.045, b: 0.4e-3 }, 'The trace width (45 mm) is more than 100 times the plane spacing (400 µm).'],
+      [{ solveFor: 'b', w: 1e-6, s: 2 }, 'The trace width (1 µm) and the edge gap (2 m) differ by more than a million times.'],
+      [{ solveFor: 's', zdiff: 123.93772 }, 'This differential impedance (123.9 Ω) is what the two traces give when they are too far apart to couple, so the gap is not determined.'],
+      [{ solveFor: 'b', t: 1e3 }, 'No plane spacing fits the other dimensions.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length, r.error).toBeGreaterThan(0);
+    }
   });
   it('bad input is reported, not thrown', () => {
     expect(run({ solveFor: 'zdiff', t: 1e-3, b: 0.5e-3 }).ok).toBe(false);
@@ -296,7 +321,7 @@ describe('edge-coupled stripline — fuzz (400 random states)', () => {
       const r = run({ ...p, solveFor, zdiff: z });
       // the uncoupled limit (S ≫ b) is the only allowed failure; the S = 5t step answers S = 5t
       if (!r.ok) {
-        expect(r.error).toMatch(/uncoupled limit/);
+        expect(r.error).toMatch(/too far apart to couple/);
         continue;
       }
       if ((r.details as any)?.step) continue;

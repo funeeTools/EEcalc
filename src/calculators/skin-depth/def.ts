@@ -2,6 +2,7 @@
 
 import { brent } from '@/core/calc/solve';
 import type { CalcDef, CalcReport, GraphSpec, ResultItem } from '@/core/calc/types';
+import { InputError } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_COND, U_FREQ, U_LEN, U_LEN_PCB, withDefault } from '@/core/unitsets';
@@ -105,7 +106,7 @@ const fields: FieldSpec[] = [
         help: 'Conductivity at 20 °C (CRC Handbook for pure metals, IEC 60028 for annealed copper, ASM for alloys). Ferromagnetic μr is only a typical value — see the warning.',
       },
       { kind: 'number', key: 'sigma', symbol: 'σ', label: 'Conductivity', units: U_COND, unitKey: 'sigmaUnit', min: 1e3, max: 1e9 },
-      { kind: 'number', key: 'mur', symbol: 'μᵣ', label: 'Relative permeability', min: 1, max: 1e5, help: '1 for copper, aluminium, gold, silver, brass and austenitic stainless steel.' },
+      { kind: 'number', key: 'mur', symbol: 'μᵣ', label: 'Relative permeability', min: 1, max: 1e5, limitNote: 'Non-magnetic metals have a relative permeability of 1; diamagnetic ones are below 1 only by parts per million, which makes no difference to the skin depth.', help: '1 for copper, aluminium, gold, silver, brass and austenitic stainless steel.' },
     ],
   },
   {
@@ -124,7 +125,7 @@ const fields: FieldSpec[] = [
         help: 'Fills the diameter from the AWG (ASTM B258) formula.',
       },
       { kind: 'number', key: 'd', symbol: 'd', label: 'Wire diameter', units: withDefault(U_LEN_PCB, 'mm'), unitKey: 'dUnit', min: 1e-7, max: 1 },
-      { kind: 'number', key: 'ratio', symbol: 'Rac/Rdc', label: 'AC/DC resistance', min: 1, max: 1e6, solvable: true, solvedWhen: solvedIn('delta', 'f'), onSolve: (_s, r) => (r.solveFor = 'delta'), onUnsolve: (_s, r) => {
+      { kind: 'number', key: 'ratio', symbol: 'Rac/Rdc', label: 'AC/DC resistance', min: 1, max: 1e6, limitNote: 'The AC resistance of a wire is never below its DC resistance: a ratio of 1 is DC, and the ratio grows with frequency.', solvable: true, solvedWhen: solvedIn('delta', 'f'), onSolve: (_s, r) => (r.solveFor = 'delta'), onUnsolve: (_s, r) => {
           r.solveFor = 'fRatio';
           // At very low f the ratio written back is 1 to double precision: no frequency gives it, so making it
           // the target would be a red error caused by the ◎ click. Start from "where does R double?" instead.
@@ -137,17 +138,19 @@ const fields: FieldSpec[] = [
 ];
 
 const fmtDepth = (m: number) => si(m, 'm', 4);
+const LABEL = { f: 'Frequency', delta: 'Skin depth', sigma: 'Conductivity', mur: 'Relative permeability', d: 'Wire diameter', ratio: 'AC/DC resistance', len: 'Wire length' } as const;
+const DEPTH_EQ = { eq: 'δ = 1 / √(π × f × μ₀ × μ_r × σ)' };
 /** Plain number without e-notation (toPrecision(d) switches to "2.9907e+5" from 10^d up). */
 const num = (v: number, d: number) => (Math.abs(v) < 10 ** d - 0.5 ? v.toPrecision(d) : Math.round(v).toLocaleString('en-US'));
 
 export function compute(st: SkinState): CalcReport {
   for (const k of ['f', 'delta', 'sigma', 'mur', 'd', 'ratio', 'len'] as const) {
-    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new Error(`${k} must be a finite number.`);
+    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new InputError(`${LABEL[k]} is not a number.`, [`${LABEL[k]} needs a finite number, such as 1M, 58M or 1.024m.`]);
   }
-  if (!(st.sigma > 0)) throw new Error('Conductivity must be > 0.');
-  if (!(st.mur >= 1)) throw new Error('μr must be ≥ 1 (diamagnetic metals have μr ≈ 1).');
-  if (!(st.d > 0)) throw new Error('Wire diameter must be > 0.');
-  if (st.len < 0) throw new Error('Length must be ≥ 0.');
+  if (!(st.sigma > 0)) throw new InputError('Conductivity must be more than 0.', ['The skin depth is set by how well the metal conducts:', DEPTH_EQ, 'A material with no conductivity carries no current, so it has no skin depth. Pick a metal from the list or enter its conductivity (annealed copper is 58 MS/m).']);
+  if (!(st.mur >= 1)) throw new InputError(`Relative permeability (${st.mur}) must be at least 1.`, ['Non-magnetic metals (copper, aluminium, gold, silver, brass, austenitic stainless steel) have a relative permeability of 1; diamagnetic ones are below 1 by only parts per million, which makes no difference here. Iron, nickel and most steels are 100 or more.']);
+  if (!(st.d > 0)) throw new InputError('Wire diameter must be more than 0.', ['The AC/DC resistance compares the thin skin that carries the current with the whole cross-section of the wire, so the wire needs a real diameter.']);
+  if (st.len < 0) throw new InputError('Wire length cannot be negative.', ['The length only scales the total resistance of the wire.']);
   const s: SkinState = { ...st };
   const a = s.d / 2;
   const warnings: string[] = [];
@@ -156,22 +159,26 @@ export function compute(st: SkinState): CalcReport {
 
   // ── solve
   if (s.solveFor === 'delta') {
-    if (!(s.f > 0)) throw new Error('Frequency must be > 0.');
+    if (!(s.f > 0)) throw new InputError('Frequency must be more than 0.', ['At DC (0 Hz) the current spreads evenly through the whole conductor, so the skin depth is infinite:', DEPTH_EQ, 'Enter the signal frequency.']);
   } else if (s.solveFor === 'f') {
-    if (!(s.delta > 0)) throw new Error('Skin depth must be > 0.');
+    if (!(s.delta > 0)) throw new InputError('Skin depth must be more than 0.', ['The skin depth shrinks as the frequency rises, but reaches 0 only at an infinite frequency:', DEPTH_EQ, 'Enter the skin depth you need, for example a plating thickness divided by 3.']);
     s.f = freqForDepth(s.delta, s.sigma, s.mur);
   } else {
     // Accept values written back from a low-frequency solve (e.g. 1.000000000075 at 1 Hz).
-    if (!(s.ratio > 1 + 1e-14)) throw new Error('Target Rac/Rdc must be greater than 1 (the DC value).');
+    if (!(s.ratio > 1 + 1e-14))
+      throw new InputError('AC/DC resistance must be more than 1 to find a frequency.', [
+        'At DC the current fills the whole wire, so its AC resistance equals its DC resistance: a ratio of exactly 1. As the frequency rises the current crowds into a skin near the surface and the ratio grows. A ratio of 1 is reached only at 0 Hz, and below 1 never.',
+        'To fix it, enter a ratio above 1, for example 2 to find the frequency at which the resistance doubles.',
+      ]);
     // Rac/Rdc rises monotonically with x = a/δ: bracket and solve, then δ = a/x.
     let hi = 1;
     while (racRatio(hi) < s.ratio && hi < 1e8) hi *= 2;
-    if (racRatio(hi) < s.ratio) throw new Error('Target Rac/Rdc is too large.');
+    if (racRatio(hi) < s.ratio) throw new InputError(`AC/DC resistance (${num(s.ratio, 4)}) is too large to solve for.`, ['At high frequency the ratio grows as about a/2δ, the radius over twice the skin depth. This target would need a skin depth far below anything a real metal reaches. Enter a smaller ratio or a thicker wire.']);
     const x = brent((t) => racRatio(t) - s.ratio, 1e-6, hi, 1e-14);
     s.delta = a / x;
     s.f = freqForDepth(s.delta, s.sigma, s.mur);
   }
-  if (!(s.f > 0) || !Number.isFinite(s.f)) throw new Error('No finite frequency gives that skin depth.');
+  if (!(s.f > 0) || !Number.isFinite(s.f)) throw new InputError('No finite frequency gives this skin depth.', ['The frequency follows from the skin depth, the conductivity and the permeability:', { eq: 'f = 1 / (π × μ₀ × μ_r × σ × δ²)' }, 'Check the skin depth, the conductivity and the relative permeability for a missing or extra prefix.']);
   const w = wireAc(s.f, s.d, s.sigma, s.mur);
   s.delta = w.delta;
   s.ratio = w.ratio;
@@ -269,7 +276,7 @@ function graphs(s: SkinState, delta: number, ratio: number): GraphSpec[] {
 
 export const def: CalcDef<SkinState> = {
   id: 'rf/skin-depth',
-  version: '0.1.0',
+  version: '0.1.1',
   method: 'Skin depth δ = 1/√(π f μ σ) and surface resistance Rs = 1/(σδ) (Ramo, Whinnery & Van Duzer §3.16); round-wire Rac/Rdc and internal inductance from the exact Bessel-function internal impedance Z = k J0(ka)/(2πaσ J1(ka)) (RWV §5.12; Schelkunoff 1934), by power series up to a/δ = 30 and the Hankel asymptotic expansion above. Solving for f inverts δ exactly, or Rac/Rdc by Brent root finding.',
   fields,
   defaults,

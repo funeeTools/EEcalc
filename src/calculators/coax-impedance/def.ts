@@ -1,6 +1,6 @@
 /** Coaxial cable impedance — calculator definition (inputs, solve-for, report). DOM-free. */
 
-import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, emptyReport } from '@/core/calc/types';
+import { type CalcDef, type CalcReport, type ErrorDetailItem, type GraphSpec, type ResultItem, InputError, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_COND, U_FREQ, U_LEN, U_LEN_PCB, withDefault } from '@/core/unitsets';
@@ -153,23 +153,43 @@ const LABELS: Record<string, string> = { z0: 'Characteristic impedance', D: 'Out
  * No answer is an error (style guide §5): the core then shows "—" in the solved box and drops the
  * graphs, and nothing (round trips, the API) mistakes the stale input value for a result.
  */
-const noSolution = (s: CoaxState, msg: string): CalcReport => ({ ...emptyReport('rf/coax-impedance'), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } });
+const ID = 'rf/coax-impedance';
+const noSolution = (s: CoaxState, msg: string, detail: ErrorDetailItem[]): CalcReport => failReport(ID, msg, detail, { solveFor: s.solveFor });
+const NAME: Record<string, string> = { ...LABELS, tanD: 'Loss tangent', f: 'Frequency', sigma: 'Conductor conductivity', len: 'Cable length' };
+const Z0_IS = 'The impedance of a coaxial line depends only on the ratio of the shield’s inside diameter to the centre conductor’s outside diameter, and on the dielectric between them:';
+const Z0_EQ = { eq: 'Z₀ = (59.96 Ω / √ε_r) × ln(D / d)' };
 
 export function compute(st: CoaxState): CalcReport {
-  for (const k of ['z0', 'D', 'd', 'er', 'tanD', 'f', 'sigma', 'len'] as const) {
-    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new Error(`${k} must be a finite number.`);
+  try {
+    return run(st);
+  } catch (err) {
+    return errorReport(ID, err);
   }
-  if (st.solveFor !== 'D' && !(st.D > 0)) throw new Error('Outer diameter D must be > 0.');
-  if (st.solveFor !== 'd' && !(st.d > 0)) throw new Error('Inner diameter d must be > 0.');
-  if (st.solveFor !== 'er' && !(st.er >= 1)) throw new Error('εr must be ≥ 1.');
-  if (st.solveFor !== 'z0' && !(st.z0 > 0)) throw new Error('Target Z₀ must be > 0.');
-  if (!(st.f > 0) || !(st.sigma > 0) || st.tanD < 0 || st.len < 0) throw new Error('Frequency and conductivity must be > 0; tan δ and length ≥ 0.');
-  if ((st.solveFor === 'z0' || st.solveFor === 'er') && !(st.D > st.d)) throw new Error(`The outer diameter D (${fmtLen(st.D)}) must be larger than the inner diameter d (${fmtLen(st.d)}).`);
+}
+
+function run(st: CoaxState): CalcReport {
+  for (const k of ['z0', 'D', 'd', 'er', 'tanD', 'f', 'sigma', 'len'] as const) {
+    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new InputError(`${NAME[k]} is not a number.`, [`${NAME[k]} needs a finite number, such as 7.24m, 50 or 1G.`]);
+  }
+  if (st.solveFor !== 'D' && !(st.D > 0)) throw new InputError('Outer conductor ID must be more than 0.', [Z0_IS, Z0_EQ, 'Enter the inside diameter of the shield (the outside of the dielectric).']);
+  if (st.solveFor !== 'd' && !(st.d > 0)) throw new InputError('Inner conductor OD must be more than 0.', [Z0_IS, Z0_EQ, 'Enter the outside diameter of the centre conductor; a centre conductor of zero size would give an infinite impedance.']);
+  if (st.solveFor !== 'er' && !(st.er >= 1)) throw new InputError(`Relative permittivity (${+st.er.toPrecision(4)}) cannot be less than 1.`, ['The relative permittivity is 1 for air or vacuum and higher for any dielectric (2.25 for solid PE, 2.1 for PTFE, about 1.4 for foam). No ordinary dielectric is below 1.']);
+  if (st.solveFor !== 'z0' && !(st.z0 > 0)) throw new InputError('Characteristic impedance must be more than 0.', [Z0_IS, Z0_EQ, 'Enter the target impedance, such as 50 Ω or 75 Ω.']);
+  if (!(st.f > 0)) throw new InputError('Frequency must be more than 0.', ['The loss and the single-mode check depend on the frequency; enter the highest frequency the cable carries.']);
+  if (!(st.sigma > 0)) throw new InputError('Conductor conductivity must be more than 0.', ['The conductor loss is set by the metal’s conductivity: 58 MS/m for copper. A conductor that does not conduct carries no signal.']);
+  if (st.tanD < 0) throw new InputError('Loss tangent cannot be negative.', ['The loss tangent describes how much power the dielectric absorbs: about 0.0002 for PE or PTFE, 0 for air. A negative value would add power.']);
+  if (st.len < 0) throw new InputError('Cable length cannot be negative.', ['The length only scales the total loss and delay; enter 0 to skip them.']);
+  if ((st.solveFor === 'z0' || st.solveFor === 'er') && !(st.D > st.d))
+    throw new InputError(`The outer conductor ID (${fmtLen(st.D)}) must be larger than the inner conductor OD (${fmtLen(st.d)}).`, [
+      'The centre conductor sits inside the shield, with the dielectric in between, so the shield’s inside diameter must be the larger of the two:',
+      Z0_EQ,
+      'At D = d there is no room for any dielectric and the impedance would be 0 Ω. To fix it, check that the two diameters are not swapped.',
+    ]);
 
   const s: CoaxState = { ...st };
   const warnings: string[] = [];
   const notes: string[] = [];
-  const report: CalcReport = { calc: 'rf/coax-impedance', ok: true, solveFor: s.solveFor, results: [], graphs: [], tables: [], warnings, notes };
+  const report: CalcReport = { calc: ID, ok: true, solveFor: s.solveFor, results: [], graphs: [], tables: [], warnings, notes };
 
   // ── solve (closed-form inverses of the single forward equation; exact)
   if (s.solveFor === 'D') s.D = coaxDForZ0(s.z0, s.d, s.er);
@@ -178,19 +198,29 @@ export function compute(st: CoaxState): CalcReport {
     const er = coaxErForZ0(s.z0, s.D, s.d);
     if (er < 1) {
       const zAir = coaxZ0(s.D, s.d, 1);
-      return noSolution(s, `Z₀ = ${si(s.z0, 'Ω', 4)} needs εr < 1 with D/d = ${(s.D / s.d).toPrecision(4)}: even air gives only ${si(zAir, 'Ω', 4)}. Increase D/d or lower the target.`);
+      return noSolution(s, `The target impedance (${si(s.z0, 'Ω', 4)}) is above what these diameters give even with air (${si(zAir, 'Ω', 4)}).`, [
+        Z0_IS,
+        Z0_EQ,
+        `A dielectric can only lower the impedance, and air (ε_r = 1) is the lowest permittivity there is, so with a diameter ratio of ${(s.D / s.d).toPrecision(4)} no dielectric reaches ${si(s.z0, 'Ω', 4)}. To fix it, use a larger outer or smaller inner diameter (a ratio of at least ${Math.exp(s.z0 / 59.958).toPrecision(4)}), or a lower target.`,
+      ]);
     }
     s.er = er;
   }
   // A solved value must stay inside its input field's limits (never write back an absurd value).
-  const outOfRange =
-    s.solveFor === 'er'
-      ? !(s.er <= ER_MAX) && `Z₀ = ${si(s.z0, 'Ω', 4)} would need εr = ${s.er.toPrecision(4)}, above the ${ER_MAX} limit of this calculator. Use a larger target Z₀ or a smaller D/d.`
-      : s.solveFor === 'D' || s.solveFor === 'd'
-        ? !(s[s.solveFor] >= DIA_MIN && s[s.solveFor] <= DIA_MAX) &&
-          `Z₀ = ${si(s.z0, 'Ω', 4)} would need ${s.solveFor} = ${Number.isFinite(s[s.solveFor]) ? fmtLen(s[s.solveFor]) : '∞'} (D/d = ${Number.isFinite(s.D / s.d) ? (s.D / s.d).toPrecision(4) : '∞'}), outside ${si(DIA_MIN, 'm')}–${si(DIA_MAX, 'm')}. Practical coax is roughly 10–150 Ω; check the target Z₀ and εr.`
-        : false;
-  if (outOfRange) return noSolution(s, outOfRange);
+  if (s.solveFor === 'er' && !(s.er <= ER_MAX))
+    return noSolution(s, `The target impedance (${si(s.z0, 'Ω', 4)}) would need a relative permittivity of ${s.er.toPrecision(4)}, above the largest value this calculator accepts (${ER_MAX}).`, [
+      Z0_IS,
+      Z0_EQ,
+      `With a diameter ratio of ${(s.D / s.d).toPrecision(4)} only a very high-permittivity filling brings the impedance that low. To fix it, use a larger target impedance or a smaller diameter ratio.`,
+    ]);
+  if ((s.solveFor === 'D' || s.solveFor === 'd') && !(s[s.solveFor] >= DIA_MIN && s[s.solveFor] <= DIA_MAX)) {
+    const v = s[s.solveFor];
+    return noSolution(s, `The target impedance (${si(s.z0, 'Ω', 4)}) would need ${s.solveFor === 'D' ? 'an outer conductor ID' : 'an inner conductor OD'} of ${Number.isFinite(v) ? fmtLen(v) : '∞'}, outside the range this calculator accepts (${si(DIA_MIN, 'm')} to ${si(DIA_MAX, 'm')}).`, [
+      Z0_IS,
+      Z0_EQ,
+      `The diameter ratio grows exponentially with the impedance: ${si(s.z0, 'Ω', 4)} needs D/d = ${Number.isFinite(s.D / s.d) ? (s.D / s.d).toPrecision(4) : '∞'}. Practical coax is roughly 10–150 Ω. To fix it, check the target impedance and the permittivity.`,
+    ]);
+  }
 
   const o = calcCoax(s.D, s.d, s.er, s.f, s.sigma, s.tanD);
   if (s.solveFor === 'z0') s.z0 = o.z0;
@@ -308,7 +338,7 @@ function graphs(s: CoaxState, z0: number, fc: number): GraphSpec[] {
 
 export const def: CalcDef<CoaxState> = {
   id: 'rf/coax-impedance',
-  version: '0.1.0',
+  version: '0.1.1',
   method: 'TEM coax Z₀ = η0/(2π√εr)·ln(D/d), L′, C′ (Pozar, Microwave Engineering, §2.1); loss from the exact γ = √((R′+jX′)(G′+jωC′)) with the exact Bessel internal impedance of the inner wire and a thick-wall surface impedance for the shield, reducing to Pozar §2.7 (R′/2Z₀, k·tanδ/2) at RF; TE₁₁ cutoff from the exact Bessel cross-product root (Ramo–Whinnery–Van Duzer §8.10, Marcuvitz §2.4) with A&S 9.4 Bessel approximations. Solve-for uses the exact closed-form inverse.',
   fields,
   defaults,

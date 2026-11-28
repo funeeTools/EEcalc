@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/maximum-pad-diameter` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-max-pad-diameter.test.ts`
+**Id:** `pcb/maximum-pad-diameter` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-max-pad-diameter.test.ts`
 
 ## Purpose and scope
 The largest round pad a pitch allows with N traces routed between neighbouring pads, or (solving the other unknowns) the smallest pitch, the largest clearance or the widest trace. For plated holes it compares the result with the IPC-2221 minimum land. Solve options: D, p, s, W in closed form.
@@ -39,6 +39,8 @@ Not covered: sizing the smallest land for a hole (`pcb/padstack-annular-ring`), 
 - Mask-web check ignored traces in the gap: maskExp = 0.4 mm showed web = 200 µm with no warning; maskExp = s = 0.2 mm showed 600 µm. Fixed.
 - N = 0 (D solved 2.34 mm) → ◎ W set N = 1 and always gave NO SOLUTION; ◎ D then gave D = 1.94 mm, not 2.34 mm. Fixed (N not changed on a solve switch).
 - Theory said "largest finished hole" where IPC-2221B says maximum drilled hole. Reworded.
+- 2026-11-28 (error-format pass): pitch 50 mm, solve D → error for a 49 mm pad (and W 23.9 mm) although the pitch field allows 50 mm → D, s and W limits raised to 50 mm (§5a).
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-25, reviewed and fixed 2026-11-25 (mask web, N on solve switch, IPC wording).
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: the pad, clearance and trace limits (20 mm) were below the pitch maximum (50 mm), so a large pitch could not be solved.

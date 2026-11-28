@@ -73,7 +73,32 @@ describe('RCD clamp — warnings, errors, table', () => {
     expect(run({ llk: 50e-6, vclamp: 31 }).warnings.some((w) => w.startsWith('Leakage reset'))).toBe(true);
   });
   it('V_clamp ≤ V_OR is an input error', () => {
-    expect(() => run({ vclamp: 29 })).toThrow(/must exceed V_OR/);
+    const r = run({ vclamp: 29 });
+    expect(r.ok).toBe(false);
+    expect(r.error).toBe('The clamp voltage (29 V) must be higher than the reflected voltage (29.5 V).');
+    expect(r.errorDetail?.join(' ')).toMatch(/44\.3 V to 73\.8 V/);
+  });
+  it('other input checks and no-solution cases have a short message and an explanation', () => {
+    const cases: [Partial<RcdState>, string | RegExp][] = [
+      [{ vor: 0 }, 'Reflected voltage must be more than 0.'],
+      [{ llk: 0 }, 'Leakage inductance must be more than 0.'],
+      [{ ipk: 0 }, 'Peak primary current must be more than 0.'],
+      [{ fsw: 0 }, 'Switching frequency must be more than 0.'],
+      [{ ripplePct: 0 }, 'Clamp ripple must be more than 0.'],
+      [{ vinMax: -1 }, 'Max DC input cannot be negative.'],
+      [{ vfD: -1 }, 'Clamp diode drop cannot be negative.'],
+      [{ solveFor: 'vclamp', r: 0 }, 'Clamp resistor must be more than 0.'],
+      [{ llk: NaN }, 'Leakage inductance is not a number.'],
+      [{ ipk: 1e-3, llk: 1e-9, fsw: 1 }, /^The clamp resistor would have to be \S+ \S?Ω, outside the range this calculator accepts \(1 mΩ to 1 GΩ\)\.$/],
+      [{ solveFor: 'vclamp', r: 1e9, ipk: 1000, llk: 0.1, fsw: 1e6 }, /^The clamp resistor \(1 GΩ\) is far too large: the clamp voltage would rise to \S+ \S?V\.$/],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      if (typeof msg === 'string') expect(r.error).toBe(msg);
+      else expect(r.error).toMatch(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    }
   });
   it('candidate table: preferred values around R, a larger R gives a higher clamp', () => {
     const t = run({ vdss: 135 }).tables[0];
@@ -116,8 +141,8 @@ describe('RCD clamp — fuzz through runCompute', () => {
         vdss: lu(1, 5000), deratePct: 10 + 90 * rnd(), vfD: 5 * rnd(),
       };
       const r = runCompute(def, st);
+      if (r.status?.text === 'NO SOLUTION') continue; // ok: false since 0.1.1 (§5b errors)
       expect(r.ok).toBe(true);
-      if (r.status?.text === 'NO SOLUTION') continue;
       ok++;
       for (const x of r.results) {
         if (typeof x.value === 'number') expect(Number.isFinite(x.value), x.key).toBe(true);

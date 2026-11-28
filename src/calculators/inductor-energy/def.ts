@@ -1,7 +1,7 @@
 /** Inductor Energy — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport } from '@/core/calc/types';
 import { bracketE, E_SERIES, nearestE } from '@/core/eseries';
 import type { FieldSpec } from '@/core/form/form';
 import { TIME_UNITS, si } from '@/core/units';
@@ -116,7 +116,7 @@ const fields: FieldSpec[] = [
     note: 'A step V through R into L, starting at 0 A.',
     fields: [
       { kind: 'number', key: 'v', symbol: 'V', label: 'Applied voltage', unit: 'V', solvable: true, min: 1e-9, max: 1e7, onUnsolve: (_s, root) => (root.solveFor = 'e'), help: 'Voltage step across the coil and its series resistance (supply minus switch drop).' },
-      { kind: 'number', key: 'r', symbol: 'R', label: 'Series resistance', units: U_R, unitKey: 'rUnit', min: 0, max: 1e9, help: 'Everything in the loop: winding DCR, switch on-resistance, sense resistor, source resistance. 0 gives a straight ramp V·t/L.' },
+      { kind: 'number', key: 'r', symbol: 'R', label: 'Series resistance', units: U_R, unitKey: 'rUnit', min: 0, max: 1e9, limitNote: 'The loop resistance cannot be negative; 0 Ω is an ideal loop with a straight current ramp.', help: 'Everything in the loop: winding DCR, switch on-resistance, sense resistor, source resistance. 0 gives a straight ramp V·t/L.' },
       {
         kind: 'number', key: 't', symbol: 't', label: 'Time to reach I', units: U_T, unitKey: 'tUnit', solvable: true, min: 0, max: 1e25, // a computed ramp time can be very long (large L, tiny V)
         solvedWhen: (_s, root) => !timeGiven(root as IndState),
@@ -134,7 +134,7 @@ const fields: FieldSpec[] = [
         options: [{ value: 'coil', label: 'Across the coil' }, { value: 'ground', label: 'Zener across the switch' }],
         help: 'Across the coil: a diode (or diode + zener) from the switch end of the coil back to the supply end; the supply is out of the decay loop. Zener/TVS across a low-side switch: the supply stays in the loop and also feeds the zener while the current decays, so the zener absorbs V_Z/(V_Z − V) times the clamp energy.',
       },
-      { kind: 'number', key: 'rOff', symbol: 'R_off', label: 'Decay-loop resistance', units: U_R, unitKey: 'rOffUnit', optional: true, zeroHint: 'same as R', min: 0, max: 1e9, visible: (s) => s.vClamp != null, help: 'Resistance the decaying current flows through: usually the winding DCR alone, since the switch, sense resistor and source are outside a clamp across the coil. Blank uses R.' },
+      { kind: 'number', key: 'rOff', symbol: 'R_off', label: 'Decay-loop resistance', units: U_R, unitKey: 'rOffUnit', optional: true, zeroHint: 'same as R', min: 0, max: 1e9, limitNote: 'The decay-loop resistance cannot be negative; 0 Ω gives a straight current decay.', visible: (s) => s.vClamp != null, help: 'Resistance the decaying current flows through: usually the winding DCR alone, since the switch, sense resistor and source are outside a clamp across the coil. Blank uses R.' },
     ],
   },
   {
@@ -151,9 +151,11 @@ const fA = (i: number) => si(i, 'A', 4);
 const fT = (t: number) => si(t, 's', 4);
 const fE = (e: number) => si(e, 'J', 4);
 const fin = (name: string, v: unknown) => {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 10u, 2 or 12.`]);
   return v;
 };
+const RAMP = 'A voltage step across an inductor and its series resistance makes the current rise along an exponential curve. It levels off at the voltage divided by the resistance, the current the resistance alone would allow:';
+const RAMP_EQ = { eq: 'i(t) = (V / R) × (1 − e^(−t·R/L))' };
 
 export function compute(st: IndState): CalcReport {
   try {
@@ -165,24 +167,33 @@ export function compute(st: IndState): CalcReport {
 
 function run(st: IndState): CalcReport {
   const s: IndState = { ...st };
-  for (const [k, n] of [['l', 'Inductance'], ['i', 'Current'], ['e', 'Energy'], ['v', 'Voltage'], ['r', 'Resistance'], ['t', 'Time']] as const) fin(n, s[k]);
-  if (s.r < 0) throw new Error('Series resistance must be ≥ 0.');
-  if (s.solveFor !== 'l' && !(s.l > 0)) throw new Error('Inductance must be > 0.');
-  if (s.solveFor !== 'i' && !(s.i > 0)) throw new Error('Current must be > 0.');
-  if (s.solveFor !== 'v' && !(s.v > 0)) throw new Error('Applied voltage must be > 0.');
-  const fail = (msg: string): CalcReport => ({ ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } });
+  for (const [k, n] of [['l', 'Inductance'], ['i', 'Peak current'], ['e', 'Stored energy'], ['v', 'Applied voltage'], ['r', 'Series resistance'], ['t', 'Time to reach I']] as const) fin(n, s[k]);
+  if (s.r < 0) throw new InputError('Series resistance cannot be negative.', ['The series resistance is the winding, switch and source resistance in the loop: 0 Ω or more. Enter 0 for an ideal loop (a straight current ramp).']);
+  if (s.solveFor !== 'l' && !(s.l > 0)) throw new InputError('Inductance must be more than 0.', ['The stored energy is ½·L·I², and the current ramp is set by L: without inductance there is nothing to store. Enter the inductor’s value from its data sheet.']);
+  if (s.solveFor !== 'i' && !(s.i > 0)) throw new InputError('Peak current must be more than 0.', ['The peak current is the current the inductor carries when the energy is counted. With 0 A it stores nothing, and no inductance can be sized for it.']);
+  if (s.solveFor !== 'v' && !(s.v > 0)) throw new InputError('Applied voltage must be more than 0.', ['The applied voltage drives the current up through the inductor. With 0 V the current never rises.']);
+  if (s.iSat != null && !(fin('Saturation current', s.iSat) > 0)) throw new InputError('Saturation current must be more than 0.', ['The saturation current is the data-sheet current at which the inductance has dropped by the stated amount. Leave the box blank to skip the check.']);
+  if (s.vClamp != null && !(fin('Turn-off clamp voltage', s.vClamp) > 0)) throw new InputError('Turn-off clamp voltage must be more than 0.', ['At turn-off the clamp holds the coil voltage while the stored energy drains away; with 0 V the current would never fall. Leave the box blank to skip the turn-off.']);
+  if (s.rOff != null && fin('Decay-loop resistance', s.rOff) < 0) throw new InputError('Decay-loop resistance cannot be negative.', ['The decay-loop resistance is the winding resistance (plus anything else in the clamp loop), 0 Ω or more. Leave it blank to use the series resistance.']);
+  const fail = (msg: string, detail: (string | { eq: string })[]): CalcReport => failReport(ID, msg, detail, { solveFor: s.solveFor });
   const tooHigh = () => `I = ${fA(s.i)} is never reached: with V = ${si(s.v, 'V', 4)} across ${si(s.r, 'Ω', 4)} the current levels off at V/R = ${fA(s.v / s.r)}. Raise V, lower R, or aim for a lower current.`;
 
   // ── the unknown
   if (energyTarget(s)) {
-    if (!(s.e > 0)) throw new Error('Enter a target energy E > 0.');
+    if (!(s.e > 0)) throw new InputError('Stored energy must be more than 0 when it is the target.', [`The ${s.solveFor === 'l' ? 'inductance' : 'peak current'} is worked out from the energy, E = ½·L·I². With 0 J ${s.solveFor === 'l' ? 'the inductance would be 0 H' : 'the current would be 0 A'}: enter the energy the inductor has to store.`]);
     if (s.solveFor === 'l') s.l = (2 * s.e) / (s.i * s.i);
     else s.i = Math.sqrt((2 * s.e) / s.l);
   } else if (timeGiven(s)) {
-    if (!(s.t > 0)) throw new Error('Enter a ramp time t > 0.');
+    if (!(s.t > 0)) throw new InputError('Time to reach I must be more than 0 when it is the target.', ['The current in an inductor cannot jump: it takes time to rise. Reaching the peak current in 0 s would need an infinite voltage or zero inductance. Enter the rise time you need.']);
     if (s.solveFor === 'l') {
       const l = lFor(s.i, s.t, s.v, s.r);
-      if (!Number.isFinite(l)) return fail(tooHigh());
+      if (!Number.isFinite(l))
+        return fail(`The peak current (${fA(s.i)}) is more than this voltage and series resistance can ever drive (${fA(s.v / s.r)}).`, [
+          RAMP,
+          RAMP_EQ,
+          `Here the current levels off at ${si(s.v, 'V', 4)} / ${si(s.r, 'Ω', 4)} = ${fA(s.v / s.r)}, so it never reaches ${fA(s.i)}, whatever the inductance.`,
+          `To fix it, raise the applied voltage above ${si(s.i * s.r, 'V', 3)} (well above, for a fast ramp), lower the series resistance below ${si(s.v / s.i, 'Ω', 3)}, or aim for a lower current.`,
+        ]);
       s.l = l;
     } else if (s.solveFor === 'i') s.i = iRamp(s.t, s.l, s.v, s.r);
     else s.v = vFor(s.i, s.t, s.l, s.r);
@@ -357,7 +368,7 @@ const D = defaults();
 
 export const def: CalcDef<IndState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method: 'E = ½LI², λ = LI, v = L di/dt (Alexander & Sadiku, Fundamentals of Electric Circuits, §6.4); RL step response i(t) = (V/R)(1 − e^(−tR/L)) and its exact inverse t = −(L/R)ln(1 − IR/V) (ibid. §7.6); turn-off into a clamp from L di/dt = −(V_cl + iR). All solves are closed-form rearrangements.',
   fields,
   defaults,

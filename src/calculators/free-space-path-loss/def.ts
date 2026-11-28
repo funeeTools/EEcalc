@@ -1,6 +1,6 @@
 /** Free-space path loss & Friis link budget — calculator definition. DOM-free. */
 
-import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, emptyReport } from '@/core/calc/types';
+import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, InputError, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_FREQ, U_LEN } from '@/core/unitsets';
@@ -86,20 +86,34 @@ const LABELS: Record<string, string> = { fspl: 'Free-space path loss', d: 'Dista
 /** Field limits for the solvable inputs (solved values outside them are rejected). */
 const LIMITS: Record<'d' | 'f', [number, number]> = { d: [1e-6, 1e13], f: [1, 1e15] };
 
+const ID = 'rf/free-space-path-loss';
+const NAME: Record<string, string> = { ...LABELS, pt: 'Transmit power', gt: 'Transmit antenna gain', gr: 'Receive antenna gain', loss: 'Other losses', sens: 'Receiver sensitivity', margin: 'Required fade margin', ant: 'Largest antenna size' };
+const FRIIS = 'In free space the power spreads over a growing sphere, and a receiving antenna of fixed gain captures a share that shrinks with the square of the distance and of the frequency:';
+const FSPL_EQ = { eq: 'L = 20 log₁₀(4π × d × f / c)' };
+
 export function compute(st: FsplState): CalcReport {
+  try {
+    return run(st);
+  } catch (err) {
+    return errorReport(ID, err);
+  }
+}
+
+function run(st: FsplState): CalcReport {
   for (const k of ['fspl', 'd', 'f', 'pt', 'gt', 'gr', 'loss', 'sens', 'margin', 'ant'] as const) {
-    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new Error(`${k} must be a finite number.`);
+    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new InputError(`${NAME[k]} is not a number.`, [`${NAME[k]} needs a finite number, such as 100, 2.45G or 20.`]);
   }
   const s: FsplState = { ...st };
-  if (s.solveFor !== 'd' && !(s.d > 0)) throw new Error('Distance must be > 0.');
-  if (s.solveFor !== 'f' && !(s.f > 0)) throw new Error('Frequency must be > 0.');
-  if (s.ant < 0) throw new Error('Antenna size must be ≥ 0.');
+  if (s.solveFor !== 'd' && !(s.d > 0)) throw new InputError('Distance must be more than 0.', [FRIIS, FSPL_EQ, 'At 0 m the antennas touch and the path-loss formula means nothing. Enter the distance between the antennas.']);
+  if (s.solveFor !== 'f' && !(s.f > 0)) throw new InputError('Frequency must be more than 0.', [FRIIS, FSPL_EQ, 'Enter the carrier frequency, such as 2.45 GHz for Wi-Fi.']);
+  if (s.ant < 0) throw new InputError('Largest antenna size cannot be negative.', ['The size of the largest antenna sets the far-field distance (2D²/λ) the formula needs. Enter 0 to skip that check.']);
   if (s.solveFor === 'd') s.d = distanceForFspl(s.fspl, s.f);
   else if (s.solveFor === 'f') s.f = freqForFspl(s.fspl, s.d);
-  if (!(s.d > 0) || !Number.isFinite(s.d) || !(s.f > 0) || !Number.isFinite(s.f)) throw new Error(`No finite ${LABELS[s.solveFor].toLowerCase()} gives ${s.fspl} dB.`);
+  if (!(s.d > 0) || !Number.isFinite(s.d) || !(s.f > 0) || !Number.isFinite(s.f))
+    return failReport(ID, `No finite ${LABELS[s.solveFor].toLowerCase()} gives a path loss of ${s.fspl} dB.`, [FRIIS, FSPL_EQ, 'To fix it, choose a path loss within the range this calculator handles, or solve for the path loss instead.'], { solveFor: s.solveFor });
   const warnings: string[] = [];
   const notes: string[] = [];
-  const report: CalcReport = { calc: 'rf/free-space-path-loss', ok: true, solveFor: s.solveFor, results: [], graphs: [], tables: [], warnings, notes };
+  const report: CalcReport = { calc: ID, ok: true, solveFor: s.solveFor, results: [], graphs: [], tables: [], warnings, notes };
   // A solved value must stay inside its input field's limits (never write back e.g. 2e33 Hz).
   if (s.solveFor !== 'fspl') {
     const k = s.solveFor;
@@ -108,13 +122,11 @@ export function compute(st: FsplState): CalcReport {
     if (s[k] >= lo * (1 - 1e-9) && s[k] <= hi * (1 + 1e-9)) s[k] = Math.min(Math.max(s[k], lo), hi);
     // No answer is an error (style guide §5): the core blanks the solved box and drops the graphs.
     if (!(s[k] >= lo && s[k] <= hi))
-      return {
-        ...emptyReport('rf/free-space-path-loss'),
-        ok: false,
-        solveFor: s.solveFor,
-        status: { text: 'NO SOLUTION', tone: 'fail' },
-        error: `L = ${s.fspl} dB would need ${k === 'd' ? `d = ${s.d.toExponential(3)} m` : `f = ${s.f.toExponential(3)} Hz`}, outside the ${k === 'd' ? '1 µm – 10¹³ m' : '1 Hz – 1000 THz'} range of this calculator. Change the target loss or the ${k === 'd' ? 'frequency' : 'distance'}.`,
-      };
+      return failReport(ID, `A path loss of ${s.fspl} dB would need a ${k === 'd' ? `distance of ${s.d.toExponential(3)} m` : `frequency of ${s.f.toExponential(3)} Hz`}, outside the range this calculator accepts (${k === 'd' ? '1 µm to 10¹³ m' : '1 Hz to 1000 THz'}).`, [
+        FRIIS,
+        FSPL_EQ,
+        `Every 20 dB of path loss is a factor of 10 in ${k === 'd' ? 'distance' : 'frequency'}, so a loss far from typical values (40–200 dB) quickly runs off the range. To fix it, change the target loss or the ${k === 'd' ? 'frequency' : 'distance'}.`,
+      ], { solveFor: s.solveFor });
   }
   const L = fsplDb(s.d, s.f);
   const lambda = C0 / s.f;
@@ -237,7 +249,7 @@ function graphs(s: FsplState, L: number, lk: ReturnType<typeof link> | null, far
 
 export const def: CalcDef<FsplState> = {
   id: 'rf/free-space-path-loss',
-  version: '0.1.0',
+  version: '0.1.1',
   method: 'Free-space basic transmission loss 20·log10(4πd/λ) (ITU-R P.525-4; Friis, Proc. IRE 1946) with the Friis link budget Pr = Pt + Gt + Gr − L − losses, margin against receiver sensitivity and the range at a required margin; far-field check d ≫ λ and d > 2D²/λ (Balanis, Antenna Theory §2.2.4). Solve-for uses the exact closed-form inverse.',
   fields,
   defaults,

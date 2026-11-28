@@ -114,7 +114,8 @@ describe('broadside pair — solve-for', () => {
   it('unreachable target: NO SOLUTION with the reason', () => {
     const r = run({ solveFor: 's', zdiff: 600 });
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/cannot exceed it/);
+    expect(r.error).toMatch(/^No gap between the traces gives the target differential impedance \(600 Ω\): the most any gap between the traces gives here is /);
+    expect(r.errorDetail?.join(' ')).toMatch(/which it cannot exceed/);
   });
 });
 
@@ -126,7 +127,7 @@ describe('broadside pair — validity', () => {
     expect(has(run({ solveFor: 'zdiff', w: 0.05e-3, s: 0.4e-3 }), /under a quarter of the gap/)).toBe(true);
     expect(has(run({ solveFor: 'zdiff', s: 0.12e-3, t: 17.5e-6 }), /thick relative to the gap/)).toBe(true);
     expect(has(run({ solveFor: 'zdiff', f: 150e9 }), /parallel-plate modes/)).toBe(true);
-    expect(run({ solveFor: 'zdiff', s: 40e-6, t: 35e-6 }).error).toMatch(/too thick for the gap/);
+    expect(run({ solveFor: 'zdiff', s: 40e-6, t: 35e-6 }).error).toBe('The copper (35 µm) is too thick for the gap between the traces (40 µm) in this model.');
     expect(run({}).warnings).toEqual([]);
   });
 });
@@ -213,5 +214,33 @@ describe('broadside pair — examples', () => {
     const t0 = performance.now();
     for (const ex of def.examples!) run(ex.state);
     expect((performance.now() - t0) / def.examples!.length).toBeLessThan(50);
+  });
+});
+
+describe('broadside pair — error messages (style guide §5b)', () => {
+  const err = (p: Partial<BroadsideState>, msg: string) => {
+    const r = run(p);
+    expect(r.ok, msg).toBe(false);
+    expect(r.error).toBe(msg);
+    expect(r.errorDetail?.length, msg).toBeGreaterThan(0);
+  };
+  it('every failure path has a short message and an explanation', () => {
+    err({ solveFor: 'zdiff', w: 0 }, 'Trace width must be more than 0.');
+    err({ solveFor: 'zdiff', s: NaN }, 'Gap between traces is not a number.');
+    err({ solveFor: 'zdiff', s: 0 }, 'Gap between traces must be more than 0.');
+    err({ solveFor: 'zdiff', h: 0 }, 'Dielectric to plane must be more than 0.');
+    err({ solveFor: 'zdiff', er: 0.5 }, 'Permittivity (0.5) must be at least 1.');
+    err({ solveFor: 'zdiff', t: -1e-6 }, 'Copper thickness cannot be negative.');
+    err({ solveFor: 'zdiff', f: 0 }, 'Frequency must be more than 0.');
+    err({ solveFor: 'w', zdiff: 0 }, 'Differential impedance must be more than 0.');
+    err({ solveFor: 'zdiff', h: 20e-6, t: 35e-6 }, 'The copper (35 µm) is too thick for the dielectric to the plane (20 µm) in this model.');
+    err({ solveFor: 'zdiff', w: 0.05 }, 'These dimensions give a differential impedance of 548.6 mΩ, less than this page accepts (1 Ω).');
+  });
+});
+describe('broadside pair — unreachable gap', () => {
+  it('names the unknown and the reachable limit', () => {
+    const r = run({ solveFor: 'h', zdiff: 1 });
+    expect(r.error).toBe('No height to the plane gives the target differential impedance (1 Ω): the least any height to the plane gives here is 23.99 Ω.');
+    expect(r.errorDetail?.length).toBeGreaterThan(2);
   });
 });

@@ -117,9 +117,9 @@ describe('MOSFET operating point — warnings, examples, fuzz', () => {
     expect(has({ vdd: 80 }, /drain–source rating/)).toBe(true);
     expect(has({ bias: 'vgs', vgs: 25 }, /gate–source voltage can exceed/)).toBe(true);
     expect(has({ bias: 'vgs', vgs: 4, rd: 10 }, /continuous rating|dissipates/)).toBe(true);
-    expect(run({ solveFor: 'gate', id: 1 }).error).toMatch(/more than V_DD/);
-    expect(run({ solveFor: 'rd', r2: 10e3 }).error).toMatch(/not above V_th/);
-    expect(run({ solveFor: 'rd', vds: 11.9 }).error).toMatch(/out of reach/);
+    expect(run({ solveFor: 'gate', id: 1 }).error).toBe('The drain current (1 A) through the drain and source resistors (197 Ω) would need 197 V, more than the supply voltage (12 V).');
+    expect(run({ solveFor: 'rd', r2: 10e3 }).error).toBe('The gate voltage (119 mV) is not above the threshold voltage (2.1 V), so no drain current flows.');
+    expect(run({ solveFor: 'rd', vds: 11.9 }).error).toBe('Drain–source voltage (11.9 V) cannot be reached: even with a 0 Ω drain resistor it is at most 10.5 V.');
   });
   it('every example computes; the first equals the defaults; preset edits fall back to Custom', () => {
     expect(def.examples![0].state).toEqual(def.defaults());
@@ -132,4 +132,35 @@ describe('MOSFET operating point — warnings, examples, fuzz', () => {
     expect(fuzz(def, 400, 2024)).toBeGreaterThan(50);
     expect(fuzz(def, 300, 5, (s, rnd) => Object.assign(s, { vdd: 1 + 30 * rnd(), vgs: 5 * rnd(), r1: 1e3 * 1e4 ** rnd(), r2: 1e3 * 1e4 ** rnd(), rd: 1e4 * rnd(), rs: 1e3 * rnd(), id: 1e-4 * 1e3 ** rnd(), vds: 0.1 + 10 * rnd(), vth: 0.5 + 3 * rnd(), gfs: 0.01 * 1e3 ** rnd(), idG: 1e-3 * 1e3 ** rnd(), lambda: 0.05 * rnd() }))).toBeGreaterThan(120);
   });
+});
+
+describe('MOSFET operating point — errors (style guide §5b)', () => {
+  const cases: [Partial<FetState>, string][] = [
+    [{ solveFor: 'gate', id: 1 }, 'The drain current (1 A) through the drain and source resistors (197 Ω) would need 197 V, more than the supply voltage (12 V).'],
+    [{ solveFor: 'rd', r2: 10e3 }, 'The gate voltage (119 mV) is not above the threshold voltage (2.1 V), so no drain current flows.'],
+    [{ solveFor: 'rd', vds: 11.9 }, 'Drain–source voltage (11.9 V) cannot be reached: even with a 0 Ω drain resistor it is at most 10.5 V.'],
+    [{ solveFor: 'gate', bias: 'vgs', id: 1000, rd: 0, form: 'k', k: 1e-6 }, 'The gate–source voltage would have to be 83.3 MV, more than this page handles (100 V).'],
+    [{ solveFor: 'id', bias: 'vgs', vgs: 100, rd: 0, form: 'k', k: 1e5 }, 'The drain current would be 110 MA, more than this page handles (1 kA).'],
+    [{ form: 'point', vgsPt: 1 }, "The point's gate voltage (1 V) must be above the threshold voltage (2.1 V)."],
+    [{ form: 'gfs', gfs: 0 }, 'Transconductance must be more than 0.'],
+    [{ form: 'k', k: 0 }, 'Transconductance parameter must be more than 0.'],
+    [{ vdd: 0 }, 'Supply voltage must be more than 0.'],
+    [{ vth: 0 }, 'Threshold voltage must be more than 0.'],
+    [{ lambda: -1 }, 'Channel-length mod. cannot be negative.'],
+    [{ rd: -1 }, 'Drain resistor cannot be negative.'],
+    [{ bias: 'divider', rs: -1 }, 'Source resistor cannot be negative.'],
+    [{ bias: 'divider', r1: 0 }, 'Gate resistor to V_DD must be more than 0.'],
+    [{ bias: 'divider', solveFor: 'id', r2: 0 }, 'Gate resistor to ground must be more than 0.'],
+    [{ solveFor: 'gate', id: 0 }, 'Drain current must be more than 0 when it is the target.'],
+    [{ solveFor: 'rd', vds: 0 }, 'Drain–source voltage must be more than 0 when it is the target.'],
+    [{ vth: Number.NaN }, 'Threshold voltage is not a number.'],
+    [{ solveFor: 'x' as never }, 'Unknown solve-for choice "x".'],
+  ];
+  for (const [p, msg] of cases)
+    it(msg, () => {
+      const r = run(p);
+      expect(r.ok).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    });
 });

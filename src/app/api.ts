@@ -115,7 +115,7 @@ export function createApi(shell: Shell) {
         title: c.title,
         calculators: c.calcs
           .filter((x) => !o.status || (o.status === 'ready') === !!x.load)
-          .map((x) => ({ id: x.id, title: x.title, status: x.load ? 'ready' : 'planned', blurb: x.blurb || undefined, versions: x.versions?.map((v) => ({ id: v.id, label: v.versionLabel })) })),
+          .map((x) => ({ id: x.id, title: x.title, status: x.load ? 'ready' : 'planned', blurb: x.blurb || undefined, opens: x.aliasOf, versions: x.versions?.map((v) => ({ id: v.id, label: v.versionLabel })) })),
       })).filter((c) => c.calculators.length);
     },
 

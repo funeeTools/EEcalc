@@ -1,6 +1,7 @@
 /** DC motor speed — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem } from '@/core/calc/types';
+import { InputError, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { RPM, motorFigures, operatingPoint, torqueFor, voltageFor, windingResistance, type MotorParams } from './model';
@@ -57,7 +58,7 @@ const fields: FieldSpec[] = [
     title: 'Motor (datasheet)',
     note: 'Give K_t or K_v (click ◎ on the green one to switch); the other is calculated.',
     fields: [
-      { kind: 'number', key: 'r', symbol: 'R', label: 'Terminal resistance', unit: 'Ω', min: 1e-4, max: 1e5, help: 'Winding plus brush resistance between the terminals, as specified at 25 °C. The winding temperature below scales it.' },
+      { kind: 'number', key: 'r', symbol: 'R', label: 'Terminal resistance', unit: 'Ω', min: 1e-4, max: 1e5, limitNote: 'Every winding has some resistance; it is what limits the stall current.', help: 'Winding plus brush resistance between the terminals, as specified at 25 °C. The winding temperature below scales it.' },
       {
         kind: 'number', key: 'k', symbol: 'K_t', label: 'Torque constant', units: U_KT, unitKey: 'kUnit', min: 1e-6, max: 100, solvable: true,
         solvedWhen: (_s, root) => !kGiven(root), onSolve: (_s, root) => (root.kForm = 'kv'), onUnsolve: (_s, root) => (root.kForm = 'k'),
@@ -97,16 +98,29 @@ const charItems = (valid: boolean, items: ResultItem[]): ResultItem[] =>
 const fmtRpm = (w: number) => `${(w / RPM).toFixed(Math.abs(w / RPM) < 100 ? 2 : 0)} rpm`;
 const fmtT = (t: number) => si(t, 'N·m', 4);
 
+const ID = 'motor/dc-motor-speed';
+const NAME: Record<string, string> = { v: 'Supply voltage', r: 'Terminal resistance', k: 'Torque constant', kv: 'Speed constant', i0: 'No-load current', tL: 'Load torque', n: 'Speed', tW: 'Winding temperature' };
+const MOTOR_EQ = { eq: 'V = K × ω + R × (I₀ + T_L / K)' };
+
 export function compute(st: MotorState): CalcReport {
-  for (const k of ['v', 'r', 'k', 'kv', 'i0', 'tL', 'n', 'tW'] as const) {
-    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new Error(`${k} must be a finite number.`);
+  try {
+    return run(st);
+  } catch (e) {
+    return { ...errorReport(ID, e), solveFor: st.solveFor };
   }
-  if (!(st.r > 0)) throw new Error('Terminal resistance must be > 0.');
-  if (st.i0 < 0) throw new Error('No-load current must be ≥ 0.');
+}
+
+function run(st: MotorState): CalcReport {
+  for (const k of ['v', 'r', 'k', 'kv', 'i0', 'tL', 'n', 'tW'] as const) {
+    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new InputError(`${NAME[k]} is not a number.`, [`${NAME[k]} needs a finite number. Take the motor values from its datasheet.`]);
+  }
+  if (!(st.r > 0)) throw new InputError('Terminal resistance must be more than 0.', ['Every winding has some resistance, and it is what limits the stall current (V / R). Take it from the datasheet or measure it between the terminals with the shaft held.']);
+  if (st.i0 < 0) throw new InputError('No-load current cannot be negative.', ['The no-load current is what the motor draws spinning with nothing on the shaft, to overcome its own friction: 0 A or more. Enter 0 for an ideal motor.']);
   const k = st.kForm === 'kv' ? 1 / st.kv : st.k;
-  if (!(k > 0) || !Number.isFinite(k)) throw new Error(st.kForm === 'kv' ? 'Speed constant must be > 0.' : 'Torque constant must be > 0.');
+  if (!(k > 0) || !Number.isFinite(k))
+    throw new InputError(`${st.kForm === 'kv' ? 'Speed constant' : 'Torque constant'} must be more than 0.`, ['The torque constant is the torque per amp, and the speed constant (its inverse) the speed per volt. A motor with no torque constant makes no torque and no back-EMF. Take it from the datasheet.']);
   const rHot = windingResistance(st.r, st.tW);
-  if (!(rHot > 0)) throw new Error('Winding temperature gives a non-positive resistance.');
+  if (!(rHot > 0)) throw new InputError(`The winding temperature (${String(st.tW).replace('-', '−')} °C) is too low for this resistance model.`, ['Copper resistance is scaled linearly with temperature (about 0.4 % per kelvin), and that line reaches zero near −235 °C. Enter a temperature of −60 °C or more.']);
 
   const s: MotorState = { ...st };
   const warnings: string[] = [];
@@ -117,15 +131,21 @@ export function compute(st: MotorState): CalcReport {
     s.v = voltageFor(k, rHot, s.i0, s.n, s.tL);
     if (s.v < 0) {
       // Stop here: a negative supply is outside the model's input range, and the characteristic at V < 0 is meaningless.
-      return {
-        calc: 'motor/dc-motor-speed', ok: true, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' },
-        results: [{ key: 'v', label: 'Supply voltage', value: null, unit: 'V', display: '—', symbol: 'V', primary: true, solved: true, note: `would need ${si(s.v, 'V', 3)}` }],
-        graphs: [], tables: [], notes: [],
-        warnings: [`A negative supply (${si(s.v, 'V', 3)}) would be needed: the load torque alone drives the shaft faster than ${fmtRpm(s.n)}. Lower the speed target, brake the load, or check the sign of T_L.`],
-      };
+      if (s.n < 0)
+        return failReport(ID, `A negative speed (${fmtRpm(s.n).replace('-', '−')}) needs a negative supply (${si(s.v, 'V', 3)}).`, [
+          'The supply must cover the back-EMF, which rises with speed, plus the voltage the current drops across the winding:',
+          MOTOR_EQ,
+          'A DC motor only runs backwards when its supply is reversed, and this page takes the supply as a positive voltage. To fix it, enter the speed as a positive number (the motor turning forwards).',
+        ], { solveFor: s.solveFor });
+      return failReport(ID, `The load torque (${fmtT(s.tL)}) alone drives the shaft faster than ${fmtRpm(s.n)}, so the supply would have to be negative (${si(s.v, 'V', 3)}).`, [
+        'The supply must cover the back-EMF, which rises with speed, plus the voltage the current drops across the winding:',
+        MOTOR_EQ,
+        `A negative load torque is an overhauling load: it pushes the shaft round by itself. Here it pushes hard enough that, to hold only ${fmtRpm(s.n)}, the motor would have to brake it, which needs a reversed supply of ${si(s.v, 'V', 3)}.`,
+        'To fix it, raise the speed target, add a brake, or check the sign of the load torque (positive for a load the motor drives).',
+      ], { solveFor: s.solveFor });
     }
   }
-  if (!(s.v >= 0)) throw new Error('Supply voltage must be ≥ 0.');
+  if (!(s.v >= 0)) throw new InputError('Supply voltage cannot be negative.', ['This page takes the voltage at the motor terminals in the forward direction, 0 V or more. Enter the voltage as a positive number.']);
   const m: MotorParams = { v: s.v, r: rHot, k, i0: s.i0 };
   if (s.solveFor === 'tL') s.tL = torqueFor(m, s.n);
   const op = operatingPoint(m, s.tL);
@@ -179,7 +199,7 @@ export function compute(st: MotorState): CalcReport {
   ];
 
   const report: CalcReport = {
-    calc: 'motor/dc-motor-speed',
+    calc: ID,
     ok: true,
     solveFor: s.solveFor,
     status,
@@ -246,8 +266,8 @@ function graphs(m: MotorParams, fig: ReturnType<typeof motorFigures>, tL: number
 }
 
 export const def: CalcDef<MotorState> = {
-  id: 'motor/dc-motor-speed',
-  version: '0.1.0',
+  id: ID,
+  version: '0.1.1',
   method:
     'Steady-state permanent-magnet DC motor: V = IR + Kω, T = K(I − I₀), K_t = K_e (SI), K_v = 1/K; no-load speed, stall, max power at half stall torque, max efficiency (1 − √(I₀/I_A))² (maxon “Key information” formulae; Hughes & Drury, Electric Motors and Drives, ch. 3). R scaled to the winding temperature (copper 0.393 %/K). Solve-for uses the exact linear inverses.',
   fields,

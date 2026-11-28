@@ -107,15 +107,41 @@ describe('switcher ripple — solve round trips', () => {
 
 describe('switcher ripple — limits and warnings', () => {
   it('topology checks are input errors', () => {
-    expect(() => run({ topo: 'buck', vout: 15 })).toThrow(/steps down/);
-    expect(() => run({ topo: 'boost', vout: 5 })).toThrow(/steps up/);
+    expect(run({ topo: 'buck', vout: 15 }).error).toBe('Output voltage (15 V) must be lower than the input voltage (12 V) for a buck converter.');
+    const b = run({ topo: 'boost', vout: 5 });
+    expect(b.error).toBe('Output voltage (5 V) must be higher than the input voltage (12 V) for a boost converter.');
+    expect(b.errorDetail?.length).toBeGreaterThan(1);
+  });
+  it('input checks have a short message and an explanation', () => {
+    const cases: [Partial<RippleState>, string][] = [
+      [{ vin: 0 }, 'Input voltage must be more than 0.'],
+      [{ tr: 0 }, 'Current transition time must be more than 0.'],
+      [{ nOut: 0 }, 'Number of output capacitors must be 1 or more.'],
+      [{ biasIn: 120 }, 'Input capacitance retained at DC bias (120 %) must be more than 0 % and at most 100 %.'],
+      [{ esrOut: -1 }, 'Output capacitor ESR cannot be negative.'],
+      [{ cIn: 0 }, 'Input capacitance must be more than 0.'],
+      [{ solveFor: 'cIn', dvIn: 0 }, 'Input ripple must be more than 0.'],
+      [{ l: NaN }, 'Inductance is not a number.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    }
   });
   it('floors give NO SOLUTION with the reason', () => {
     const r = run({ solveFor: 'cOut', dvOut: 0.1e-3 });
-    expect(r.status?.tone).toBe('fail');
-    expect(r.warnings[0]).toMatch(/ESR and ESL alone/);
+    expect(r.ok).toBe(false);
+    expect(r.status?.text).toBe('NO SOLUTION');
+    expect(r.error).toMatch(/^The capacitor ESR and ESL alone give more output ripple \(\S+ mV\) than the target \(100 µV\)\.$/);
+    expect(r.errorDetail?.length).toBeGreaterThan(1);
     const e = run({ solveFor: 'esrOut', dvOut: 1e-3 });
-    expect(e.warnings[0]).toMatch(/zero ESR/);
+    expect(e.error).toMatch(/^No ESR gets the output ripple below \S+ mV: the capacitance and ESL alone give more than the target \(1 mV\)\.$/);
+    expect(e.errorDetail?.join(' ')).toMatch(/zero ESR/);
+    const any = run({ solveFor: 'esrIn', dvIn: 1e3 });
+    expect(any.error).toBe('Any ESR up to 100 Ω keeps the input ripple below the target (1 kV): the ESR does not limit this design.');
+    const big = run({ cOut: 1e-12, iout: 1000, l: 1e-9, fsw: 1e3 });
+    expect(big.error).toMatch(/ripple would be more than 1 MV/);
   });
   it('DCM, clamped t_tr, large ripple and ESL-dominated output warn or note', () => {
     expect(run({ iout: 0.1 }).warnings.some((w) => /DCM/.test(w))).toBe(true);
@@ -142,7 +168,7 @@ describe('switcher ripple — review regressions (2026-11-26)', () => {
     const r = run({ ...p, solveFor: 'esrOut', dvOut: 37.8e-3 });
     expect(r.status?.tone).not.toBe('fail');
     expect(val(run({ ...p, esrOut: val(r, 'esrOut') }), 'dvOut') / 37.8e-3).toBeCloseTo(1, 6);
-    expect(run({ ...p, solveFor: 'esrOut', dvOut: 0.5 * m }).warnings[0]).toMatch(/No ESR gets below/);
+    expect(run({ ...p, solveFor: 'esrOut', dvOut: 0.5 * m }).error).toMatch(/^No ESR gets the output ripple below/);
   });
   it('buck → boost → buck restores Vout (remembered per topology)', async () => {
     const { runCompute } = await import('@/core/calc/page');
@@ -205,7 +231,7 @@ describe('switcher ripple — fuzz (runCompute)', () => {
       const snap = JSON.stringify(s2);
       const r = runCompute(def, s2);
       expect(r.error ?? '', snap).not.toMatch(/is outside the range this input accepts/);
-      if (!r.ok) continue;
+      if (!r.ok) continue; // NO SOLUTION is ok: false since 0.1.1 (§5b errors), so fewer states count
       ok++;
       for (const x of r.results) {
         if (typeof x.value === 'number') expect(Number.isFinite(x.value), `${snap} ${x.key}`).toBe(true);
@@ -223,6 +249,6 @@ describe('switcher ripple — fuzz (runCompute)', () => {
       const r2 = runCompute(def, structuredClone(s2));
       for (const x of r.results.filter((y) => y.primary && typeof y.value === 'number')) expect(Math.abs(val(r2, x.key) - (x.value as number))).toBeLessThanOrEqual(1e-7 * Math.abs(x.value as number) + 1e-18);
     }
-    expect(ok).toBeGreaterThan(150);
+    expect(ok).toBeGreaterThan(60);
   });
 });

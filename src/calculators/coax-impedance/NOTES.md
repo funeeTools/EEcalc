@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `rf/coax-impedance` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-coax-impedance.test.ts`
+**Id:** `rf/coax-impedance` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-coax-impedance.test.ts`
 
 ## Purpose and scope
 Z₀, C′, L′, velocity factor, delay, wavelength, conductor and dielectric loss, and the TE₁₁ single-mode limit of a round coaxial line from D, d and εr. Solve for Z₀, D, d or εr. Dielectric presets and nominal cable presets (RG-58/U, RG-58C, RG-174, RG-213, LMR-400-style, RG-59, RG-6, RG-402, RG-405).
@@ -44,3 +44,4 @@ Not covered: braided or foil shield loss, stranded-conductor loss, breakdown vol
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-22, cross-section diagram 2026-11-22, mode-switch fixes 2026-11-23 (no-solution, preset bounce).
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).

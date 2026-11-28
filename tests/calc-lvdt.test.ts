@@ -199,10 +199,28 @@ describe('LVDT: warnings at the limits', () => {
   it('phase error above ~8° (1 % loss)', () => expect(run({ phase: 10 }).warnings.some((w) => w.includes('phase error'))).toBe(true));
   it('calibration point too near null', () => expect(run({ solveFor: 'sens', x: 1e-3, vout: 0.012 }).warnings.some((w) => w.includes('null'))).toBe(true));
   it('impossible calibration and bad inputs return errors', () => {
-    expect(run({ solveFor: 'sens', x: 0 }).ok).toBe(false);
-    expect(run({ solveFor: 'sens', x: 0.01, vout: -0.1 }).ok).toBe(false);
-    expect(run({ phase: 90 }).ok).toBe(false);
-    expect(run({ vex: 0 }).ok).toBe(false);
+    const err = (p: Partial<LvdtState>, msg: string) => {
+      const r = run(p);
+      expect(r.ok).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    };
+    err({ solveFor: 'sens', x: 0 }, 'Displacement cannot be zero when solving for the sensitivity.');
+    err({ solveFor: 'sens', x: 0.01, vout: -0.1 }, 'The output (−100 mV) and the displacement (10 mm) have opposite signs.');
+    err({ phase: 90 }, 'Phase error (90°) must be less than 90° either way.');
+    err({ vex: 0 }, 'Excitation must be more than 0.');
+    err({ fs: 0 }, 'Range must be more than 0.');
+    err({ fex: 0 }, 'Frequency must be more than 0.');
+    err({ gain: 0 }, 'Gain must be more than 0.');
+    err({ vref: 0 }, 'ADC range must be more than 0.');
+    err({ bits: 1 }, 'ADC bits (1) must be 2 to 32.');
+    err({ lin: -1 }, 'Linearity cannot be negative.');
+    err({ noise: -1 }, 'Noise cannot be negative.');
+    err({ sens: 0 }, 'Sens. (mV/V) must be more than 0.');
+    err({ vex: NaN }, 'Excitation is not a number.');
+    err({ solveFor: 'x' as never, vout: 1000 }, 'The displacement would be 83.33 m, more than the largest value this calculator accepts (2000 mm).');
+    err({ solveFor: 'x' as never, vout: -1000 }, 'The displacement would be −83.33 m, less than the smallest value this calculator accepts (−2000 mm).');
+    err({ solveFor: 'q' as never }, 'Unknown solve-for choice "q".');
   });
   it('no warnings for the default design', () => expect(run({}).warnings).toEqual([]));
 });
@@ -226,8 +244,8 @@ describe('LVDT: review fixes', () => {
   it('UX: a zero calibration reading says the sensitivity cannot be determined', () => {
     const r = run({ solveFor: 'sens', x: 0.01, vout: 0 });
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/0 V/);
-    expect(r.error).not.toMatch(/opposite signs/);
+    expect(r.error).toBe('Output cannot be zero when solving for the sensitivity.');
+    expect(r.errorDetail?.join(' ')).toMatch(/sensitivity of zero/);
   });
   it('OUT OF RANGE: solved S = 1e12 and x = 10 Gm are refused', () => {
     const s = run({ solveFor: 'sens', vex: 1e-3, x: 1e-6, vout: 1000 });
@@ -257,8 +275,8 @@ describe('LVDT: second review', () => {
   it('the sensitivity refusal states its limits in mV/V/mm (solve S with x = 20 mm, V_out = 1 nV)', () => {
     const r = run({ solveFor: 'sens', x: 20e-3, vout: 1e-9 });
     expect(r.status?.text).toBe('OUT OF RANGE');
-    expect(r.error).toMatch(/0\.0001 mV\/V\/mm … 10000 mV\/V\/mm/);
-    expect(r.error).not.toMatch(/\d mm …/);
+    expect(r.error).toBe('The sensitivity would be 1.667e-8 mV/V/mm, less than the smallest value this calculator accepts (0.0001 mV/V/mm).');
+    expect(r.errorDetail?.join(' ')).toMatch(/0\.0001 mV\/V\/mm to 10000 mV\/V\/mm/);
   });
   it('the row reads “Sens. (mV/V)” with a /mm, /mil or /in dropdown, and old saved unit keys fall back to /mm', () => {
     const f = def.fields.flatMap((x) => (x.kind === 'section' ? x.fields : [])).find((x) => x.kind === 'number' && x.key === 'sens')!;

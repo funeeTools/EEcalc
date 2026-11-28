@@ -65,12 +65,13 @@ describe('thermal vias — solve round trips', () => {
   it('the N scan stops at the pad’s fit limit', () => {
     const r = run({ solveFor: 'n', theta: 10 });
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/at most 16 vias/);
+    expect(r.error).toBe('The board thermal resistance asked for (10.00 K/W) is out of reach: the most vias that fit the pad (16) give 11.75 K/W.');
+    expect(r.errorDetail?.length).toBeGreaterThan(1);
   });
   it('a target below what any count reaches is reported', () => {
     const r = run({ solveFor: 'n', theta: 0.01 });
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/out of reach within this pad/);
+    expect(r.error).toMatch(/^The board thermal resistance asked for \(0.01000 K\/W\) is out of reach/);
     expect(run({ solveFor: 'n', theta: 400 }).notes[0]).toMatch(/One via already meets/);
   });
 });
@@ -117,8 +118,8 @@ describe('thermal vias — physics', () => {
 describe('thermal vias — warnings', () => {
   it('does not fit, tight pitch, aspect ratio, thin plating, small pad note', () => {
     const has = (p: Partial<ThermalViaState>, re: RegExp) => run(p).warnings.some((w) => re.test(w));
-    expect(run({ n: 30 }).error).toMatch(/do not fit/);
-    expect(run({ pitch: 0.25e-3 }).error).toMatch(/would overlap/);
+    expect(run({ n: 30 }).error).toBe('30 vias do not fit the pad at this pitch: at most 16 do.');
+    expect(run({ pitch: 0.25e-3 }).error).toBe('The pitch (250 µm) must be larger than the drill (300 µm), or neighbouring holes overlap.');
     expect(has({ pitch: 0.4e-3, n: 4 }, /Pitch .* under 1\.5× the drill/)).toBe(true);
     expect(has({ d: 0.15e-3, h: 2.4e-3, pitch: 0.5e-3 }, /Aspect ratio/)).toBe(true);
     expect(has({ t: 15e-6 }, /below the IPC-6012 minimum/)).toBe(true);
@@ -196,4 +197,30 @@ describe('thermal vias — examples', () => {
       expect(r.warnings, ex.id).toEqual([]);
     }
   });
+});
+
+describe('thermal vias — errors (style guide §5b)', () => {
+  const cases: [Partial<ThermalViaState>, string | RegExp][] = [
+    [{ solveFor: 'n', d: 5e-3 }, /^The drill \(5 mm\) is larger than the pad \(.*\), so no via fits\.$/],
+    [{ solveFor: 'n', t: 0.2e-3 }, 'The plating (200 µm) is too thick for the drill (300 µm): it would fill the hole.'],
+    [{ solveFor: 'd', t: 150e-6, pitch: 0.2e-3 }, /^No drill fits: it must be more than twice the plating \(300 µm\) and less than the pitch and the pad \(200 µm\)\.$/],
+    [{ solveFor: 'd', theta: 1e-4 }, /^No drill from .* to .* brings 9 vias down to the board thermal resistance asked for/],
+    [{ solveFor: 'd', theta: 1e6 }, /^Every drill from .* to .* already gives less than the board thermal resistance asked for/],
+    [{ t: 0.2e-3 }, 'The plating (200 µm) is too thick for the drill (300 µm): it would fill the hole.'],
+    [{ nCu: 60, tCu: 100e-6 }, 'The copper layers (60 × 100 µm) are as thick as the board (1.6 mm).'],
+    [{ n: 2.5 }, 'Number of vias must be a whole number of 1 or more (not 2.5).'],
+    [{ kFill: 0 }, 'Fill conductivity must be more than 0.'],
+    [{ p: -1 }, 'Power through the pad cannot be negative.'],
+    [{ solveFor: 'n', theta: 0 }, 'Board thermal resistance must be more than 0.'],
+    [{ h: NaN }, 'Board thickness is not a number.'],
+    [{ kLam: 1e-9, kCu: 1e-9, kFill: 1e-9 }, /^The board thermal resistance \(.*\) is outside the 0.0001 to 10 million K\/W this calculator accepts\.$/],
+  ];
+  for (const [p, msg] of cases)
+    it(String(msg), () => {
+      const r = run(p);
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      if (typeof msg === 'string') expect(r.error).toBe(msg);
+      else expect(r.error).toMatch(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    });
 });

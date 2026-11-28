@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `general/delta-wye-conversion` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-delta-wye.test.ts`
+**Id:** `general/delta-wye-conversion` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-delta-wye.test.ts`
 
 ## Purpose and scope
 Δ→Y and Y→Δ conversion, for resistors or for series R+L+C branches at one frequency (complex impedances). The page includes a balanced check (Z_Y = Z_Δ/3), a terminal-pair equivalence check, and a drawing of both networks with nodes A/B/C. Four-terminal bridges and the whole-bridge solve are out of scope; the theory points to converting one triangle at a time.
@@ -53,3 +53,4 @@
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: Δ↔Y for resistors and R–L–C impedances at one frequency, with equivalence and balanced checks.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).

@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/pcb-crosstalk` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-pcb-crosstalk.test.ts`
+**Id:** `pcb/pcb-crosstalk` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-pcb-crosstalk.test.ts`
 
 ## Purpose and scope
 Near-end (NEXT) and far-end (FEXT) crosstalk between two parallel traces, microstrip or centred stripline, from coupled-line L and C, for a given gap, height, coupled length and rise time. Solve options: crosstalk (analysis), minimum gap for a budget, longest coupled run for a budget; the budget applies to NEXT or FEXT. Graphs: crosstalk vs spacing in dB (with the 1/(1+(D/H)²) rule of thumb, labelled as such), victim near- and far-end waveforms, crosstalk vs length with L_sat. Table of gap needed for 0.5–10 % budgets. Drawing: top view above a cross-section.
@@ -42,3 +42,4 @@ Not covered: strongly coupled victim loading (weak-coupling formulas), multiple 
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-24, reviewed 2026-11-24 (delay bug, stripline band, drawing, any-gap), fixed 2026-11-24.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).

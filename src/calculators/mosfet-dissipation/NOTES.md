@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `power/mosfet-power-dissipation` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-mosfet-dissipation.test.ts`
+**Id:** `power/mosfet-power-dissipation` · **Version:** 0.1.3 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-mosfet-dissipation.test.ts`
 
 ## Purpose and scope
 Losses and junction temperature of one MOSFET in a hard-switched converter leg (buck high side, boost low side, or the synchronous rectifier), with max current / max f_sw / required R_θ solves.
@@ -54,3 +54,5 @@ Not covered: logic-level load switches and relay drivers (`general/transistor-sw
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: conduction, gate-charge switching, C_oss, Q_rr, dead-time and gate losses with T_J-dependent R_DS(on); solves T_J, max I, max f_sw, required R_θJA / R_θSA.
 - 0.1.1 (2026-11-27) — thermal ladder drawn inside the shared "Thermal circuit" frame (style guide §7a); the junction node moved 8 px down to clear its caption. User request: thermal circuits always in a light grey dashed box labelled "Thermal circuit".
+- 0.1.2 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); the no-solution cases are now errors with the old results hidden, instead of a warning beside stale results.
+- 0.1.3 (2026-11-28) — thermal circuit redrawn with the shared `thermalLadder()` (style guide §7a): shaded frame on the right, heat source at the bottom, ambient air at the top (user decision 2026-11-28).

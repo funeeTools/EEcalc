@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `general/inductor-energy` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-inductor-energy.test.ts`
+**Id:** `general/inductor-energy` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-inductor-energy.test.ts`
 
 ## Purpose and scope
 - E = ½LI² and λ = LI.
@@ -59,6 +59,8 @@ Out of scope: core loss, L-versus-I curves, converter ripple (buck-converter pag
 - ◎ t in a never-reached state solved L and errored. Now solves V.
 - The E12 table skipped 33 µH (bracket rounding). Now uses nearestE.
 - The clamp label overflowed the right edge. Now "clamp / value".
+- 2026-11-28: I_sat = 0 through the API (which skips field limits) showed a saturation margin of “Infinity % of 0 A” → I_sat ≤ 0 is an input error.
 
 ## Changelog
 - 0.1.0 (2026-11-26): first release. ½LI², λ, RL ramp time, turn-off into a coil or switch clamp, I_sat check, solve L/I/V.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: I_sat = 0 (via the API) gave an infinite saturation margin.

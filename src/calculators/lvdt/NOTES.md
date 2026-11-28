@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `sensor/lvdt-sensitivity` (directory `lvdt`) · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-lvdt.test.ts` (the circuit is drawn in `index.ts`; there is no `diagram.ts`)
+**Id:** `sensor/lvdt-sensitivity` (directory `lvdt`) · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-lvdt.test.ts` (the circuit is drawn in `index.ts`; there is no `diagram.ts`)
 
 ## Purpose and scope
 LVDT output voltage, displacement or sensitivity from sensitivity in mV/V per length, excitation and displacement, with demodulation, gain, ADC code and quantisation/noise resolution. Linearity is a ± band in % of full range. It does not model temperature drift or the sensor's own frequency response.
@@ -46,3 +46,4 @@ LVDT output voltage, displacement or sensitivity from sensitivity in mV/V per le
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed and fixed 2026-11-23 (zero reading, units, error graph, example credit), second review fixes 2026-11-23 (refusal units, unit row), mode-switch harness 2026-11-23 (diagram unit).
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation), limit note on the phase error.

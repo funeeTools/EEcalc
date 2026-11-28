@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `antenna/horn-antenna` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-horn-antenna.test.ts`
+**Id:** `antenna/horn-antenna` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-horn-antenna.test.ts`
 
 ## Purpose and scope
 Pyramidal, E-plane sectoral and H-plane sectoral horns on the Balanis aperture model: gain, E/H beamwidths, aperture efficiency, an optimum-gain design for a target gain, and the length for a target gain; the length may be given as axial L or as apex distances ρ₁, ρ₂. Corrugated, dual-mode and ridged horns are not covered. Waveguide-feed cutoffs live on `rf/waveguide-cutoff`.
@@ -17,7 +17,7 @@ Pyramidal, E-plane sectoral and H-plane sectoral horns on the Balanis aperture m
 ## Deliberate choices — ask before changing
 - **A horn-type switch goes back to analysis** of the dimensions entered, because a gain target set for one type may be unreachable for another. (builder, harness 2026-11-23)
 - **A standard feed larger than the aperture scales the horn** (a₁, b₁, L, ρ) instead of a red error; a feed that fits leaves the horn alone. At 10 GHz a WR-650 horn is overmoded and the beam splits; the warnings say so. (builder, harness 2026-11-23)
-- **Gain field range is ±150 dBi and ρ up to 1000 km** (1e6 m), widened after the review so that out-of-box analyses are not refused (the 100 MHz default would be −20.7 dBi); a 0 dBi design target gives a clear "no solution". (builder, 2026-11-23)
+- **Gain field range is ±150 dBi and ρ up to 1000 km** (1e6 m), widened after the review so that out-of-box analyses are not refused (the 100 MHz default would be −20.7 dBi); a 0 dBi design target gives a clear "no solution" error. (builder, 2026-11-23)
 - **Theory states which c gives which Balanis numbers:** Balanis' χ = 11.1157 and p_e = 27.29 cm use c = 3e8; the page (exact c) shows 11.1154 and 27.26 cm. (reviewer note, builder fix, 2026-11-23)
 - **The diagram marks ρ₁/ρ₂ green when solved** (design mode). Aperture efficiency appears once, with at most 5 result cards. (reviewer, 2026-11-23)
 - **Length for a target gain** keeps the aperture and searches L; if several lengths give the target (very short horns ripple) the longest is returned (theory states this).
@@ -42,3 +42,4 @@ Pyramidal, E-plane sectoral and H-plane sectoral horns on the Balanis aperture m
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed and fixed 2026-11-23 (ranges, theory note, diagram tone, duplicate card), mode-switch harness fixes 2026-11-23 (feed scaling, type switch).
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); NO SOLUTION is now a real error instead of a warning beside blank results.

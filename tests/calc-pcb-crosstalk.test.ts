@@ -152,10 +152,38 @@ describe('pcb crosstalk — solve-for', () => {
     const sf = run({ solveFor: 's', metric: 'fext', topo: 'stripline' });
     expect(sf.ok).toBe(true);
     expect(sf.notes.join(' ')).toMatch(/zero in a homogeneous stripline/);
-    expect(run({ solveFor: 'len', xt: 20 }).error).toMatch(/saturates/);
-    expect(run({ solveFor: 's', xt: 1e-4, len: 1 }).error).toMatch(/no gap in range/);
+    expect(run({ solveFor: 'len', xt: 20 }).error).toBe('Near-end crosstalk at this gap never exceeds 8.45 %, below the budget (20.0 %), so any coupled length meets it.');
+    expect(run({ solveFor: 's', xt: 1e-4, len: 1 }).error).toBe('Even the widest gap this page covers (8 mm) leaves 0.0557 % near-end crosstalk, above the 0.000100 % budget.');
     const t = solveGap({ ...def.defaults(), solveFor: 's' }, 0.02);
     expect(t.ok).toBe(true);
+  });
+  it('every failure path gives the §5b short message and a Notes explanation', () => {
+    const cases: [Partial<XtState>, string][] = [
+      [{ w: 0 }, 'Trace width must be more than 0.'],
+      [{ h: 0 }, 'Height to plane must be more than 0.'],
+      [{ tr: 0 }, 'Rise time must be more than 0.'],
+      [{ v: 0 }, 'Aggressor swing must be more than 0.'],
+      [{ v: NaN }, 'Aggressor swing is not a number.'],
+      [{ t: -1e-6 }, 'Copper thickness cannot be negative.'],
+      [{ er: 0.5 }, 'Permittivity (0.5) must be at least 1.'],
+      [{ solveFor: 'xt', s: 0 }, 'Edge gap must be more than 0.'],
+      [{ solveFor: 'xt', len: 0 }, 'Coupled length must be more than 0.'],
+      [{ solveFor: 's', xt: 0 }, 'Crosstalk must be more than 0 %.'],
+      [{ w: 1e-6 }, 'The trace width (1 µm) is far too small for the height to the plane (200 µm).'],
+      [{ topo: 'stripline', t: 0.1e-3, h: 0.1e-3 }, 'The copper (100 µm) is too thick for the height to the planes (100 µm).'],
+      [{ topo: 'microstrip', t: 1e-3 }, 'The copper (1 mm) is thicker than the height to the plane (200 µm).'],
+      [{ solveFor: 'xt', s: 0.05 }, 'The edge gap (50 mm) is far too large for the height to the plane (200 µm).'],
+      [{ solveFor: 'len', metric: 'fext', topo: 'stripline' }, 'A stripline has no far-end crosstalk, so the far-end budget does not limit the coupled length.'],
+      [{ solveFor: 'len', metric: 'fext', topo: 'microstrip', xt: 60 }, 'The far-end budget (60.0 %) is more than far-end crosstalk can ever reach (50 % of the swing).'],
+      [{ solveFor: 'len', tr: 1e-6 }, 'The coupled length would be 20.66 m, more than the 10 m this page accepts.'],
+      [{ solveFor: 'len', xt: 1e-9 }, 'The coupled length would be 10.33 pm, less than the 1 µm this page accepts.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length, r.error).toBeGreaterThan(0);
+    }
   });
   it('warnings: strong coupling, KJ range, modal spread', () => {
     expect(run({ s: 0.02e-3 }).warnings.join(' ')).toMatch(/Strong coupling/);

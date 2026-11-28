@@ -1,7 +1,7 @@
 /** Angle unit converter — calculator definition (inputs, report). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport } from '@/core/calc/types';
 import type { FieldSpec, NumberField } from '@/core/form/form';
 import { type AngleUnit, convert, fromDms, norm180, norm360, quadrant, referenceAngle, toDms, trig } from './model';
 
@@ -109,8 +109,8 @@ const fields: FieldSpec[] = [
     fields: [
       { kind: 'select', key: 'dmsSign', label: 'Sign', options: [{ value: 1, label: '+ (positive)' }, { value: -1, label: '− (negative)' }], enabled: (_s, root) => root.given === 'dms', help: 'Sign of the whole angle (so −0° 30′ can be written). Editable when DMS is the input.' },
       { kind: 'number', key: 'dmsD', symbol: 'D', label: 'Degrees', suffix: '°', integer: true, min: 0, max: LIM * 360, ...asInput('dms'), help: 'Whole degrees (no sign; use the Sign row).' },
-      { kind: 'number', key: 'dmsM', symbol: 'M', label: 'Minutes', suffix: '′', integer: true, min: 0, max: 59, ...asInput('dms'), help: 'Whole arcminutes, 0–59.' },
-      { kind: 'number', key: 'dmsS', symbol: 'S', label: 'Seconds', suffix: '″', min: 0, max: 59.999999999, ...asInput('dms'), help: 'Arcseconds, 0 to just under 60, decimals allowed.' },
+      { kind: 'number', key: 'dmsM', symbol: 'M', label: 'Minutes', suffix: '′', integer: true, min: 0, max: 59, limitNote: '60 minutes make one degree, so the minutes run from 0 to 59; carry 60′ into the degrees.', ...asInput('dms'), help: 'Whole arcminutes, 0–59.' },
+      { kind: 'number', key: 'dmsS', symbol: 'S', label: 'Seconds', suffix: '″', min: 0, max: 59.999999999, limitNote: '60 seconds make one minute, so the seconds stay below 60; carry 60″ into the minutes.', ...asInput('dms'), help: 'Arcseconds, 0 to just under 60, decimals allowed.' },
     ],
   },
 ];
@@ -144,23 +144,24 @@ export function dmsText(d: { sign: number; d: number; m: number; s: number }): s
 const deg360 = (v: number) => [10, 15, 17].map((d) => fmtNum(v, d)).find((t) => t !== '360') ?? '359.99999999999994';
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 30, −1.5 or 2e-3.`]);
   return v;
 }
 
 /** The input angle in degrees, from whichever unit is given. */
 export function inputDegrees(s: AngleState): number {
   if (s.given === 'dms') {
-    const d = finite('DMS degrees', s.dmsD);
-    const m = finite('DMS minutes', s.dmsM);
-    const sec = finite('DMS seconds', s.dmsS);
-    if (d < 0 || m < 0 || sec < 0) throw new Error('Degrees, minutes and seconds must be ≥ 0; set the sign with the Sign row.');
-    if (m >= 60) throw new Error('Minutes must be below 60 (carry 60′ into the degrees).');
-    if (sec >= 60) throw new Error('Seconds must be below 60 (carry 60″ into the minutes).');
-    if (s.dmsSign !== 1 && s.dmsSign !== -1) throw new Error('DMS sign must be +1 or −1.');
+    const d = finite('Degrees', s.dmsD);
+    const m = finite('Minutes', s.dmsM);
+    const sec = finite('Seconds', s.dmsS);
+    const DMS = 'In degrees, minutes and seconds each field counts up to 60 of the next smaller one: 1° = 60′ and 1′ = 60″, like hours, minutes and seconds on a clock.';
+    if (d < 0 || m < 0 || sec < 0) throw new InputError('Degrees, minutes and seconds cannot be negative.', [DMS, 'The three fields hold the size of the angle; its direction is set by the Sign row, so a negative angle is entered as − with positive fields.']);
+    if (m >= 60) throw new InputError(`Minutes (${m}) must be below 60.`, [DMS, `To fix it, carry each 60′ into the degrees: ${m}′ is ${Math.floor(m / 60)}° ${+(m % 60).toPrecision(10)}′.`]);
+    if (sec >= 60) throw new InputError(`Seconds (${sec}) must be below 60.`, [DMS, `To fix it, carry each 60″ into the minutes: ${sec}″ is ${Math.floor(sec / 60)}′ ${+(sec % 60).toPrecision(10)}″.`]);
+    if (s.dmsSign !== 1 && s.dmsSign !== -1) throw new InputError('The sign must be + or −.', ['Choose + or − in the Sign row.']);
     return fromDms({ sign: s.dmsSign, d, m, s: sec });
   }
-  if (!UNITS.includes(s.given)) throw new Error(`Unknown input unit "${String(s.given)}".`);
+  if (!UNITS.includes(s.given)) throw new InputError(`Unknown input unit "${String(s.given)}".`, ['Type the angle into the row of the unit you have; the other rows are then calculated.']);
   return convert(finite(NAME[s.given], s[s.given]), s.given, 'deg');
 }
 
@@ -175,7 +176,11 @@ export function compute(st: AngleState): CalcReport {
 function run(s: AngleState): CalcReport {
   const deg = inputDegrees(s);
   const turns = deg / 360;
-  if (Math.abs(turns) > LIM * (1 + 1e-12)) throw new Error(`The angle is limited to ±${LIM.toExponential(0)} turns.`);
+  if (Math.abs(turns) > LIM * (1 + 1e-12))
+    throw new InputError(`The angle (${fmtNum(turns, 12).replace('-', '−')} turns) is more than this calculator accepts (1 000 000 turns either way).`, [
+      'An angle this large is almost always a typing slip. The calculator stops at a million turns so that the fraction of a turn left after removing the whole turns, which sets the direction, the quadrant and the sine and cosine, stays precise.',
+      'To fix it, subtract whole turns first (only the remainder matters for the direction).',
+    ]);
   // Convert from the given unit directly (one exact ratio), not via degrees, so 1 rad → 57.29577951…° and back is exact.
   const val = (u: AngleUnit) => (s.given === 'dms' ? convert(deg, 'deg', u) : convert(s[s.given], s.given, u));
   const v = Object.fromEntries(UNITS.map((u) => [u, s.given === u ? s[u] : val(u)])) as Record<AngleUnit, number>;
@@ -219,7 +224,7 @@ function run(s: AngleState): CalcReport {
   ];
   report.summary = `${fmtNum(v.deg)}° = ${fmtNum(v.rad)} rad = ${dmsStr} · input in ${s.given === 'dms' ? 'DMS' : NAME[s.given].toLowerCase()}`;
   if (Math.abs(turns) > 1e4) report.warnings.push(`The angle is ${fmtNum(Math.abs(turns), 4)} turns: reducing it to 0–360° costs about ${Math.max(1, Math.round(Math.log10(Math.abs(turns))))} significant digits of the input. Enter the angle already reduced if you need the last digits of the normalised value.`);
-  if (t.tan == null) report.notes.push('tan θ is undefined at odd multiples of 90° (cos θ = 0).');
+  if (t.tan == null) report.notes.push('tan θ is not defined at odd multiples of 90° (cos θ = 0).');
   if (s.given !== 'dms' && dms.s !== Number(dms.s.toFixed(6))) report.notes.push('Seconds are shown to 6 decimals (≈ 5 pico-degrees); the full value is in the Seconds field.');
   report.notes.push('Mils are NATO mils (6400 per turn). One true milliradian is 1/1000 rad (6283.19 per turn): use radians in mrad for that.');
   report.details = { turns, ...v, dms, norm360: n360, norm180: n180, ...t };
@@ -265,7 +270,7 @@ function sync(s: AngleState): void {
 
 export const def: CalcDef<AngleState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method: 'Each unit is an exact fraction of a turn (360°, 2π rad, 400 gon, 21 600′, 1 296 000″, 6400 NATO mil): BIPM SI Brochure 9th ed. Table 8; ISO 80000-3:2019; US Army FM 3-25.26 ch. 6 (mils).',
   fields,
   defaults,

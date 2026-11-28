@@ -1,6 +1,7 @@
 /** Decoupling capacitor bank vs target impedance — calculator definition. DOM-free. */
 
-import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
+import type { CalcDef, CalcReport, ErrorDetailItem, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
+import { InputError, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_CAP, U_FREQ, U_IND, U_LEN_PCB, U_OHM, withDefault } from '@/core/unitsets';
@@ -182,23 +183,40 @@ function logspace(a: number, b: number, n: number): number[] {
   return Array.from({ length: n }, (_, i) => a * (b / a) ** (i / (n - 1)));
 }
 
+const ID = 'pcb/decoupling-capacitor';
+const TOP_LABEL: Record<string, string> = { v: 'Supply voltage', ripple: 'Allowed ripple', dI: 'Transient current', fLo: 'Band from', fHi: 'Band to', h: 'Depth to planes', dv: 'Via diameter', s: 'Via spacing', len: 'Pad-to-via trace', w: 'Trace width', cp: 'Plane capacitance', lsp: 'Spreading inductance' };
+const GROUP_LABEL: Record<string, string> = { n: 'count', c: 'capacitance', esr: 'ESR', esl: 'ESL' };
+const need = (ok: boolean, msg: string, ...detail: ErrorDetailItem[]) => {
+  if (!ok) throw new InputError(msg, detail);
+};
+const TARGET = 'The target impedance is the largest impedance the supply may have, seen from the load, so that the transient current does not move the rail by more than the allowed ripple:';
+const TARGET_EQ = { eq: 'Z_t = V × ripple / ΔI' };
+
 export function compute(st: DecapState): CalcReport {
   for (const k of ['v', 'ripple', 'dI', 'fLo', 'fHi', 'h', 'dv', 's', 'len', 'w', 'cp', 'lsp'] as const)
-    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new Error(`${k} must be a finite number.`);
-  if (!Array.isArray(st.groups) || !st.groups.length) throw new Error('Add at least one capacitor group.');
+    need(typeof st[k] === 'number' && Number.isFinite(st[k]), `${TOP_LABEL[k]} is not a number.`, `${TOP_LABEL[k]} needs a finite number, such as 1 or 0.5 (in the box’s unit).`);
+  need(Array.isArray(st.groups) && st.groups.length > 0, 'Add at least one capacitor group.', 'The bank is made of groups of identical capacitors. Click “+ Add capacitor group” and enter the count, value, ESR and ESL of each.');
   for (const [i, g] of st.groups.entries()) {
-    for (const k of ['n', 'c', 'esr', 'esl'] as const) if (typeof g[k] !== 'number' || !Number.isFinite(g[k])) throw new Error(`Group ${i + 1}: ${k} must be a finite number.`);
-    if (!(g.c > 0) || !(g.esr > 0) || g.esl < 0) throw new Error(`Group ${i + 1}: C and ESR must be > 0, ESL ≥ 0.`);
-    if (!(g.n >= 1) || !Number.isInteger(g.n)) throw new Error(`Group ${i + 1}: the count must be a whole number ≥ 1.`);
+    for (const k of ['n', 'c', 'esr', 'esl'] as const) need(typeof g[k] === 'number' && Number.isFinite(g[k]), `The ${GROUP_LABEL[k]} in group ${i + 1} is not a number.`, `Enter the ${GROUP_LABEL[k]} of the capacitors in group ${i + 1} as a finite number.`);
+    need(g.c > 0, `The capacitance in group ${i + 1} must be more than 0.`, 'Enter the capacitance of one part in the group, such as 100 nF. A part of 0 F does nothing.');
+    need(g.esr > 0, `The ESR in group ${i + 1} must be more than 0.`, 'Every real capacitor has some series resistance, typically 2–50 mΩ for a ceramic part. It sets how deep each resonance dip and how high each peak between them is, so the model needs it: take it from the impedance curve in the datasheet.');
+    need(g.esl >= 0, `The ESL in group ${i + 1} cannot be negative.`, 'The ESL is the part’s own series inductance, about 0.25–1 nH for a ceramic chip. Inductance cannot be negative; use 0 to leave it out.');
+    need(g.n >= 1 && Number.isInteger(g.n), `The count in group ${i + 1} must be a whole number of 1 or more (not ${g.n}).`, 'A group holds whole capacitors: 1, 2, 3 … To remove a group, use its remove button.');
   }
-  if (!['zt', 'dI', 'n'].includes(st.solveFor)) throw new Error('solveFor must be zt, dI or n.');
+  need(['zt', 'dI', 'n'].includes(st.solveFor), `Unknown solve-for choice "${String(st.solveFor)}".`, 'Click ◎ beside the transient current or a group’s count to choose what to solve for.');
   const s: DecapState = { ...st, groups: st.groups.map((g) => ({ ...g })) };
-  if (!(s.v > 0 && s.ripple > 0)) throw new Error('V and ripple must be > 0.');
-  if (s.solveFor !== 'dI' && !(s.dI > 0)) throw new Error('ΔI must be > 0.');
-  if (!(s.fLo > 0) || !(s.fHi > s.fLo)) throw new Error(`The band must run upwards: f_lo (${si(s.fLo, 'Hz', 3)}) below f_hi (${si(s.fHi, 'Hz', 3)}).`);
-  if (!(s.h > 0 && s.dv > 0 && s.w > 0) || s.len < 0) throw new Error('Mounting dimensions must be > 0 (trace length ≥ 0).');
-  if (!(s.s > s.dv)) throw new Error(`The via spacing (${si(s.s, 'm', 3)}) must exceed the via diameter (${si(s.dv, 'm', 3)}).`);
-  if (s.cp < 0 || s.lsp < 0) throw new Error('Plane C and spreading L must be ≥ 0.');
+  need(s.v > 0, 'Supply voltage must be more than 0.', 'Enter the rail voltage the bank decouples, such as 1.0 V or 3.3 V. The allowed ripple is a percentage of it.', TARGET_EQ);
+  need(s.ripple > 0, 'Allowed ripple must be more than 0.', 'The allowed ripple is how far the rail may move during a load step, in percent of the supply, typically 2–5 %. With 0 % the target impedance would be 0 Ω, which no bank can reach.', TARGET_EQ);
+  if (s.solveFor !== 'dI') need(s.dI > 0, 'Transient current must be more than 0.', 'The transient current is the step in load current the rail must supply, such as 1 A when a processor wakes. With no step the rail does not move and any bank meets the target.', TARGET_EQ);
+  need(s.fLo > 0, 'Band from must be more than 0.', 'The band is the frequency range the capacitors must cover: from where the regulator stops responding (about 10–100 kHz) up to where the package and die take over (about 100 MHz–1 GHz).');
+  need(s.fHi > s.fLo, `The upper band edge (${si(s.fHi, 'Hz', 3)}) must be above the lower band edge (${si(s.fLo, 'Hz', 3)}).`, 'The band runs from “Band from” up to “Band to”. With the upper edge at or below the lower one, there is no band to check.', `To fix it, swap the two values or raise “Band to” above ${si(s.fLo, 'Hz', 3)}.`);
+  need(s.h > 0, 'Depth to planes must be more than 0.', 'This is the depth from the top surface down to the power and ground planes, which sets the via length and so the mounting inductance.');
+  need(s.dv > 0, 'Via diameter must be more than 0.', 'Enter the finished diameter of the vias from the capacitor pads to the planes, such as 0.3 mm.');
+  need(s.w > 0, 'Trace width must be more than 0.', 'This is the width of the trace from each pad to its via. Enter it from the layout (often as wide as the pad).');
+  need(s.len >= 0, 'Pad-to-via trace cannot be negative.', 'This is the length of trace from each pad to its via. Use 0 for vias in the pads.');
+  need(s.s > s.dv, `The via spacing (${si(s.s, 'm', 3)}) must be more than the via diameter (${si(s.dv, 'm', 3)}).`, 'The via spacing is the distance between the centres of the power and ground vias. At a spacing equal to the diameter the two vias would touch and short the planes.', `To fix it, use a spacing above ${si(s.dv, 'm', 3)} (about the pad pitch of the part) or smaller vias.`);
+  need(s.cp >= 0, 'Plane capacitance cannot be negative.', 'This is the capacitance between the power and ground planes themselves, a few nF for a typical board. Use 0 to leave it out.');
+  need(s.lsp >= 0, 'Spreading inductance cannot be negative.', 'This is the inductance of the path through the planes from the capacitors to the load, tens to hundreds of pH. Use 0 to leave it out.');
   const k = Math.min(Math.max(Math.round(Number(s.solveGroup) || 0), 0), s.groups.length - 1);
 
   const warnings: string[] = [];
@@ -216,14 +234,26 @@ export function compute(st: DecapState): CalcReport {
     const passes = (n: number) => worst(s, withN(n), lm).z <= zt;
     if (!passes(N_MAX)) {
       const wz = worst(s, withN(N_MAX), lm);
-      warnings.push(`Even ${N_MAX} capacitors in group ${k + 1} leave ${fmtZ(wz.z)} at ${si(wz.f, 'Hz', 3)}, above Z_t = ${fmtZ(zt)}. ${s.lsp > 0 && 2 * Math.PI * s.fHi * s.lsp > zt ? `The spreading inductance alone is ${fmtZ(2 * Math.PI * s.fHi * s.lsp)} at f_hi: shorten the path to the load or lower f_hi.` : 'Another group (a different value or package) is needed to cover that part of the band.'}`);
-      report.status = { text: 'NO SOLUTION', tone: 'fail' };
-      report.results.push(
-        { key: `groups.${k}.n`, label: `Count of group ${k + 1}`, value: null, display: `> ${N_MAX}`, primary: true, solved: true },
-        // the mounting does not depend on the count: still worth showing
-        { key: 'lMount', label: 'Mounting inductance', value: lm, unit: 'H', display: si(lm, 'H', 3), symbol: 'L_mnt', primary: true },
-      );
-      return report;
+      const zsp = 2 * Math.PI * s.fHi * s.lsp;
+      const tgt = { eq: `Z_t = ${si(s.v, 'V', 3)} × ${+s.ripple.toPrecision(4)} % / ${si(s.dI, 'A', 3)} = ${fmtZ(zt)}` };
+      const floor = s.lsp > 0 && zsp > zt;
+      const fail = floor
+        ? failReport(ID, `The spreading inductance (${si(s.lsp, 'H', 3)}) alone is above the target impedance (${fmtZ(zt)}) at the top of the band, so no number of capacitors can meet it.`, [
+            TARGET,
+            tgt,
+            'The spreading inductance is the path through the planes from the capacitors to the load. It is in series with the whole bank, so adding capacitors does not reduce it, and its impedance rises with frequency:',
+            { eq: `2π × f_hi × L_sp = 2π × ${si(s.fHi, 'Hz', 3)} × ${si(s.lsp, 'H', 3)} = ${fmtZ(zsp)}` },
+            `To fix it, shorten the path to the load (capacitors closer to it, planes closer together), lower the top of the band below ${si(zt / (2 * Math.PI * s.lsp), 'Hz', 3)}, or allow more ripple or a smaller transient current.`,
+          ], { solveFor: s.solveFor })
+        : failReport(ID, `Even ${N_MAX} capacitors in group ${k + 1} cannot bring the bank below the target impedance (${fmtZ(zt)}).`, [
+            TARGET,
+            tgt,
+            `A capacitor is low in impedance only near its own resonance; below it the capacitance and above it the inductance take over. With ${N_MAX} parts in group ${k + 1}, the bank still reaches ${fmtZ(wz.z)} at ${si(wz.f, 'Hz', 3)}, where these parts do not help.`,
+            'To fix it, add a group of a different value to cover that frequency (a smaller value or package for high frequencies, a bulk capacitor for low ones), or solve for the count of another group.',
+          ], { solveFor: s.solveFor });
+      // the mounting does not depend on the count: still worth showing
+      fail.results.push({ key: 'lMount', label: 'Mounting inductance', value: lm, unit: 'H', display: si(lm, 'H', 3), symbol: 'L_mnt', primary: true });
+      return fail;
     }
     // smallest passing count: doubling search, then bisection (adding capacitors of one value lowers the bank
     // impedance across the band; the result is checked against n − 1 below)
@@ -248,11 +278,13 @@ export function compute(st: DecapState): CalcReport {
   if (s.solveFor === 'dI') s.dI = (s.v * s.ripple) / 100 / w0.z;
   s.zt = targetZ(s.v, s.ripple, s.dI);
   const pass = w0.z <= s.zt * (1 + 1e-12);
-  if (s.solveFor === 'dI' && !(s.dI >= 1e-6 && s.dI <= 1e4)) {
-    warnings.push(`The bank’s worst in-band impedance (${fmtZ(w0.z)}) allows a ${si(s.dI, 'A', 3)} step, outside the 1 µA … 10 kA range of the input.`);
-    report.status = { text: 'NO SOLUTION', tone: 'fail' };
-    report.results.push({ key: 'dI', label: 'Largest transient current', value: null, display: '—', primary: true, solved: true });
-    return report;
+  if (s.solveFor === 'dI' && !(s.dI >= 1e-6 * (1 - 1e-9) && s.dI <= 1e4 * (1 + 1e-9))) {
+    const high = s.dI > 1e4;
+    return failReport(ID, `The bank would support a transient current of ${si(s.dI, 'A', 3)}, ${high ? 'more than the largest' : 'less than the smallest'} this page accepts (${high ? '10 kA' : '1 µA'}).`, [
+      'The largest step the bank supports is the one that moves the rail by exactly the allowed ripple across its worst impedance in the band:',
+      { eq: `ΔI = V × ripple / Z_max = ${si(s.v, 'V', 3)} × ${+s.ripple.toPrecision(4)} % / ${fmtZ(w0.z)} = ${si(s.dI, 'A', 3)}` },
+      `An answer this far out usually means a value in the wrong unit: an ESR in Ω instead of mΩ, a capacitance in F instead of µF, or a band edge off by a factor of a thousand. Check the capacitor groups and the band.`,
+    ], { solveFor: s.solveFor, status: 'OUT OF RANGE' });
   }
 
   // ── results
@@ -386,7 +418,7 @@ const solvedGroup = new WeakMap<DecapState, { g: Group | undefined; index: numbe
 
 export const def: CalcDef<DecapState> = {
   id: 'pcb/decoupling-capacitor',
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Target impedance Z_t = V·ripple/ΔI (Smith et al. 1999); each capacitor a series R-L-C with its ESL plus a mounting inductance from the pad traces (Hammerstad–Jensen microstrip in air over the plane) and the via pair (two-wire loop (μ₀h/π)·acosh(s/d_v), Paul 2010; Smith & Bogatin 2017); groups in parallel, then the spreading inductance, in parallel with the plane capacitance; worst |Z| in the band by grid + golden-section search; the count of one group solved as the smallest integer meeting Z_t.',
   fields,

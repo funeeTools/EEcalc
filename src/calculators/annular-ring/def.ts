@@ -1,7 +1,7 @@
 /** Padstack & annular ring — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import { brent } from '@/core/calc/solve';
-import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, type TableSpec, emptyReport, errorReport } from '@/core/calc/types';
+import { type CalcDef, type CalcReport, type ErrorDetailItem, type GraphSpec, type ResultItem, type TableSpec, InputError, emptyReport, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_LEN_PCB, U_ROUGH } from '@/core/unitsets';
@@ -135,15 +135,19 @@ const um = (x: number) => (Math.abs(x) < 1e-3 ? `${(x * 1e6).toFixed(Math.abs(x)
 const pct = (x: number) => `${(x * 100).toFixed(1)} %`;
 const deg = (rad: number) => `${((rad * 180) / Math.PI).toFixed(0)}°`;
 
-function num(name: string, v: unknown, strict = true): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
-  if (strict ? !(v > 0) : !(v >= 0)) throw new Error(`${name} must be ${strict ? '> 0' : '≥ 0'}.`);
+function num(name: string, v: unknown, strict = true, why = ''): number {
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 0.25 mm or 100.`]);
+  if (strict ? !(v > 0) : !(v >= 0)) throw new InputError(strict ? `${name} must be more than 0.` : `${name} cannot be negative.`, [why || `${name} is a size on the board, so it must be ${strict ? 'more than 0' : '0 or more'}.`]);
   return v;
 }
 
-function fail(msg: string, s: RingState): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
+/** No answer for these (valid) inputs: short message + Notes explanation (style guide §5b). */
+function fail(msg: string, detail: ErrorDetailItem[], s: RingState): CalcReport {
+  return failReport(ID, msg, detail, { solveFor: s.solveFor });
 }
+
+const LAND = 'IPC-2221B sizes the minimum land from the largest hole it must hold: the largest finished hole for the outer layers, the drill for the inner ones. Around it come the required ring on each side and the fabrication allowance for drill wander and misregistration:';
+const LAND_EQ = { eq: 'D_min = a + 2b + c' };
 
 /** Minimum pads for a finished hole (external from the largest finished hole, internal from the drill). */
 export function minPads(fhs: number, tol: number, allow: number, rq: Requirement, c: number): { ext: number; int: number; aExt: number; aInt: number } {
@@ -170,19 +174,19 @@ export function compute(st: RingState): CalcReport {
 function run(st: RingState): CalcReport {
   const s: RingState = { ...st };
   const k = s.solveFor;
-  if (!['ratio', 'pad', 'fhs'].includes(k)) throw new Error('solveFor must be ratio, pad or fhs.');
-  if (!REQ_OPTIONS.some((o) => o.value === s.req)) throw new Error('Unknown requirement.');
-  if (k !== 'ratio') num('Target pad / minimum', s.ratio);
-  if (k !== 'fhs') num('Finished hole', s.fhs);
-  if (k !== 'pad') num('Pad diameter', s.pad);
-  num('Hole tolerance', s.tol, false);
-  num('Drill allowance', s.allow, false);
-  num('Fab allowance', s.c, false);
-  num('Mask expansion', s.maskExp, false);
-  num('Board thickness', s.h);
+  if (!['ratio', 'pad', 'fhs'].includes(k)) throw new InputError(`Unknown solve-for choice "${String(k)}".`, ['Click ◎ beside the pad / minimum pad, the pad diameter or the finished hole to choose what to solve for.']);
+  if (!REQ_OPTIONS.some((o) => o.value === s.req)) throw new InputError(`Unknown requirement "${String(s.req)}".`, ['Choose one of the IPC-6012 ring requirements from the list, or Custom.']);
+  if (k !== 'ratio') num('Pad / minimum pad', s.ratio, true, 'When you solve for the pad or the hole, this is the target: 100 % is exactly the IPC minimum land, more gives margin.');
+  if (k !== 'fhs') num('Finished hole', s.fhs, true, 'A plated hole needs a diameter: the finished size after plating, such as 0.25 mm for a via.');
+  if (k !== 'pad') num('Pad diameter', s.pad, true, 'A pad of zero diameter has no copper around the hole.');
+  num('Hole tolerance (+)', s.tol, false, 'The hole tolerance is how much larger than nominal the finished hole may come out, as a positive amount (such as 0.05 mm). Use 0 for none.');
+  num('Drill allowance', s.allow, false, 'The drill allowance is how much larger the drill is than the finished hole (twice the plating plus a margin, such as 0.1 mm).');
+  num('Fab allowance', s.c, false, 'The fabrication allowance covers drill wander and misregistration: 0.25 mm for level B. Use 0 only for an ideal board.');
+  num('Mask expansion', s.maskExp, false, 'The mask expansion is how much larger the solder-mask opening is than the pad on each side, typically 0.05 mm.');
+  num('Board thickness', s.h, true, 'The board thickness sets the aspect ratio of the hole. Enter it, such as 1.6 mm.');
   if (s.req === 'custom') {
-    num('External ring', s.bExt, false);
-    num('Internal ring', s.bInt, false);
+    num('Ring, external', s.bExt, false, 'The ring is the copper left between the hole and the pad edge. Enter 0 to allow tangency.');
+    num('Ring, internal', s.bInt, false, 'The ring is the copper left between the drill and the pad edge. Enter 0 to allow tangency.');
   }
   const rq = requirement(s);
   const gov = (fhs: number) => {
@@ -193,21 +197,43 @@ function run(st: RingState): CalcReport {
 
   if (k === 'pad') {
     s.pad = tgt * gov(s.fhs);
-    if (!(s.pad >= 50e-6 && s.pad <= 20e-3)) return fail(`The pad would be ${fLen(s.pad)}, outside the 0.05–20 mm field range.`, s);
+    if (!(s.pad >= 50e-6 && s.pad <= 20e-3)) {
+      const big = s.pad > 20e-3;
+      return fail(`The pad would be ${fLen(s.pad)}, ${big ? 'more' : 'less'} than the ${big ? '20 mm' : '50 µm'} this page accepts.`, [
+        LAND,
+        { eq: `D = ${pct(tgt)} × ${fLen(gov(s.fhs))} = ${fLen(s.pad)}` },
+        big ? 'A pad this large usually means the target ratio or the hole was typed with the wrong unit or prefix. Check them.' : 'A pad this small usually means the target ratio was typed far too low (100 % is the minimum land). Check it.',
+      ], s);
+    }
   } else if (k === 'fhs') {
     // the governing minimum pad grows with the hole: find the finished hole whose minimum pad × ratio = D
     const g = (fhs: number) => tgt * gov(fhs) - s.pad;
     const lo = 20e-6;
     const hi = 10e-3;
-    if (g(lo) > 0) return fail(`Even a ${fLen(lo)} hole needs a pad of ${fLen(tgt * gov(lo))} (at ${pct(tgt)} of the minimum): the fab allowance and ring alone exceed the ${fLen(s.pad)} pad. Enlarge the pad or choose a tighter producibility level.`, s);
-    if (g(hi) < 0) return fail(`Every finished hole up to ${fLen(hi)} fits the ${fLen(s.pad)} pad at ${pct(tgt)} of the minimum: the pad is far larger than any hole needs. Check the pad and the ratio.`, s);
+    if (g(lo) > 0)
+      return fail(`The pad (${fLen(s.pad)}) is too small for even the smallest hole (${fLen(lo)}) at ${pct(tgt)} of the minimum land.`, [
+        LAND,
+        { eq: `${pct(tgt)} × D_min(${fLen(lo)}) = ${fLen(tgt * gov(lo))} > D = ${fLen(s.pad)}` },
+        `The rings and the fabrication allowance alone take more than the pad. To fix it, use a pad of at least ${fLen(tgt * gov(lo))}, a tighter producibility level (smaller fabrication allowance), or a lower target ratio.`,
+      ], s);
+    if (g(hi) < 0)
+      return fail(`Every finished hole up to ${fLen(hi)} fits the pad (${fLen(s.pad)}) at ${pct(tgt)} of the minimum land.`, [
+        LAND,
+        `Even a ${fLen(hi)} hole, the largest this page accepts, needs only ${fLen(tgt * gov(hi))} of pad at this ratio, so no hole makes the ${fLen(s.pad)} pad exactly ${pct(tgt)} of its minimum.`,
+        'The pad is far larger than any hole needs: check the pad diameter and its unit, and the target ratio.',
+      ], s);
     s.fhs = brent(g, lo, hi, 1e-15);
   }
   const mp = minPads(s.fhs, s.tol, s.allow, rq, s.c);
   const dMin = Math.max(mp.ext, mp.int);
   const ratio = s.pad / dMin;
   if (k === 'ratio') {
-    if (!(ratio >= 1e-5 && ratio <= 1e4)) return fail(`Pad / minimum = ${pct(ratio)} is outside the field range.`, s);
+    if (!(ratio >= 1e-5 && ratio <= 1e4))
+      return fail(`The pad (${fLen(s.pad)}) is ${pct(ratio)} of the minimum land (${fLen(dMin)}), outside the 0.001 % to 1 000 000 % this page shows.`, [
+        LAND,
+        LAND_EQ,
+        'A ratio this extreme usually means the pad or the hole was typed with the wrong unit or prefix. Check them.',
+      ], s);
     s.ratio = ratio * 100;
   }
   return report(s, rq, mp, dMin);
@@ -334,7 +360,7 @@ function graphs(s: RingState, rq: Requirement, mp: ReturnType<typeof minPads>, d
 
 export const def: CalcDef<RingState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Minimum land D = a + 2b + c (IPC-2221B §9.1.1): a = largest finished hole (external) or drill (internal), b from IPC-2221B Table 9-2 / IPC-6012 Class 3 (50 µm external, 25 µm internal), c from Table 9-1 by producibility level (0.4 / 0.25 / 0.2 mm). Classes that accept breakout (IPC-6012 Class 2: 90°, Class 1: 180°) from the exact geometry of a hole offset c/2 in a round pad. Pad and largest hole solved on the same equations.',
   fields,

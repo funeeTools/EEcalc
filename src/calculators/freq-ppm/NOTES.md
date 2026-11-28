@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `general/frequency-ppm-tolerance` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-freq-ppm.test.ts`
+**Id:** `general/frequency-ppm-tolerance` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-freq-ppm.test.ts`
 
 ## Purpose and scope
 - A converter: an offset given as ppm, Hz, % or an actual frequency, with the other three computed.
@@ -50,3 +50,4 @@ Load-capacitance pulling lives on `general/crystal-load-capacitance`.
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: ppm/Hz/%/f converter, initial + temperature + ageing error budget with drift, and UART/USB link check.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).

@@ -1,7 +1,7 @@
 /** Common-mode choke — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { abs, arg } from '@/core/math/complex';
 import { si } from '@/core/units';
@@ -99,7 +99,7 @@ const fields: FieldSpec[] = [
     fields: [
       { kind: 'number', key: 'cp', symbol: 'C_p', label: 'Winding C', units: U_CAP, unitKey: 'cpUnit', min: 0, max: 1e-6, help: 'Winding capacitance: effective capacitance across the common-mode impedance. From a data-sheet self-resonance f_r: C_p = 1/((2πf_r)²L). 0 = none.' },
       { kind: 'number', key: 'rp', symbol: 'R_p', label: 'Core loss R', units: withDefault(U_OHM, 'kΩ'), unitKey: 'rpUnit', optional: true, zeroHint: 'lossless', min: 1, max: 1e9, help: 'Core loss resistance: core loss as a resistor across L; it equals the peak |Z| at self-resonance on the data-sheet curve. Leave blank for a lossless choke.' },
-      { kind: 'number', key: 'leak', symbol: 'L_lk/L', label: 'Leakage', suffix: '%', min: 0, max: 50, help: 'Leakage as data sheets measure it: one winding with the other shorted, as a percentage of L. About 0.5–2 % for sectional toroid windings, much less for bifilar.' },
+      { kind: 'number', key: 'leak', symbol: 'L_lk/L', label: 'Leakage', suffix: '%', min: 0, max: 50, limitNote: 'Leakage is the share of the winding inductance the other winding does not couple to: real chokes are 0.5–2 %, and above 50 % the windings are barely coupled.', help: 'Leakage as data sheets measure it: one winding with the other shorted, as a percentage of L. About 0.5–2 % for sectional toroid windings, much less for bifilar.' },
       { kind: 'number', key: 'rdc', symbol: 'R_dc', label: 'DC resistance', units: withDefault(U_OHM, 'mΩ'), unitKey: 'rdcUnit', min: 0, max: 1e3 },
     ],
   },
@@ -154,9 +154,26 @@ const fDb = (d: number) => `${d.toFixed(2)} dB`;
 export const fAL = (al: number) => (al >= 1e-6 ? `${+(al * 1e6).toPrecision(4)} µH/N²` : `${+(al * 1e9).toPrecision(4)} nH/N²`);
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 4.7m, 10 or 150k.`]);
   return v;
 }
+
+const AL_EXPLAIN = 'Each winding\'s inductance is set by the core and the turns: the inductance factor A_L (from the core data sheet) times the turns squared:';
+const AL_EQ = { eq: 'L = A_L × N²' };
+const WHY_POS: Record<string, string> = {
+  'Inductance per winding': 'The common-mode inductance is what blocks common-mode noise; a choke with none does nothing. Data sheets quote it per winding, typically 0.1–50 mH.',
+  'Turns per winding': 'Each winding needs at least one turn round the core to couple to it.',
+  'Inductance factor': 'The inductance factor A_L is the core\'s inductance per turn squared, from its data sheet: about 1–20 µH/N² for high-permeability ferrite toroids.',
+  'Core loss resistance': 'The core loss resistance models the core\'s losses as a resistor across the inductance; it equals the peak impedance at self-resonance on the data-sheet curve. Leave the box blank for a lossless choke.',
+  'Common-mode source impedance': 'Insertion loss compares the noise reaching the load with and without the choke, so it needs real source and load impedances: 50 Ω for CISPR 17, 25 Ω common mode for a LISN.',
+  'Common-mode load impedance': 'Insertion loss compares the noise reaching the load with and without the choke, so it needs real source and load impedances: 50 Ω for CISPR 17, 25 Ω common mode for a LISN.',
+  'Differential-mode source impedance': 'Insertion loss compares the noise reaching the load with and without the choke, so it needs real source and load impedances: 50 Ω for CISPR 17, 100 Ω differential for a LISN.',
+  'Differential-mode load impedance': 'Insertion loss compares the noise reaching the load with and without the choke, so it needs real source and load impedances: 50 Ω for CISPR 17, 100 Ω differential for a LISN.',
+  Frequency: 'The choke\'s impedance and insertion loss are worked out at this frequency. At 0 Hz an inductor has no impedance; conducted-emission bands start at 150 kHz.',
+  'Core area': 'The core area A_e is the magnetic cross-section from the core data sheet; the flux density is the flux divided by it. Leave the box blank to skip the flux check.',
+  'Flux limit': 'The flux limit is the peak flux density you allow in the core, kept below saturation: MnZn ferrite saturates near 0.35–0.45 T at 100 °C.',
+};
+const notNegative = (name: string, why: string) => new InputError(`${name} cannot be negative.`, [why]);
 
 export function compute(st: ChokeState): CalcReport {
   try {
@@ -172,29 +189,56 @@ function run(st: ChokeState): CalcReport {
   const s: ChokeState = { ...st };
   const k = s.solveFor;
   const pos = (name: string, v: unknown) => {
-    if (!(finite(name, v) > 0)) throw new Error(`${name} must be > 0.`);
+    if (!(finite(name, v) > 0)) throw new InputError(`${name} must be more than 0.`, [WHY_POS[name] ?? `${name} must be a positive number.`]);
   };
   for (const key of ['l', 'n', 'al'] as const) if (key !== k) pos(LABEL[key], s[key]);
-  if (!(finite('Winding capacitance', s.cp) >= 0)) throw new Error('Winding capacitance must be ≥ 0.');
-  if (s.rp != null) pos('Parallel loss resistance', s.rp);
-  if (!(finite('Leakage', s.leak) >= 0 && s.leak < 100)) throw new Error('Leakage must be 0 … <100 % of L.');
-  if (!(finite('DC resistance', s.rdc) >= 0)) throw new Error('DC resistance must be ≥ 0.');
-  for (const key of ['zsCm', 'zlCm', 'zsDm', 'zlDm'] as const) pos('Source and load impedances', s[key]);
+  if (!(finite('Winding capacitance', s.cp) >= 0)) throw notNegative('Winding capacitance', 'The winding capacitance is the stray capacitance across each winding, which sets the self-resonance; it is 0 or more (typically a few pF). Enter 0 to leave it out.');
+  if (s.rp != null) pos('Core loss resistance', s.rp);
+  if (!(finite('Leakage', s.leak) >= 0 && s.leak < 100))
+    throw new InputError(`Leakage (${s.leak} %) must be at least 0 % and below 100 %.`, ['Leakage is the share of each winding\'s inductance that the other winding does not couple to, measured with the other winding shorted. It lies between 0 % (perfect coupling) and 100 % (no coupling at all); real chokes are 0.5–2 %.']);
+  if (!(finite('DC resistance', s.rdc) >= 0)) throw notNegative('DC resistance', 'The DC resistance is the copper resistance of one winding, from the data sheet; it is 0 or more (typically a few mΩ to an ohm).');
+  const ZNAME = { zsCm: 'Common-mode source impedance', zlCm: 'Common-mode load impedance', zsDm: 'Differential-mode source impedance', zlDm: 'Differential-mode load impedance' } as const;
+  for (const key of ['zsCm', 'zlCm', 'zsDm', 'zlDm'] as const) pos(ZNAME[key], s[key]);
   pos('Frequency', s.f);
-  if (!(finite('Line current', s.idm) >= 0)) throw new Error('Line current must be ≥ 0.');
-  if (s.icm != null && !(finite('CM current', s.icm) >= 0)) throw new Error('CM current must be ≥ 0.');
+  if (!(finite('Line current', s.idm) >= 0)) throw notNegative('Line current', 'The line current is the rms load current through both windings; enter its size, 0 A or more. It sets the copper loss.');
+  if (s.icm != null && !(finite('CM current', s.icm) >= 0)) throw notNegative('CM current', 'The common-mode current is a peak size, 0 A or more. Leave the box blank to skip the flux check.');
   if (s.ae != null) pos('Core area', s.ae);
-  pos('Allowed flux density', s.bmax);
+  pos('Flux limit', s.bmax);
 
   // ── solve L = A_L·N² for the unknown (closed form, exact inverse)
   if (k === 'l') s.l = s.al * s.n * s.n;
   else if (k === 'n') s.n = Math.sqrt(s.l / s.al);
   else s.al = s.l / (s.n * s.n);
   // never write a solved value outside its field's limits
-  const nope = (msg: string) => ({ ...emptyReport(ID), ok: false, error: msg, solveFor: k, status: { text: 'NO SOLUTION', tone: 'fail' as const } });
-  if (k === 'n' && !(s.n >= 1 - 1e-12 && s.n <= 1e4)) return nope(`L = ${fL(s.l)} on A_L = ${fAL(s.al)} needs N = ${s.n.toPrecision(3)} turns, outside 1–10 000. Choose a core with a different A_L.`);
-  if (k === 'al' && !(s.al >= 1e-10 && s.al <= 1e-3)) return nope(`A_L = ${fAL(s.al)} is outside 0.1 nH … 1 mH per turn²: no practical core. Change N or L.`);
-  if (k === 'l' && !(s.l >= 1e-9 && s.l <= 10)) return nope(`A_L = ${fAL(s.al)} with N = ${+s.n.toPrecision(4)} gives L = ${fL(s.l)}, outside the 1 nH – 10 H range of the inductance field. Check the turns and the A_L unit.`);
+  if (k === 'n' && !(s.n >= 1 - 1e-12 && s.n <= 1e4)) {
+    const few = s.n < 1;
+    return failReport(ID, `The inductance (${fL(s.l)}) needs ${+s.n.toPrecision(3)} turns on this core (${fAL(s.al)}), ${few ? 'less than one turn' : 'more than the 10 000 this calculator accepts'}.`, [
+      AL_EXPLAIN,
+      AL_EQ,
+      { eq: `N = √(L / A_L) = √(${fL(s.l)} / ${fAL(s.al)}) = ${s.n.toPrecision(3)}` },
+      few
+        ? `A winding has at least one turn, and one turn on this core already gives ${fL(s.al)}. To fix it, lower the inductance factor (a core with an A_L of ${fAL(s.l)} or less gives ${fL(s.l)} with one turn or more), or raise the inductance.`
+        : `To fix it, use a core with a higher inductance factor (at least ${fAL(s.l / 1e8)} for 10 000 turns; a few hundred turns is a practical choke), or lower the inductance. Check the A_L unit too: µH/N² or nH/N².`,
+    ], { solveFor: k });
+  }
+  if (k === 'al' && !(s.al >= 1e-10 && s.al <= 1e-3)) {
+    const low = s.al < 1e-10;
+    return failReport(ID, `The inductance factor would have to be ${fAL(s.al)}, ${low ? 'less' : 'more'} than any practical core offers (${low ? '0.1 nH/N²' : '1000 µH/N²'}).`, [
+      AL_EXPLAIN,
+      AL_EQ,
+      { eq: `A_L = L / N² = ${fL(s.l)} / ${+s.n.toPrecision(4)}² = ${fAL(s.al)}` },
+      `Cores range from about 0.1 nH/N² (an air-cored coil) to 1000 µH/N² (the largest high-permeability toroids). To fix it, ${low ? `use fewer turns: ${Math.max(1, Math.floor(Math.sqrt(s.l / 1e-10)))} or fewer` : `use more turns: at least ${Math.ceil(Math.sqrt(s.l / 1e-3))}`}, or change the inductance.`,
+    ], { solveFor: k });
+  }
+  if (k === 'l' && !(s.l >= 1e-9 && s.l <= 10)) {
+    const low = s.l < 1e-9;
+    return failReport(ID, `This core (${fAL(s.al)}) with ${+s.n.toPrecision(4)} turn${s.n === 1 ? '' : 's'} gives an inductance of ${fL(s.l)}, ${low ? 'less than the smallest' : 'more than the largest'} value this calculator accepts (${low ? '1 nH' : '10 H'}).`, [
+      AL_EXPLAIN,
+      AL_EQ,
+      { eq: `L = ${fAL(s.al)} × ${+s.n.toPrecision(4)}² = ${fL(s.l)}` },
+      `Common-mode chokes range from about 1 µH to 100 mH per winding. To fix it, ${low ? 'use more turns or a core with a higher inductance factor' : 'use fewer turns or a core with a lower inductance factor'}, and check the A_L unit: µH/N² or nH/N².`,
+    ], { solveFor: k });
+  }
   return report(s);
 }
 
@@ -326,7 +370,7 @@ function graphs(s: ChokeState, p: ChokeParams, fr: number, zc: ReturnType<typeof
 
 export const def: CalcDef<ChokeState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'L = A_L·N² per winding; coupled-inductor relations L_CM = L(1+k)/2, L_DM = 2L(1−k) with k from the shorted-winding leakage L(1−k²); common-mode impedance as a parallel R–L–C (self-resonance from the winding capacitance); insertion loss of a series impedance between resistive terminations (CISPR 17 definition); CM flux A_L·N·I/A_e. Solve-for in closed form.',
   fields,

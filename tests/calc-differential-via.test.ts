@@ -44,11 +44,11 @@ describe('differential via — review fixes', () => {
     const r = run({ solveFor: 'zdiff', model: 'none', d: 10e-6, p: 20e-3, er: 1 }); // arccosh(2000) → 991 Ω: inside
     expect(r.ok).toBe(true);
     const hi = run({ solveFor: 'zdiff', model: 'shared', d: 10e-6, p: 5e-3, D: 20e-3, er: 1 });
-    if (!hi.ok) expect(hi.error).toMatch(/outside 1–1000 Ω/);
+    if (!hi.ok) expect(hi.error).toMatch(/^These dimensions give a differential impedance of .*, more than this page accepts \(1 kΩ\)\.$/);
     else expect(res(hi, 'zdiff')).toBeLessThanOrEqual(1000);
     const lo = run({ solveFor: 'zdiff', model: 'separate', d: 1e-3, D: 1.001e-3, p: 2e-3, er: 20 });
     expect(lo.ok).toBe(false);
-    expect(lo.error).toMatch(/outside 1–1000 Ω/);
+    expect(lo.error).toBe('These dimensions give a differential impedance of 26.8 mΩ, less than this page accepts (1 Ω).');
   });
 });
 
@@ -126,7 +126,8 @@ describe('differential via — solve-for round trips', () => {
   it('unreachable target reports the reachable range', () => {
     const r = run({ solveFor: 'D', zdiff: 500 });
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/reachable range/);
+    expect(r.error).toMatch(/^No antipad diameter gives the target differential impedance \(500 Ω\): the most any antipad diameter gives here is /);
+    expect(r.errorDetail?.join(' ')).toMatch(/runs from .* to /);
   });
 });
 
@@ -238,5 +239,43 @@ describe('differential via — return-path switches (review regressions)', () =>
     const shown = ps.filter((f: any) => !f.visible || f.visible({ model: 'separate' }, { model: 'separate' }));
     expect(shown).toHaveLength(1);
     expect(shown[0].solvable).toBeFalsy();
+  });
+});
+
+describe('differential via — error messages (style guide §5b)', () => {
+  const err = (p: Partial<DiffViaState>, msg: string) => {
+    const r = run(p);
+    expect(r.ok, msg).toBe(false);
+    expect(r.error).toBe(msg);
+    expect(r.errorDetail?.length, msg).toBeGreaterThan(0);
+  };
+  it('every failure path has a short message and an explanation', () => {
+    err({ model: 'x' as any }, 'Unknown return path "x".');
+    err({ solveFor: 'zdiff', d: 0 }, 'Barrel diameter must be more than 0.');
+    err({ solveFor: 'zdiff', D: 0 }, 'Antipad must be more than 0.');
+    err({ solveFor: 'zdiff', p: NaN }, 'Pitch is not a number.');
+    err({ solveFor: 'zdiff', p: 0 }, 'Pitch must be more than 0.');
+    err({ solveFor: 'd', zdiff: 0 }, 'Differential impedance must be more than 0.');
+    err({ solveFor: 'zdiff', pad: 0 }, 'Pad diameter must be more than 0.');
+    err({ solveFor: 'zdiff', h: 0 }, 'Board thickness must be more than 0.');
+    err({ solveFor: 'zdiff', lUse: -1e-4 }, 'Exit depth cannot be negative.');
+    err({ solveFor: 'zdiff', h: 1.6e-3, lUse: 2e-3 }, 'The exit depth (2 mm) is more than the board thickness (1.6 mm).');
+    err({ solveFor: 'zdiff', backdrill: -1e-4 }, 'Residual stub cannot be negative.');
+    err({ solveFor: 'zdiff', er: 0.5 }, 'Permittivity (0.5) must be at least 1.');
+    err({ solveFor: 'zdiff', tanD: -0.01 }, 'Loss tangent cannot be negative.');
+    err({ solveFor: 'zdiff', zLine: 0 }, 'Trace differential impedance must be more than 0.');
+    err({ solveFor: 'zdiff', f: 0 }, 'Frequency must be more than 0.');
+    err({ solveFor: 'p', model: 'separate', D: 0.6e-3 }, 'With separate antipads the pitch does not change the differential impedance, so it cannot be solved for.');
+    err({ solveFor: 'D', model: 'none' }, 'With no nearby return path the antipad does not change the differential impedance, so it cannot be solved for.');
+    err({ solveFor: 'zdiff', d: 1e-3, p: 0.8e-3 }, 'The pitch (800 µm) must be more than the barrel diameter (1 mm).');
+    err({ solveFor: 'zdiff', model: 'separate', d: 0.3e-3, D: 0.2e-3, p: 1e-3 }, 'The antipad (200 µm) must be larger than the barrel diameter (300 µm).');
+    err({ solveFor: 'zdiff', model: 'shared', d: 0.3e-3, D: 1e-3, p: 1e-3 }, 'The shared antipad (1 mm) does not clear both barrels at this pitch (1 mm).');
+  });
+});
+describe('differential via — regressions 0.1.1', () => {
+  it('solving the antipad with a barrel wider than the pitch names the pitch, not "no antipad gives…"', () => {
+    const r = run({ solveFor: 'D', d: 5e-3, p: 1e-3 });
+    expect(r.error).toBe('The pitch (1 mm) must be more than the barrel diameter (5 mm).');
+    expect(r.errorDetail?.length).toBeGreaterThan(0);
   });
 });

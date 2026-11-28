@@ -1,7 +1,7 @@
 /** Resistor Color Code — calculator definition (decode / encode / SMD, report). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphRef, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport, type ErrorDetailItem } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_OHM } from '@/core/unitsets';
@@ -163,6 +163,7 @@ const fields: FieldSpec[] = [
 ];
 
 const fR = (r: number, d = 4) => si(r, 'Ω', d);
+const PICK_ALL = ['Each digit band is one of the ten digit colours (black 0 … white 9) and the multiplier band one of black ×1 … white ×1G, gold ×0.1, silver ×0.01 or pink ×0.001. Choose a colour in every band box: read from the end away from the tolerance band (usually gold or silver, often set apart).'];
 const BAD_FIN = (v: unknown) => typeof v !== 'number' || !Number.isFinite(v);
 
 export function compute(st: RccState): CalcReport {
@@ -181,15 +182,15 @@ interface Coding {
 
 function run(st: RccState): CalcReport {
   const s: RccState = { ...st };
-  if (![3, 4, 5, 6].includes(Number(s.bands))) throw new Error('Number of bands must be 3, 4, 5 or 6.');
+  if (![3, 4, 5, 6].includes(Number(s.bands))) throw new InputError(`Number of bands must be 3, 4, 5 or 6 (not ${String(s.bands)}).`, ['Through-hole resistors carry 3 bands (2 digits and a multiplier, ±20 %), 4 bands (adds a tolerance band), 5 bands (3 digits, for precision parts) or 6 bands (adds a temperature-coefficient band). Count the bands, including the tolerance band, and pick that number.']);
   s.bands = Number(s.bands) as RccState['bands'];
   const n = nDigits(s.bands);
-  const fail = (msg: string): CalcReport => ({ ...emptyReport(ID), ok: false, error: msg, status: { text: 'NO CODE', tone: 'fail' } });
+  const fail = (msg: string, detail: ErrorDetailItem[]): CalcReport => ({ ...failReport(ID, msg, detail), status: { text: 'NO CODE', tone: 'fail' } });
   const warnings: string[] = [];
   const notes: string[] = [];
   const tolPct = s.bands === 3 ? 20 : s.tol;
-  if (!TOL.some((t) => t.pct === tolPct)) throw new Error('Unknown tolerance.');
-  if (s.bands === 6 && !TCR.some((t) => t.ppm === s.tcr)) throw new Error('Unknown temperature coefficient.');
+  if (!TOL.some((t) => t.pct === tolPct)) throw new InputError(`The tolerance (${String(tolPct)} %) is not one a colour band can show.`, [`The tolerance band has a fixed set of colours (IEC 60062): ${TOL.map((t) => `${t.color} ±${t.pct} %`).join(', ')}. Pick one from the list.`]);
+  if (s.bands === 6 && !TCR.some((t) => t.ppm === s.tcr)) throw new InputError(`The temperature coefficient (${String(s.tcr)} ppm/K) is not one the sixth band can show.`, [`The sixth band gives how much the resistance drifts with temperature, from a fixed set (IEC 60062): ${TCR.map((t) => `${t.color} ${t.ppm} ppm/K`).join(', ')}. Pick one from the list.`]);
 
   let value = s.r;
   let coding: Coding | null = null;
@@ -210,16 +211,16 @@ function run(st: RccState): CalcReport {
   };
 
   if (s.mode === 'decode') {
-    for (const k of ['d1', 'd2', 'd3', 'mult'] as const) if (BAD_FIN(s[k])) throw new Error('Pick a colour for every band.');
+    for (const k of ['d1', 'd2', 'd3', 'mult'] as const) if (BAD_FIN(s[k])) throw new InputError('Pick a colour for every band.', PICK_ALL);
     const digits = n === 3 ? [s.d1, s.d2, s.d3] : [s.d1, s.d2];
-    if (digits.some((d) => !Number.isInteger(d) || d < 0 || d > 9) || !MULT_COLORS[s.mult]) throw new Error('Pick a colour for every band.');
+    if (digits.some((d) => !Number.isInteger(d) || d < 0 || d > 9) || !MULT_COLORS[s.mult]) throw new InputError('Pick a colour for every band.', PICK_ALL);
     coding = bandsOf(digits, s.mult);
     value = coding.value;
     s.r = value;
     if (n === 2 && s.roundedFrom != null && s.roundedFrom > 0 && Math.abs(s.roundedFrom - value) > 1e-9 * value && encodeValue(s.roundedFrom, 2)?.value === value) warnings.push(`${fR(s.roundedFrom, 6)} needs three significant digits: ${s.bands} bands show it rounded to ${fR(value, 4)}. Use 5 or 6 bands to keep the value.`);
     if (s.d1 === 0 && value > 0) warnings.push('The first band is black (0), which makers do not use: you are probably reading the resistor backwards. Start from the other end (the tolerance band is usually gold, silver or set apart).');
   } else if (s.mode === 'encode') {
-    if (BAD_FIN(s.r) || s.r < 0) throw new Error('Enter a resistance ≥ 0.');
+    if (BAD_FIN(s.r) || s.r < 0) throw new InputError(BAD_FIN(s.r) ? 'Resistance is not a number.' : 'Resistance cannot be negative.', ['A resistor’s value is 0 Ω (a zero-ohm jumper, one black band) or more. Type the value to code, such as 4.7k or 220.']);
     if (s.r === 0) {
       value = 0;
       coding = { colors: ['black'], labels: ['0 Ω'], value: 0 };
@@ -251,7 +252,8 @@ function run(st: RccState): CalcReport {
     } else try {
       dec = decodeSmd(s.code);
     } catch (err) {
-      return fail((err as Error).message);
+      if (!(err instanceof InputError)) throw err;
+      return fail(err.message, err.detail);
     }
     if (dec) {
       value = dec.value;
@@ -400,7 +402,7 @@ const D = defaults();
 
 export const def: CalcDef<RccState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method: 'IEC 60062:2016 colour code (digits, multiplier pink ×0.001 … white ×10⁹, tolerance and TCR bands) and SMD markings (3-digit, 4-digit with R as decimal point, EIA-96 index + multiplier letter); standard values checked against the IEC 60063:2015 E6–E192 series.',
   fields,
   defaults,

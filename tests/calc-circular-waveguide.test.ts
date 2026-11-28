@@ -143,10 +143,32 @@ describe('circular waveguide — solve round trips', () => {
     expect(r.ok).toBe(false);
     expect(r.status?.text).toBe('NO SOLUTION');
     expect(r.results).toEqual([]);
+    expect(r.error).toBe('The guide wavelength (10 mm) must be longer than the wavelength in the filling (29.98 mm at 10 GHz).');
+    expect(r.errorDetail?.length).toBeGreaterThan(1);
     const r2 = run({ solveFor: 'a', fc: 1e6 });
-    expect(r2.error).toMatch(/outside 50 µm/);
+    expect(r2.error).toMatch(/^A TE₁₁ cutoff of 1 MHz needs an inner radius of \S+ m, outside the range this calculator accepts \(50 µm to 5 m\)\.$/);
     expect(run({ n: 9 }).ok).toBe(false);
-    expect(run({ m: 0 }).error).toMatch(/Mode indices/);
+    expect(run({ m: 0 }).error).toBe('The mode indices must be whole numbers, the index around from 0 to 7 and the radial index from 1 to 5 (not 1 and 0).');
+  });
+  it('input checks have a short message and an explanation', () => {
+    const cases: [Record<string, unknown>, string][] = [
+      [{ a: 0 }, 'Inner radius must be more than 0.'],
+      [{ f: 0 }, 'Frequency must be more than 0.'],
+      [{ er: 0.5 }, 'Permittivity (0.5) cannot be less than 1.'],
+      [{ tanD: -1 }, 'Loss tangent cannot be negative.'],
+      [{ sigma: 0 }, 'Conductivity must be more than 0.'],
+      [{ len: -1 }, 'Guide length cannot be negative.'],
+      [{ solveFor: 'a', fc: 0 }, 'Cutoff must be more than 0.'],
+      [{ solveFor: 'f', lg: 0 }, 'Guide λ must be more than 0.'],
+      [{ er: NaN }, 'Permittivity is not a number.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p as any);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    }
+    const f = run({ solveFor: 'f', lg: 1e-5, a: 5e-5 });
+    expect(f.error).toMatch(/needs a frequency of .*, outside the range this calculator accepts \(1 MHz to 3 THz\)\.$/);
   });
 });
 

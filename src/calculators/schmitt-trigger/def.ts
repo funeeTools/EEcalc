@@ -1,7 +1,7 @@
 /** Schmitt trigger RC oscillator (logic-gate Schmitt inverter or op-amp Schmitt trigger) — calculator definition. DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSeries, GraphSpec, ResultItem } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport } from '@/core/calc/types';
 import { bracketE } from '@/core/eseries';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
@@ -89,13 +89,13 @@ const fields: FieldSpec[] = [
         },
         help: 'Thresholds from the TI data sheets (SN74HC14 SCLS085L; SN74LVC1G14 SCES218AA), interpolated linearly between the V_CC rows. The 74LVC1G17 buffer has the same kind of input but does not invert, so it cannot oscillate on its own.',
       },
-      { kind: 'number', key: 'vcc', symbol: 'V_CC', label: 'Supply voltage', unit: 'V', min: 0.5, max: 20, visible: isGate, help: 'The output swings 0 … V_CC (light load), and the thresholds move with V_CC.' },
+      { kind: 'number', key: 'vcc', symbol: 'V_CC', label: 'Supply voltage', unit: 'V', min: 0.5, max: 20, visible: isGate, limitNote: 'Logic gates run from about 1 V to 6 V; the presets also check their own data-sheet range.', help: 'The output swings 0 … V_CC (light load), and the thresholds move with V_CC.' },
       { kind: 'number', key: 'vtp', symbol: 'V_T₊', label: 'Positive-going threshold', unit: 'V', min: 0, max: 20, visible: (s) => isGate(s) && s.part === 'custom' },
       { kind: 'number', key: 'vtm', symbol: 'V_T₋', label: 'Negative-going threshold', unit: 'V', min: 0, max: 20, visible: (s) => isGate(s) && s.part === 'custom' },
       { kind: 'number', key: 'voh', symbol: 'V_OH', label: 'Output high (saturation)', unit: 'V', min: -100, max: 100, visible: isOp, help: 'Positive saturation level: the supply for a rail-to-rail op-amp at light load, about 1–2 V below it for older parts (LM358, TL072).' },
       { kind: 'number', key: 'vol', symbol: 'V_OL', label: 'Output low (saturation)', unit: 'V', min: -100, max: 100, visible: isOp },
       { kind: 'number', key: 'vref', symbol: 'V_ref', label: 'Divider reference', unit: 'V', min: -100, max: 100, visible: isOp, help: 'Where R₁ returns: 0 V with split supplies, mid-rail (e.g. V_CC/2) with a single supply.' },
-      { kind: 'number', key: 'r1', symbol: 'R₁', label: 'R₁ (+ input to V_ref)', units: U_R, unitKey: 'r1Unit', min: 1, max: 1e9, visible: isOp },
+      { kind: 'number', key: 'r1', symbol: 'R₁', label: 'R₁ (+ input to V_ref)', units: U_R, unitKey: 'r1Unit', min: 1, max: 1e9, limitNote: 'Below 1 Ω the divider would load the op-amp output heavily; above 1 GΩ input bias current and leakage set the thresholds.', visible: isOp },
       { kind: 'number', key: 'r2', symbol: 'R₂', label: 'R₂ (output to + input)', units: U_R, unitKey: 'r2Unit', min: 1, max: 1e9, visible: isOp, help: 'β = R₁/(R₁+R₂) sets the thresholds; R₁ = R₂ gives f = 1/(2RC·ln3) with symmetric supplies.' },
       { kind: 'number', key: 'sr', symbol: 'SR', label: 'Op-amp slew rate', units: U_SR, unitKey: 'srUnit', optional: true, zeroHint: 'not checked', min: 1, max: 1e12, visible: isOp, help: 'Optional: the output takes (V_OH − V_OL)/SR to swing, which lengthens each half-period.' },
     ],
@@ -122,9 +122,13 @@ const fHz = (f: number, d = 4) => si(f, 'Hz', d);
 const pct = (d: number) => `${(d * 100).toFixed(1)} %`;
 
 function num(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 5, 10k or 10n.`]);
   return v;
 }
+
+const OSC = 'The inverter’s output charges the capacitor through R. When the capacitor voltage rises to the upper threshold the output flips low and the capacitor discharges until it falls to the lower threshold; then the output flips high again. So the thresholds must lie strictly between the output’s low and high levels, with the upper one above the lower one:';
+const OSC_EQ = { eq: 'V_OL < V_T₋ < V_T₊ < V_OH' };
+const positive = (name: string, ...why: (string | { eq: string })[]) => new InputError(`${name} must be more than 0.`, why);
 
 export function compute(st: SchmittState): CalcReport {
   try {
@@ -142,27 +146,46 @@ interface Setup {
 
 function setup(s: SchmittState): Setup {
   if (s.type === 'gate') {
-    const vcc = num('V_CC', s.vcc);
-    if (!(vcc > 0)) throw new Error('V_CC must be > 0.');
+    const vcc = num('Supply voltage', s.vcc);
+    if (!(vcc > 0)) throw positive('Supply voltage', 'The gate’s output swings between 0 V and the supply voltage, and that swing is what charges the timing capacitor. Enter the supply the gate runs from.');
     const part = GATES[s.part] ?? null;
     if (part) {
-      if (vcc < part.vMin - 1e-9 || vcc > part.vMax + 1e-9) throw new Error(`V_CC = ${fV(vcc)} is outside the ${part.label.split(' ')[0]} recommended range ${part.vMin}–${part.vMax} V, where its data sheet gives no thresholds.`);
+      if (vcc < part.vMin - 1e-9 || vcc > part.vMax + 1e-9) {
+        const name = part.label.split(' ')[0];
+        throw new InputError(`The supply voltage (${fV(vcc)}) is outside the ${name}’s recommended range (${part.vMin}–${part.vMax} V).`, [
+          `A Schmitt gate’s two thresholds move with its supply, and the data sheet only gives them for the recommended supply range. Outside it the ${name} may not switch reliably${vcc > part.vMax ? ' and above the absolute maximum it is damaged' : ''}, so this page has no thresholds to time the oscillator with.`,
+          `To fix it, use a supply between ${part.vMin} V and ${part.vMax} V, choose the other gate, or choose "Custom thresholds" and enter the thresholds measured or given for your part.`,
+        ]);
+      }
       const gt = gateThresholds(part, vcc);
       return { osc: { vth: gt.vtp, vtl: gt.vtm, voh: vcc, vol: 0 }, part, gt };
     }
-    const vtp = num('V_T₊', s.vtp);
-    const vtm = num('V_T₋', s.vtm);
-    if (!(vtm > 0 && vtm < vtp && vtp < vcc)) throw new Error('Custom thresholds need 0 < V_T₋ < V_T₊ < V_CC.');
+    const vtp = num('Positive-going threshold', s.vtp);
+    const vtm = num('Negative-going threshold', s.vtm);
+    const fix = (f: string) => [OSC, OSC_EQ, `Here the output swings from 0 V to the supply voltage (${fV(vcc)}). ${f}`];
+    if (!(vtm > 0)) throw new InputError('Negative-going threshold must be more than 0.', fix('A lower threshold at or below 0 V is never reached, because the capacitor only discharges towards 0 V. Enter the lower threshold from the gate’s data sheet (often about a third of the supply).'));
+    if (!(vtm < vtp)) throw new InputError(`The negative-going threshold (${fV(vtm)}) must be below the positive-going threshold (${fV(vtp)}).`, fix('The gap between the two thresholds (the hysteresis) is what makes the circuit oscillate instead of settling half-way. Check that the two values are not swapped.'));
+    if (!(vtp < vcc)) throw new InputError(`The positive-going threshold (${fV(vtp)}) must be below the supply voltage (${fV(vcc)}).`, fix('An upper threshold at or above the supply is never reached, because the capacitor only charges towards the supply. Raise the supply or enter the upper threshold for this supply (often about two thirds of it).'));
     return { osc: { vth: vtp, vtl: vtm, voh: vcc, vol: 0 }, part: null, gt: null };
   }
-  const voh = num('V_OH', s.voh);
-  const vol = num('V_OL', s.vol);
-  const vref = num('V_ref', s.vref);
+  const voh = num('Output high', s.voh);
+  const vol = num('Output low', s.vol);
+  const vref = num('Divider reference', s.vref);
   const r1 = num('R₁', s.r1);
   const r2 = num('R₂', s.r2);
-  if (!(voh > vol)) throw new Error('V_OH must be above V_OL.');
-  if (!(r1 > 0 && r2 > 0)) throw new Error('R₁ and R₂ must be > 0.');
-  if (!(vref > vol && vref < voh)) throw new Error(`V_ref = ${fV(vref)} must lie between V_OL and V_OH, or both thresholds sit on one side and the capacitor can never reach one of them.`);
+  if (!(voh > vol))
+    throw new InputError(`Output high (${fV(voh)}) must be above output low (${fV(vol)}).`, [
+      'These are the two voltages the op-amp output saturates at: near its positive supply when high and near its negative supply (or 0 V) when low. The swing between them charges and discharges the timing capacitor.',
+      'Enter the high level above the low one, for example +10.5 V and −10.5 V on ±12 V supplies, or 4.9 V and 0.1 V for a rail-to-rail part on 5 V.',
+    ]);
+  if (!(r1 > 0 && r2 > 0)) throw new InputError(`${r1 > 0 ? 'R₂' : 'R₁'} must be more than 0.`, ['R₁ and R₂ divide the output back to the + input and set the two thresholds. A 0 Ω resistor would tie the + input to the reference or to the output, leaving no hysteresis. Enter both resistor values.']);
+  if (!(vref > vol && vref < voh))
+    throw new InputError(`The divider reference (${fV(vref)}) must lie between output low (${fV(vol)}) and output high (${fV(voh)}).`, [
+      'The two thresholds are the points between the reference and each output level that R₁ and R₂ divide off:',
+      { eq: 'V_T₊ = V_ref + (V_OH − V_ref) × R₁ / (R₁ + R₂),  V_T₋ = V_ref + (V_OL − V_ref) × R₁ / (R₁ + R₂)' },
+      'With the reference outside the output swing both thresholds sit on the same side, beyond one output level, and the capacitor (which only moves between the output levels) can never reach that threshold, so the circuit stops.',
+      `To fix it, use a reference between ${fV(vol)} and ${fV(voh)}: 0 V with split supplies, or half the supply with a single supply.`,
+    ]);
   const t = opampThresholds(voh, vol, r1, r2, vref);
   return { osc: { vth: t.vth, vtl: t.vtl, voh, vol }, part: null, gt: null };
 }
@@ -173,22 +196,24 @@ function setup(s: SchmittState): Setup {
 function run(st: SchmittState): CalcReport {
   const s: SchmittState = { ...st };
   const { osc, part, gt } = setup(s);
-  if (!validOsc(osc)) throw new Error('The thresholds must lie strictly between the output levels.');
+  if (!validOsc(osc)) throw new InputError('The thresholds are not between the output levels, so the circuit cannot oscillate.', [OSC, OSC_EQ, `Here the thresholds are ${fV(osc.vtl)} and ${fV(osc.vth)}, and the output swings from ${fV(osc.vol)} to ${fV(osc.voh)}. Move the thresholds inside the swing.`]);
   const k = oscFactors(osc);
   if (s.solveFor === 'r') {
-    num('C', s.c);
-    num('f', s.f);
-    if (!(s.c > 0 && s.f > 0)) throw new Error('Enter C > 0 and f > 0.');
+    num('Timing capacitor', s.c);
+    num('Frequency', s.f);
+    if (!(s.c > 0)) throw positive('Timing capacitor', 'The resistor is worked out from the capacitor and the target frequency, so it needs a real capacitor value:', { eq: 'R = 1 / (k × f × C)' });
+    if (!(s.f > 0)) throw positive('Frequency', 'Enter the frequency the oscillator should run at; the resistor is worked out from it.');
     s.r = 1 / (s.f * s.c * k.k);
   } else if (s.solveFor === 'c') {
-    num('R', s.r);
-    num('f', s.f);
-    if (!(s.r > 0 && s.f > 0)) throw new Error('Enter R > 0 and f > 0.');
+    num('Timing resistor', s.r);
+    num('Frequency', s.f);
+    if (!(s.r > 0)) throw positive('Timing resistor', 'The capacitor is worked out from the resistor and the target frequency, so it needs a real resistor value:', { eq: 'C = 1 / (k × f × R)' });
+    if (!(s.f > 0)) throw positive('Frequency', 'Enter the frequency the oscillator should run at; the capacitor is worked out from it.');
     s.c = 1 / (s.f * s.r * k.k);
   } else {
-    num('R', s.r);
-    num('C', s.c);
-    if (!(s.r > 0 && s.c > 0)) throw new Error('R and C must be > 0.');
+    num('Timing resistor', s.r);
+    num('Timing capacitor', s.c);
+    if (!(s.r > 0 && s.c > 0)) throw positive(s.r > 0 ? 'Timing capacitor' : 'Timing resistor', 'The period is proportional to R × C: with either at 0 the capacitor would follow the output instantly and the frequency would be infinite. Enter both values.');
   }
   const o = oscillate(osc, s.r, s.c);
   s.f = o.f;
@@ -390,7 +415,7 @@ function thresholdGraph(part: GatePart, vcc: number): GraphSpec {
 
 export const def: CalcDef<SchmittState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'RC charge between the Schmitt thresholds: t_H = RC·ln[(V_OH − V_TL)/(V_OH − V_TH)], t_L = RC·ln[(V_TH − V_OL)/(V_TL − V_OL)] (Horowitz & Hill AoE 3e; Fairchild AN-118; for the op-amp astable Sedra & Smith 7e ch. 18, T = 2RC·ln[(1+β)/(1−β)]); gate thresholds from TI SN74HC14 (SCLS085L) and SN74LVC1G14 (SCES218AA) data sheets, interpolated in V_CC, with the frequency spread over their min/max window; R and C solves are exact inverses.',
   fields,

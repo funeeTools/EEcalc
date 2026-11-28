@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `general/series-parallel-resistor` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-series-parallel.test.ts`
+**Id:** `general/series-parallel-resistor` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-series-parallel.test.ts`
 
 ## Purpose and scope
 1–8 resistors, all in series or all in parallel. The page gives R_eq, each part's V, I and P for an applied V or I, the tolerance band of R_eq, and the one resistor that gives a target R_eq, snapped to E-series. Mixed networks are reduced by hand, one group at a time (the theory says how). Capacitors and inductors are not covered.
@@ -44,3 +44,4 @@
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: series/parallel R_eq, per-part V/I/P, exact worst case and RSS, solve one resistor with E-series snap.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); limit note on R.

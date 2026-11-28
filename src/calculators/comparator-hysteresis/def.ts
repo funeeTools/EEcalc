@@ -1,7 +1,7 @@
 /** Comparator with hysteresis — calculator definition (topology, output stage, solve-for, report). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport } from '@/core/calc/types';
 import { R_STD_MAX, R_STD_MIN, eValues } from '@/core/eseries';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
@@ -137,9 +137,10 @@ export function compute(st: CompState): CalcReport {
 }
 
 function num(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 5, 100k or 2.7.`]);
   return v;
 }
+const RES_POS = (name: string) => new InputError(`${name} must be more than 0.`, ['The thresholds are set by the resistor network around the comparator input. A 0 Ω resistor is a plain wire that ties two nodes together, and the network stops dividing. Enter the resistor\'s real value.']);
 
 interface Cand {
   r2: number;
@@ -151,28 +152,36 @@ interface Cand {
 
 function run(st: CompState): CalcReport {
   const s: CompState = { ...st };
-  for (const [k, n] of [['vcc', 'V_CC'], ['vr', 'V_R'], ['r1', 'R₁'], ['vol', 'V_OL']] as const) num(n, s[k]);
-  if (s.topo === 'noninv') num('R₄', s.r4);
-  if (s.out === 'opendrain') (num('V_PU', s.vpu), num('R_P', s.rp));
-  else num('V_OH', s.voh);
-  if (!(s.r1 > 0) || (s.topo === 'noninv' && !(s.r4 > 0)) || (s.out === 'opendrain' && !(s.rp > 0))) throw new Error('Resistors must be > 0.');
-  if (!(s.vr > 0)) throw new Error('The divider supply V_R must be > 0.');
+  for (const [k, n] of [['vcc', 'Comparator supply'], ['vr', 'Divider supply'], ['r1', 'Divider top'], ['vol', 'Output low level']] as const) num(n, s[k]);
+  if (s.topo === 'noninv') num('Input resistor', s.r4);
+  if (s.out === 'opendrain') (num('Pull-up voltage', s.vpu), num('Pull-up resistor', s.rp));
+  else num('Output high level', s.voh);
+  if (!(s.r1 > 0)) throw RES_POS('Divider top');
+  if (s.topo === 'noninv' && !(s.r4 > 0)) throw RES_POS('Input resistor');
+  if (s.out === 'opendrain' && !(s.rp > 0)) throw RES_POS('Pull-up resistor');
+  if (!(s.vr > 0)) throw new InputError('Divider supply must be more than 0.', ['The divider supply feeds the top of the R₁/R₂ divider that sets the reference: usually the comparator supply, or a reference such as a TL431. With 0 V the divider gives only 0 V.']);
   const vHigh = s.out === 'opendrain' ? s.vpu : s.voh;
-  if (!(vHigh > s.vol)) throw new Error(`The output high level (${fV(vHigh)}) must be above V_OL (${fV(s.vol)}).`);
+  const hiName = s.out === 'opendrain' ? 'pull-up voltage' : 'output high level';
+  if (!(vHigh > s.vol))
+    throw new InputError(`The ${hiName} (${fV(vHigh)}) must be above the output low level (${fV(s.vol)}).`, [
+      'Hysteresis comes from the output feeding back to the input: the threshold moves when the output switches between its high and low levels. With the high level at or below the low level the feedback has nothing to move, or moves the wrong way.',
+      `To fix it, check the two levels: a rail-to-rail push-pull output swings from about 0 V to the supply, an open-drain output from about 0.2 V up to its pull-up voltage.`,
+    ]);
 
   // Mode-switch harness: the remaining "error-after-edit" flags are typed numbers that make the answer
   // impossible (V_OH ≤ V_OL, V_TH ≤ V_TL, targets the divider cannot reach): those are meant to be red.
   if (s.solveFor === 'r2') {
-    num('V_TH', s.vth);
-    num('V_TL', s.vtl);
+    num('Upper threshold', s.vth);
+    num('Lower threshold', s.vtl);
     const d = design(modelIn(s), s.vth, s.vtl);
-    if (!d.ok) return { ...emptyReport(ID), ok: false, solveFor: s.solveFor, error: d.reason, status: { text: 'NO SOLUTION', tone: 'fail' } };
+    if (!d.ok) return failReport(ID, d.reason ?? 'No resistor pair gives these thresholds.', d.detail ?? [], { solveFor: s.solveFor });
     s.r2 = d.r2;
     s.r3 = d.r3;
   } else {
-    num('R₂', s.r2);
-    num('R₃', s.r3);
-    if (!(s.r2 > 0) || !(s.r3 > 0)) throw new Error('Resistors must be > 0.');
+    num('Divider bottom', s.r2);
+    num('Feedback resistor', s.r3);
+    if (!(s.r2 > 0)) throw RES_POS('Divider bottom');
+    if (!(s.r3 > 0)) throw RES_POS('Feedback resistor');
   }
   const mi = modelIn(s);
   const t = thresholds(mi);
@@ -344,7 +353,7 @@ function r3Graph(s: CompState, st: CompState): GraphSpec {
 
 export const def: CalcDef<CompState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Superposition at the comparator’s IN+ node with the output as a Thévenin source in each state (push-pull V_OH/V_OL; open-drain V_PU through R_P): inverting and non-inverting thresholds as in TI TIDU020A (Comparator with Hysteresis Reference Design, 2014), Maxim AN3616 and ADI MT-083; R₂ and R₃ for target thresholds by exact inversion of the low-state equation plus a bracketed root search on the other threshold; IEC 60063 E-series pair search.',
   fields,

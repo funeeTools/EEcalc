@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `general/current-mirror` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-current-mirror.test.ts`
+**Id:** `general/current-mirror` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-current-mirror.test.ts`
 
 ## Purpose and scope
 The page covers six mirrors: BJT basic, degenerated (R_E with R_E/N), Wilson and Widlar, and MOSFET simple and cascode, each as a sink or a source.
@@ -54,6 +54,9 @@ The page covers six mirrors: BJT basic, degenerated (R_E with R_E/N), Wilson and
 - Reviewer: below-compliance figures read as real. Now toned fail and labelled, and the graph shows V_out.
 - Reviewer: dissipation value and its display used different voltages; the large-N base-current hint was shown only for the basic topology; β 100 changed to 70/80 at 1 mA.
 - Re-verify: the saturated line was not drawn dashed red. Fixed.
+- 2026-11-28: Widlar design with I_out equal to the R_E = 0 current (e.g. I_ref 1 mA, I_out 996 µA) said "a Widlar resistor can only lower it" although R_E = 0 Ω is the answer → now solved as 0 Ω.
+- 2026-11-28: analysis with V_A = 1 V (the field minimum), defaults otherwise, said the 5 V supply was too low: the bracket end 50 e-folds below V_CC/R_ref gave NaN (V_BE/V_A < −1) → the lower end now moves up until the residual is defined.
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: BJT and MOSFET current mirrors solved with large-signal models, with R_ref/Widlar design, error, R_out and compliance.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: a Widlar target equal to the basic-mirror current was an error, now R_E = 0 Ω; bug: V_A = 1 V gave a false “supply too low” error.

@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `power/battery-life` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-battery-life.test.ts`
+**Id:** `power/battery-life` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-battery-life.test.ts`
 
 ## Purpose and scope
 Runtime of a battery-powered device from a duty-cycled load profile (up to 8 phases), through no regulator, an LDO
@@ -49,6 +49,8 @@ dropout detail (→ `power/regulator-dropout`), charging (→ `power/battery-cha
 - Review 1: LSD NiMH self-discharge 1.5 %/month was first-generation: now 0.4 %/month (≈ 5 %/yr, current cells).
 - Review 1: alkaline preset ended at 0.9 V while E91 capacity is rated to 0.8 V: preset now 0.8 V (local, not from regulator-dropout's 0.9 V application cutoff).
 - Numerics and Peukert confirmed by the independent review (Python/RK4 ≤ 5e-8).
+- 2026-11-28: sd = 0 → result tShelf value Infinity (a non-finite number in the report, null through the API) → null, display ∞.
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: runtime / capacity / current budget from a load profile with regulator, derating, Peukert and self-discharge.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: with no self-discharge the self-discharge limit result had the value Infinity (now null, still shown as ∞).

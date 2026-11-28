@@ -63,7 +63,7 @@ describe('conductor spacing — solve round trips', () => {
         const st = state({ solveFor: 'v', d, cond: c });
         const r = runCompute(def, st);
         if (!r.ok) {
-          expect(r.error).toMatch(/below the smallest/);
+          expect(r.error).toMatch(/is below the smallest the table allows for this condition/);
           continue;
         }
         const back = runCompute(def, state({ solveFor: 'd', v: st.v, cond: c }));
@@ -97,6 +97,24 @@ describe('conductor spacing — validity and conditions', () => {
     const r = runCompute(def, state({ solveFor: 'v', d: 0.04e-3, cond: 'B1' }));
     expect(r.ok).toBe(false);
     expect(r.status?.text).toBe('NO SOLUTION');
+    expect(r.error).toBe('The conductor spacing (40 µm) is below the smallest the table allows for this condition (50 µm, column B1).');
+  });
+  it('every failure path gives the §5b short message and a Notes explanation', () => {
+    const cases: [Partial<SpacingState>, string][] = [
+      [{ v: NaN }, 'Voltage between them is not a number.'],
+      [{ solveFor: 'd', v: -1 }, 'Voltage between them cannot be negative.'],
+      [{ solveFor: 'v', d: 0 }, 'Conductor spacing must be more than 0.'],
+      [{ alt: -1 }, 'Operating altitude cannot be negative.'],
+      [{ cond: 'X' as any }, 'Unknown condition "X".'],
+      [{ solveFor: 'v', d: 0.04e-3, cond: 'B1' }, 'The conductor spacing (40 µm) is below the smallest the table allows for this condition (50 µm, column B1).'],
+      [{ solveFor: 'v', d: 50, cond: 'B1' }, 'The conductor spacing (50 m) is rated for more than 1 MV, the most this page handles.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = def.compute(state(p));
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length, r.error).toBeGreaterThan(0);
+    }
   });
   it('band edges: 15 V is in 0–15 V, 15.5 V needs the 16–30 V value', () => {
     expect(minSpacing('A6', 15)).toBeCloseTo(0.13e-3, 15);

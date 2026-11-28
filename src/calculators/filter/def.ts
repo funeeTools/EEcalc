@@ -87,7 +87,7 @@ const fields: FieldSpec[] = [
     title: 'Specification',
     fields: [
       { kind: 'select', key: 'response', label: 'Response', structural: false, options: [{ value: 'butterworth', label: 'Butterworth (maximally flat)' }, { value: 'chebyshev', label: 'Chebyshev type I (equiripple)' }] },
-      { kind: 'number', key: 'ripple', symbol: 'L_Ar', label: 'Passband ripple', suffix: 'dB', min: 0.001, max: 3, visible: (s) => s.response === 'chebyshev', help: 'Peak-to-peak passband ripple. 0.01–0.1 dB keeps the return loss high (≈ 26–16 dB); 0.5–1 dB gives a steeper skirt.' },
+      { kind: 'number', key: 'ripple', symbol: 'L_Ar', label: 'Passband ripple', suffix: 'dB', min: 0.001, max: 3, limitNote: 'A Chebyshev filter needs some ripple (with none it becomes a Butterworth); above 3 dB the passband dips too deep to be useful.', visible: (s) => s.response === 'chebyshev', help: 'Peak-to-peak passband ripple. 0.01–0.1 dB keeps the return loss high (≈ 26–16 dB); 0.5–1 dB gives a steeper skirt.' },
       { kind: 'select', key: 'band', label: 'Filter type', apply: (_v, s) => retarget(s as FilterState), options: [{ value: 'lowpass', label: 'Low-pass' }, { value: 'highpass', label: 'High-pass' }, { value: 'bandpass', label: 'Band-pass' }, { value: 'bandstop', label: 'Band-stop (notch)' }] },
       { kind: 'number', key: 'fc', symbol: 'f_c', label: 'Cutoff frequency', units: U_FREQ, unitKey: 'fcUnit', min: 1e-3, max: 1e12, visible: (s) => !isPass(s), help: 'Butterworth: the −3 dB point. Chebyshev: the edge of the ripple band (the −3 dB point lies a little beyond it).' },
       { kind: 'number', key: 'f0', symbol: 'f₀', label: 'Centre frequency', units: U_FREQ, unitKey: 'f0Unit', min: 1e-3, max: 1e12, visible: isPass, help: 'Geometric centre √(f₁·f₂) of the band edges.' },
@@ -101,7 +101,7 @@ const fields: FieldSpec[] = [
     title: 'Order & stopband',
     note: 'Click ◎ on the order to choose the smallest order that meets the stopband attenuation, or on the attenuation to see what a chosen order achieves.',
     fields: [
-      { kind: 'number', key: 'n', symbol: 'n', label: 'Filter order', integer: true, min: 1, max: 15, solvable: true },
+      { kind: 'number', key: 'n', symbol: 'n', label: 'Filter order', integer: true, min: 1, max: 15, solvable: true, limitNote: 'The order counts the ladder sections, so it is a whole number of 1 or more; this calculator stops at 15, beyond which part tolerances dominate the response.' },
       { kind: 'number', key: 'fs', symbol: 'f_s', label: 'Stopband frequency', units: U_FREQ, unitKey: 'fsUnit', min: 1e-3, max: 1e12, help: 'Where the attenuation A_s is required: above f_c for a low-pass, below it for a high-pass, outside the band for a band-pass, inside the notch for a band-stop.' },
       { kind: 'number', key: 'as', symbol: 'A_s', label: 'Stopband attenuation', suffix: 'dB', min: 1, max: 200, solvable: true },
     ],
@@ -343,7 +343,7 @@ export function compute(st: FilterState): CalcReport {
 
 export const def: CalcDef<FilterState> = {
   id: 'signal/filter-designer',
-  version: '0.1.0',
+  version: '0.1.1',
   method: 'Doubly terminated LC ladder from Butterworth / Chebyshev low-pass prototypes, frequency-transformed (LP/HP/BP/BS); response and group delay computed from the actual (optionally E-series rounded, finite-Q) components with ABCD matrices.',
   fields,
   defaults,

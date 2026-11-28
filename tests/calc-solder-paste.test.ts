@@ -105,7 +105,41 @@ describe('solder paste — solve-for round trips', () => {
   it('unreachable volume reports what limits it', () => {
     const r = run({ solveFor: 'red', vpaste: 1e-9 });
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/1:1 aperture/);
+    expect(r.error).toBe('The paste volume (1.000 mm³) is more than an opening the size of the pad prints (0.1440 mm³).');
+    expect(r.errorDetail?.join(' ')).toMatch(/use a foil of at least/);
+  });
+  it('every failure path gives the §5b short message and a Notes explanation', () => {
+    const cases: [Partial<SolderPasteState>, string][] = [
+      [{ shape: 'x' as any }, 'Unknown shape "x".'],
+      [{ padW: 0 }, 'Pad width must be more than 0.'],
+      [{ shape: 'circle', padW: 0 }, 'Pad diameter must be more than 0.'],
+      [{ padL: 0 }, 'Pad length must be more than 0.'],
+      [{ t: 0 }, 'Foil thickness must be more than 0.'],
+      [{ solveFor: 't', vpaste: 0 }, 'Paste volume must be more than 0.'],
+      [{ red: 100 }, 'Reduction (100 %) must be from 0 % to below 100 %.'],
+      [{ red: NaN }, 'Reduction is not a number.'],
+      [{ te: 0 }, 'Transfer efficiency must be more than 0.'],
+      [{ wt: 100 }, 'Metal content (100 %) must be more than 0 and less than 100 %.'],
+      [{ rhoM: 0 }, 'Alloy density must be more than 0.'],
+      [{ rhoF: 0 }, 'Flux density must be more than 0.'],
+      [{ radius: -1e-6 }, 'Corner radius cannot be negative.'],
+      [{ radius: 0.05 }, 'The corner radius (50 mm) is more than half the opening’s smaller side (720 µm).'],
+      [{ solveFor: 'red', radius: 0.05 }, 'The corner radius (50 mm) is at least half the pad’s smaller side (800 µm), so no reduction leaves room for it.'],
+      [{ solveFor: 'red', vpaste: 1e-15 }, 'The paste volume (0.000001000 mm³) is less than the smallest deposit at the largest reduction (90.0 %, 0.001440 mm³).'],
+      [{ solveFor: 't', vpaste: 1e-6 }, 'The paste volume (1000 mm³) needs a 1.029e+6 µm (40504.20 mil) foil, thicker than the 1000 µm this page accepts.'],
+      [{ solveFor: 'vpaste', shape: 'circle', padW: 1e-5, red: 90, t: 10e-6, te: 1 }, 'The paste volume (7.854e-11 mm³) is less than the 0.000001000 mm³ this page accepts.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length, r.error).toBeGreaterThan(0);
+    }
+  });
+  it('regression: solving the foil with a corner radius larger than the opening gave a negative foil (−0.047 µm)', () => {
+    const r = run({ solveFor: 't', radius: 0.05 });
+    expect(r.ok).toBe(false);
+    expect(r.error).toBe('The corner radius (50 mm) is more than half the opening’s smaller side (720 µm).');
   });
 });
 
@@ -113,12 +147,12 @@ describe('solder paste — review fixes', () => {
   it('solved T stays inside the 10–1000 µm foil field; analysed volume inside 1e-15 … 1e-6 m³', () => {
     const r = run({ solveFor: 't', vpaste: 1e-12 }); // would need ~1 µm
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/outside the 10–1000 µm range/);
+    expect(r.error).toBe('The paste volume (0.001000 mm³) needs a 1.029 µm (0.04 mil) foil, thinner than the 10 µm this page accepts.');
     const big = run({ solveFor: 't', vpaste: 1e-6 });
     expect(big.ok).toBe(false);
     const tiny = run({ solveFor: 'vpaste', shape: 'circle', padW: 1e-5, red: 90, t: 10e-6, te: 1 });
     expect(tiny.ok).toBe(false);
-    expect(tiny.error).toMatch(/range of the volume field/);
+    expect(tiny.error).toMatch(/is less than the 0\.000001000 mm³ this page accepts/);
   });
   it('bga05 example is labelled as failing the area ratio and shows RELEASE RISK', () => {
     const ex = def.examples!.find((e) => e.id === 'bga05')!;

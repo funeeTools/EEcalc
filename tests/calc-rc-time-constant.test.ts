@@ -80,14 +80,27 @@ describe('rc-time-constant: edge cases', () => {
     expect(r.warnings.join(' ')).toMatch(/never reached/);
     expect(JSON.stringify(r)).not.toMatch(/NaN/);
   });
+  const err = (p: Partial<RcState>) => {
+    const r = run(p);
+    expect(r.ok).toBe(false);
+    expect(r.errorDetail?.length).toBeGreaterThan(0);
+    return r.error;
+  };
   it('threshold beyond the asymptote cannot be designed for', () => {
-    expect(() => run({ solveFor: 'r', target: 'threshold', vth: 5, t: 1e-3 })).toThrow(/never reached/);
-    expect(() => run({ solveFor: 'c', target: 'threshold', vth: 2, t: 0 })).toThrow(/t > 0/);
+    expect(err({ solveFor: 'r', target: 'threshold', vth: 5, t: 1e-3 })).toBe('The threshold voltage (5 V) is the same as the final voltage, which the capacitor never quite reaches.');
+    expect(err({ solveFor: 'r', target: 'threshold', vth: 6, t: 1e-3 })).toBe('The threshold voltage (6 V) is not between the initial voltage (0 V) and the final voltage (5 V).');
+    expect(err({ solveFor: 'c', target: 'threshold', vth: 0, t: 1e-3 })).toBe('The threshold voltage (0 V) is the same as the initial voltage, so it is reached at once.');
+    expect(err({ solveFor: 'c', target: 'threshold', vth: 2, t: 0 })).toBe('Time after step must be more than 0 when designing for a threshold.');
   });
-  it('V₀ = V∞ and zero parts are input errors', () => {
-    expect(() => run({ v0: 5, vInf: 5 })).toThrow();
-    expect(() => run({ solveFor: 't', r: 0 })).toThrow();
-    expect(() => run({ solveFor: 'r', target: 'tau', tau: 0 })).toThrow();
+  it('V₀ = V∞, zero parts, negative time and non-numbers are input errors', () => {
+    expect(err({ v0: 5, vInf: 5 })).toBe('The initial and final voltages are the same (5 V), so the capacitor voltage never changes.');
+    expect(err({ solveFor: 't', r: 0 })).toBe('Resistance must be more than 0.');
+    expect(err({ solveFor: 't', c: 0 })).toBe('Capacitance must be more than 0.');
+    expect(err({ solveFor: 'r', c: 0 })).toBe('Capacitance must be more than 0.');
+    expect(err({ solveFor: 'c', r: 0 })).toBe('Resistance must be more than 0.');
+    expect(err({ solveFor: 'r', target: 'tau', tau: 0 })).toBe('Time constant must be more than 0.');
+    expect(err({ solveFor: 'vth', t: -1 })).toBe('Time after step cannot be negative.');
+    expect(err({ vth: NaN })).toBe('Threshold voltage is not a number.');
   });
   it('threshold near V∞ warns', () => {
     expect(run({ vth: 4.995 }).warnings.join(' ')).toMatch(/asymptote/);

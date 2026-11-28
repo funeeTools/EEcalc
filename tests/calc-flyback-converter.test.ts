@@ -87,6 +87,9 @@ describe('flyback — solve round trips', () => {
     expect(b.notes.some((n) => n.includes('does not depend on N'))).toBe(true);
     const c = run({ solveFor: 'krf', lp: 10e-6, dmaxPct: val(a, 'dmaxPct') + 5 });
     expect(c.status?.text).toBe('NO SOLUTION');
+    expect(c.ok).toBe(false);
+    expect(c.error).toMatch(/^The primary inductance \(10 µH\) is too small to reach the max duty \(\S+ %\): it limits the duty to \S+ %\.$/);
+    expect(c.errorDetail?.join(' ')).toMatch(/at least 1\d\.\d+ µH/);
   });
   it('K_RF is continuous and L_p monotonic across the CCM/DCM boundary', () => {
     const r0 = run({ solveFor: 'dmax', n: 2.356, lp: 24.06e-6 * 1.0001 });
@@ -116,8 +119,40 @@ describe('flyback — warnings at the limits', () => {
   it('input errors and impossible targets', () => {
     expect(run({ vinMax: 30 }).warnings.some((w) => w.includes('below V_in,min'))).toBe(true);
     expect(val(run({ vinMax: 30 }), 'dMin')).toBeCloseTo(0.45, 12);
-    expect(() => run({ kClamp: 1 })).toThrow(/k_c > 1/);
-    expect(run({ dmaxPct: 80, krf: 2 }).status?.text).toBe('NO SOLUTION');
+    expect(run({ kClamp: 1 }).error).toBe('The clamp ratio (1) must be more than 1.');
+    const r = run({ dmaxPct: 80, krf: 2 });
+    expect(r.status?.text).toBe('NO SOLUTION');
+    expect(r.error).toBe('The max duty (80.00 %) is too long for a ripple factor of 2: no turns ratio gives it.');
+    expect(r.errorDetail?.join(' ')).toMatch(/max duty below 70\.7 %/);
+  });
+  it('every input check has a short message and an explanation', () => {
+    const cases: [Partial<FlybackState>, string][] = [
+      [{ vinMin: 0 }, 'Min DC input must be more than 0.'],
+      [{ vout: -1 }, 'Output voltage must be more than 0.'],
+      [{ iout: 0 }, 'Output current must be more than 0.'],
+      [{ fsw: 0 }, 'Switching frequency must be more than 0.'],
+      [{ etaPct: 120 }, 'Assumed efficiency (120 %) must be more than 0 and at most 100 %.'],
+      [{ cout: 0 }, 'Output capacitance must be more than 0.'],
+      [{ esr: -1 }, 'Output cap ESR cannot be negative.'],
+      [{ solveFor: 'lp', n: 0 }, 'Turns ratio N_p/N_s must be more than 0.'],
+      [{ solveFor: 'krf', lp: 0 }, 'Primary inductance must be more than 0.'],
+      [{ dmaxPct: 100 }, 'Max duty (100 %) must be more than 0 % and less than 100 %.'],
+      [{ krf: 0 }, 'Ripple factor must be more than 0.'],
+      [{ vinMin: NaN }, 'Min DC input is not a number.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    }
+  });
+  it('a turns ratio or inductance outside the field range is a specific error', () => {
+    const r = run({ vout: 2000, vf: 0, vinMin: 0.5, dmaxPct: 1e-6 });
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/^The turns ratio would have to be \S+, outside the range this calculator accepts \(0\.001 to 10 000\)\.$/);
+    const l = run({ krf: 1e-9 });
+    expect(l.error).toMatch(/^The primary inductance would have to be \S+ \S?H, outside the range this calculator accepts \(1 nH to 1 H\)\.$/);
+    expect(l.errorDetail?.length).toBeGreaterThan(1);
   });
 });
 

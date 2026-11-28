@@ -1,6 +1,7 @@
 /** Aperture diagonal — calculator definition (inputs, solve-for, report). DOM-free. */
 
-import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
+import type { CalcDef, CalcReport, ErrorDetailItem, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
+import { InputError, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_LEN_PCB, withDefault } from '@/core/unitsets';
@@ -105,7 +106,7 @@ const fields: FieldSpec[] = [
         },
         help: 'Diametral clearance added to the diagonal. A rectangular lead in a plated hole: IPC-7251 adds 0.25 / 0.20 / 0.15 mm to the maximum lead size for density level A / B / C. A plain cutout that only has to clear the rectangle: none.',
       },
-      { kind: 'number', key: 'c', symbol: 'c', label: 'Clearance (diam.)', units: MM, unitKey: 'cUnit', min: 0, max: 5e-3, help: 'Hole diameter minus the lead’s diagonal (finished hole for a plated hole).' },
+      { kind: 'number', key: 'c', symbol: 'c', label: 'Clearance (diam.)', units: MM, unitKey: 'cUnit', min: 0, max: 5e-3, limitNote: 'A negative clearance would make the hole smaller than the part, so it would not go in.', help: 'Hole diameter minus the lead’s diagonal (finished hole for a plated hole).' },
     ],
   },
   {
@@ -117,42 +118,64 @@ const fields: FieldSpec[] = [
       { kind: 'number', key: 'step', symbol: 'Δd', label: 'Hole size step', units: MM, unitKey: 'stepUnit', min: 1e-6, max: 1e-3, help: 'Finished hole sizes are offered in steps, typically 0.05 mm (some fabs use 0.1 mm or 1 mil).' },
       { kind: 'number', key: 'dMin', symbol: 'd_min', label: 'Smallest hole', units: MM, unitKey: 'dMinUnit', min: 0, max: 10e-3, help: 'Smallest finished hole on the grid (the grid starts here).' },
       { kind: 'number', key: 'dMax', symbol: 'd_max', label: 'Largest drill', units: MM, unitKey: 'dMaxUnit', min: 0.1e-3, max: 0.1, help: 'Largest drilled hole the fabricator offers (often 6.3–6.5 mm); bigger openings are routed.' },
-      { kind: 'number', key: 'dr', symbol: 'd_r', label: 'Router cutter', units: MM, unitKey: 'drUnit', min: 0.1e-3, max: 10e-3, help: 'Diameter of the router bit used for slots and cutouts (commonly 0.8–2.4 mm; ask the fabricator which one they use for internal cutouts). Inside corners keep its radius.' },
+      { kind: 'number', key: 'dr', symbol: 'd_r', label: 'Router cutter', units: MM, unitKey: 'drUnit', min: 0.1e-3, max: 10e-3, limitNote: 'Router bits for PCB cutouts are about 0.5–3 mm; below 0.1 mm they break, and above 10 mm the tool is not a PCB router.', help: 'Diameter of the router bit used for slots and cutouts (commonly 0.8–2.4 mm; ask the fabricator which one they use for internal cutouts). Inside corners keep its radius.' },
     ],
   },
 ];
 
 const fmt = (m: number) => si(m, 'm', 4);
-const SIDE_NAME: Record<'l' | 'w', string> = { l: 'Length', w: 'Width' };
 
-function noSolution(s: ApState, key: ApSolve, why: string, display: string): CalcReport {
-  return {
-    calc: ID, ok: true, solveFor: s.solveFor, warnings: [why], notes: [], graphs: [], tables: [],
-    status: { text: 'NO SOLUTION', tone: 'fail' },
-    results: [{ key, label: key === 'd' ? 'Diagonal' : SIDE_NAME[key], value: null, display, primary: true, solved: true }],
-  };
+const FIELD_NAME: Record<string, string> = { l: 'Length', w: 'Width', d: 'Diagonal', c: 'Clearance', step: 'Hole size step', dMin: 'Smallest hole', dMax: 'Largest drill', dr: 'Router cutter' };
+const FITS_EQ = { eq: 'd = √(L² + W²)' };
+const FITS = 'A rectangle fits inside a circle only when the circle is at least as wide as the rectangle’s diagonal, the line from one corner to the opposite corner:';
+
+/** No answer for these inputs: short message + Notes explanation (style guide §5b). */
+function fail(s: ApState, msg: string, detail: ErrorDetailItem[]): CalcReport {
+  return failReport(ID, msg, detail, { solveFor: s.solveFor });
 }
 
 export function compute(st: ApState): CalcReport {
   for (const k of ['l', 'w', 'd', 'c', 'step', 'dMin', 'dMax', 'dr'] as const)
-    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new Error(`${k} must be a finite number.`);
-  if (!['d', 'l', 'w'].includes(st.solveFor)) throw new Error('solveFor must be d, l or w.');
-  if (!['clear', 'A', 'B', 'C', 'custom'].includes(st.fit)) throw new Error('fit must be clear, A, B, C or custom.');
+    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new InputError(`${FIELD_NAME[k]} is not a number.`, [`${FIELD_NAME[k]} needs a finite number, such as 0.64 or 1.2 (in the box’s unit).`]);
+  if (!['d', 'l', 'w'].includes(st.solveFor)) throw new InputError(`Unknown solve-for choice "${String(st.solveFor)}".`, ['Click ◎ beside the length, the width or the diagonal to choose what to solve for.']);
+  if (!['clear', 'A', 'B', 'C', 'custom'].includes(st.fit)) throw new InputError(`Unknown clearance choice "${String(st.fit)}".`, ['Choose the clearance from the list: opening only, IPC-7251 level A, B or C, or custom.']);
   const s: ApState = { ...st };
-  if (s.c < 0 || s.dMin < 0) throw new Error('Clearance and smallest hole must be ≥ 0.');
-  if (!(s.step > 0) || !(s.dMax > 0) || !(s.dr > 0)) throw new Error('Hole step, largest drill and cutter must be > 0.');
-  if (s.solveFor !== 'l' && !(s.l > 0)) throw new Error('Length must be > 0.');
-  if (s.solveFor !== 'w' && !(s.w > 0)) throw new Error('Width must be > 0.');
+  if (s.c < 0) throw new InputError('Clearance cannot be negative.', ['The clearance is how much wider the hole is than the part’s diagonal. A negative clearance would make the hole smaller than the part, so it would not go in. Use 0 for an opening that only has to clear the rectangle.']);
+  if (s.dMin < 0) throw new InputError('Smallest hole cannot be negative.', ['The smallest hole is where the fabricator’s grid of hole sizes starts, typically 0.15–0.2 mm. Enter that size, or 0 for a grid that starts at zero.']);
+  if (!(s.step > 0)) throw new InputError('Hole size step must be more than 0.', ['Fabricators offer finished holes in fixed steps, typically 0.05 mm or 0.1 mm. The covering hole is the next step up from the diagonal plus the clearance, so the step has to be a real size.']);
+  if (!(s.dMax > 0)) throw new InputError('Largest drill must be more than 0.', ['The largest drill is the biggest hole the fabricator drills, usually 6.3–6.5 mm; anything bigger is routed. Enter the size from their capabilities page.']);
+  if (!(s.dr > 0)) throw new InputError('Router cutter must be more than 0.', ['The router cutter is the bit that mills slots and cutouts, usually 0.8–2.4 mm. Its radius stays in every inside corner, so the page needs its real size.']);
+  const side = (name: string) => [`${name} is one side of the rectangular part or opening. A side of zero or less has no shape to fit a hole around. Enter the part’s maximum size from its drawing.`];
+  if (s.solveFor !== 'l' && !(s.l > 0)) throw new InputError('Length must be more than 0.', side('Length'));
+  if (s.solveFor !== 'w' && !(s.w > 0)) throw new InputError('Width must be more than 0.', side('Width'));
 
   // ── solve: d = √(L² + W²), inverted exactly for the unknown side
   if (s.solveFor !== 'd') {
     const k = s.solveFor;
+    const name = k === 'l' ? 'length' : 'width';
+    const otherName = k === 'l' ? 'width' : 'length';
     const other = k === 'l' ? s.w : s.l;
-    if (!(s.d > 0)) throw new Error('The target diagonal must be > 0.');
-    if (!(s.d > other)) return noSolution(s, k, `A diagonal of ${fmt(s.d)} must be longer than the other side (${fmt(other)}): shorten the ${k === 'l' ? 'width' : 'length'} or allow a larger diagonal.`, '—');
+    if (!(s.d > 0)) throw new InputError('Diagonal must be more than 0.', [`The diagonal is the hole size you have, and the page finds the ${name} that fits it. A hole of zero or less fits nothing. Enter the drill size.`]);
+    if (!(s.d > other))
+      return fail(s, `The diagonal (${fmt(s.d)}) must be longer than the ${otherName} (${fmt(other)}).`, [
+        FITS,
+        FITS_EQ,
+        `The diagonal is always longer than either side, so a ${fmt(s.d)} hole cannot take any rectangle with a ${otherName} of ${fmt(other)}, however short the ${name}.`,
+        `To fix it, use a diagonal larger than ${fmt(other)} or a ${otherName} smaller than ${fmt(s.d)}.`,
+      ]);
     const v = sideFor(s.d, other);
-    if (v < LIM.side[0]) return noSolution(s, k, `The diagonal ${fmt(s.d)} is only just longer than the other side, leaving ${si(v, 'm', 3)} — below the 10 µm this page accepts.`, '< 10 µm');
-    if (v > LIM.side[1]) return noSolution(s, k, `That would need a side of ${si(v, 'm', 3)}, above the 0.5 m this page accepts.`, '> 0.5 m');
+    if (v < LIM.side[0])
+      return fail(s, `The diagonal (${fmt(s.d)}) is only just longer than the ${otherName} (${fmt(other)}), leaving a ${name} below 10 µm.`, [
+        FITS,
+        { eq: `${k === 'l' ? 'L' : 'W'} = √(d² − ${k === 'l' ? 'W' : 'L'}²) = ${si(v, 'm', 3)}` },
+        `A ${name} that small is not a real part, and this page accepts sides from 10 µm. To fix it, use a larger diagonal or a smaller ${otherName}.`,
+      ]);
+    if (v > LIM.side[1])
+      return fail(s, `The ${name} would have to be ${si(v, 'm', 3)}, more than the 0.5 m this page accepts.`, [
+        FITS,
+        { eq: `${k === 'l' ? 'L' : 'W'} = √(d² − ${k === 'l' ? 'W' : 'L'}²) = ${si(v, 'm', 3)}` },
+        `A diagonal of ${fmt(s.d)} is far larger than a PCB hole or cutout: check its unit (mm, not m).`,
+      ]);
     s[k] = v;
   }
   const o = aperture(s.l, s.w, s.c, s.step, s.dMin, s.dMax, s.dr);
@@ -272,7 +295,7 @@ function graphs(s: ApState, d: number): GraphSpec[] {
 
 export const def: CalcDef<ApState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Diagonal d = √(L² + W²), the diameter of the smallest circle containing the rectangle; covering finished hole = d + c rounded up to the fabricator’s grid, with c the IPC-7251 hole-over-lead allowance (0.25 / 0.20 / 0.15 mm for levels A / B / C) for a lead; routed inside corners keep the cutter radius r = d_r/2, so a square-cornered part needs each side grown by max(c/2, r − (r − c/2)/√2) to keep c/2 at its corners too (or dog-bone reliefs at r/√2). Sides solved in closed form from a target diagonal.',
   fields,

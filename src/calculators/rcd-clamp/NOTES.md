@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `power/rcd-clamp-snubber` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-rcd-clamp.test.ts`
+**Id:** `power/rcd-clamp-snubber` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-rcd-clamp.test.ts`
 
 ## Purpose and scope
 Sizes the RCD clamp that absorbs a flyback transformer's leakage energy: clamp voltage vs the switch rating,
@@ -52,3 +52,4 @@ Not covered: RC snubbers for ringing (`rc-snubber`), Zener/TVS clamps, active cl
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: RCD clamp R/C/diode sizing from the leakage energy, R ↔ V_clamp solve,
   switch-rating check, E-series candidates, loss and waveform graphs.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); R or V_clamp outside the handled range is now an error with the old results hidden, instead of a warning beside them.

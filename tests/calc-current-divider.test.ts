@@ -79,10 +79,10 @@ describe('current divider — solve round trips', () => {
     expect(divide([100, rForShare([100, 1, 330], 1, 0.2)!, 330], 'i', 1).share[1]).toBeCloseTo(0.2, 14);
   });
   it('impossible targets explain the limit', () => {
-    expect(run({ solveFor: 'rkCurrent', solveIdx: 1, drive: 'i', i: 0.01, ik: 0.02 }).error).toMatch(/only take part of the source current/);
-    expect(run({ solveFor: 'rkCurrent', solveIdx: 1, drive: 'v', v: 5, rs: 10, ik: 1 }).error).toMatch(/at most 500 mA/);
-    expect(run({ solveFor: 'rkShare', solveIdx: 0, share: 100 }).error).toMatch(/between 0 and 100/);
-    expect(run({ solveFor: 'rkShare', solveIdx: 0, branches: [branch(1e3)] }).error).toMatch(/single branch/);
+    expect(run({ solveFor: 'rkCurrent', solveIdx: 1, drive: 'i', i: 0.01, ik: 0.02 }).error).toBe('Branch current (20 mA) cannot be more than the source current (10 mA).');
+    expect(run({ solveFor: 'rkCurrent', solveIdx: 1, drive: 'v', v: 5, rs: 10, ik: 1 }).error).toBe('Branch current (1 A) is more than the source can drive through its source resistance (500 mA).');
+    expect(run({ solveFor: 'rkShare', solveIdx: 0, share: 100 }).error).toBe('The share of the current (100 %) must be more than 0 % and less than 100 %.');
+    expect(run({ solveFor: 'rkShare', solveIdx: 0, branches: [branch(1e3)] }).error).toBe('A single branch carries all the current, so its share cannot be set.');
   });
 });
 
@@ -151,4 +151,37 @@ describe('current divider — mode-switch regressions', () => {
     expect(st.solveIdx).toBe(3);
     expect(st.branches[3].r / 4.7e3).toBeCloseTo(1, 10);
   });
+});
+
+describe('current divider — errors (style guide §5b)', () => {
+  const cases: [Partial<CdState>, string][] = [
+    [{ solveFor: 'rkCurrent', solveIdx: 1, drive: 'i', i: 0.01, ik: 0.02 }, 'Branch current (20 mA) cannot be more than the source current (10 mA).'],
+    [{ solveFor: 'rkCurrent', solveIdx: 1, drive: 'i', i: 0.01, ik: -0.002 }, 'Branch current (−2 mA) must have the same sign as the source current (10 mA).'],
+    [{ solveFor: 'rkCurrent', solveIdx: 1, drive: 'i', i: 0.01, ik: 0.01 }, 'Branch current (10 mA) cannot equal the source current.'],
+    [{ solveFor: 'rkCurrent', solveIdx: 0, drive: 'i', i: 0.01, ik: 0.01, branches: [branch(1e3)] }, 'A single branch carries the whole source current (10 mA), so its current cannot be set.'],
+    [{ solveFor: 'rkCurrent', solveIdx: 1, drive: 'v', v: 5, rs: 10, ik: 1 }, 'Branch current (1 A) is more than the source can drive through its source resistance (500 mA).'],
+    [{ solveFor: 'rkCurrent', solveIdx: 1, drive: 'v', v: 5, rs: 10, ik: -0.01 }, 'Branch current (−10 mA) must have the same sign as the source voltage (5 V).'],
+    [{ solveFor: 'rkCurrent', solveIdx: 1, drive: 'i', i: 0, ik: 0.001 }, 'The source current cannot be zero when solving for a branch current.'],
+    [{ solveFor: 'rkCurrent', solveIdx: 1, drive: 'i', ik: 0 }, 'Branch current cannot be zero when solving for its resistance.'],
+    [{ solveFor: 'rkCurrent', solveIdx: 0, drive: 'i', i: 0.01, ik: 1e-18 }, 'Branch 1 resistance would have to be 1.499e+7 TΩ, more than the largest value this page accepts (10 TΩ).'],
+    [{ solveFor: 'rkShare', solveIdx: 0, share: 100 }, 'The share of the current (100 %) must be more than 0 % and less than 100 %.'],
+    [{ solveFor: 'rkShare', solveIdx: 0, share: 1e-13 }, 'Branch 1 resistance would have to be 1.499e+6 TΩ, more than the largest value this page accepts (10 TΩ).'],
+    [{ solveFor: 'rkShare', solveIdx: 0, branches: [branch(1e3)] }, 'A single branch carries all the current, so its share cannot be set.'],
+    [{ solveFor: 'out', drive: 'v', v: 1e6, rs: 0, branches: [branch(1e-4), branch(1e3)] }, 'Branch 1 would carry 10 GA, more than this page handles (100 kA).'],
+    [{ solveFor: 'out', branches: [branch(0), branch(1e3)] }, 'Branch 1 resistance must be more than 0.'],
+    [{ solveFor: 'out', branches: [branch(Number.NaN), branch(1e3)] }, 'Branch 1 resistance is not a number.'],
+    [{ solveFor: 'out', drive: 'v', rs: -1 }, 'Source resistance cannot be negative.'],
+    [{ solveFor: 'out', branches: [] }, 'There are no branches to divide the current.'],
+    [{ solveFor: 'out', branches: Array.from({ length: 9 }, () => branch(1e3)) }, 'This page takes at most 8 branches (not 9).'],
+    [{ solveFor: 'out', drive: 'x' as never }, 'Unknown source type "x".'],
+    [{ solveFor: 'out', eseries: 'E7' }, 'Unknown preferred-value series "E7".'],
+    [{ solveFor: 'x' as never }, 'Unknown solve-for choice "x".'],
+  ];
+  for (const [p, msg] of cases)
+    it(msg, () => {
+      const r = run(p);
+      expect(r.ok).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    });
 });

@@ -92,10 +92,23 @@ describe('angle units', () => {
   });
 
   it('validity limits: DMS fields out of range, very large angles warn', () => {
-    expect(run({ given: 'dms', dmsD: 10, dmsM: 60, dmsS: 0 }).ok).toBe(false);
-    expect(run({ given: 'dms', dmsD: 10, dmsM: 0, dmsS: 60 }).ok).toBe(false);
-    expect(run({ given: 'dms', dmsD: -1, dmsM: 0, dmsS: 0 }).ok).toBe(false);
-    expect(run({ given: 'deg', deg: 360 * 2e6 }).ok).toBe(false);
+    const err = (p: Partial<AngleState>, msg: string) => {
+      const r = run(p);
+      expect(r.ok).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    };
+    err({ given: 'dms', dmsD: 10, dmsM: 60, dmsS: 0 }, 'Minutes (60) must be below 60.');
+    err({ given: 'dms', dmsD: 10, dmsM: 0, dmsS: 60 }, 'Seconds (60) must be below 60.');
+    err({ given: 'dms', dmsD: -1, dmsM: 0, dmsS: 0 }, 'Degrees, minutes and seconds cannot be negative.');
+    err({ given: 'dms', dmsSign: 0 as never }, 'The sign must be + or −.');
+    err({ given: 'deg', deg: 360 * 2e6 }, 'The angle (2000000 turns) is more than this calculator accepts (1 000 000 turns either way).');
+    err({ given: 'deg', deg: -360 * 2e6 }, 'The angle (−2000000 turns) is more than this calculator accepts (1 000 000 turns either way).');
+    err({ given: 'rad', rad: NaN }, 'Radians is not a number.');
+    // just past the limit (largest degrees plus 1′) must not read "1000000 turns is more than 1 000 000 turns"
+    expect(run({ given: 'dms', dmsD: 360000000, dmsM: 1, dmsS: 0 }).error).toMatch(/^The angle \(1000000\.0000\d+ turns\)/);
+    err({ given: 'x' as never }, 'Unknown input unit "x".');
+    expect(run({ given: 'mil', mil: 1600 }).notes.join(' ')).not.toMatch(/undefined/); // tan at 90°: "not defined
     const big = run({ given: 'turn', turn: 5e4 });
     expect(big.ok).toBe(true);
     expect(big.warnings.some((w) => w.includes('significant digits'))).toBe(true);

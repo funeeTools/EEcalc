@@ -240,6 +240,13 @@ export class Shell {
       this.onRoute();
       return;
     }
+    // A link entry opens the calculator that covers it.
+    const link = findCalc(r.cat, r.calc)?.calc.aliasOf;
+    if (link) {
+      history.replaceState(null, '', `#/${link}`);
+      this.onRoute();
+      return;
+    }
     // Normalise "#/rf" → "#/rf/<calc>" and drop the input query once applied.
     if (location.hash !== `#/${r.cat}/${r.calc}`) history.replaceState(null, '', `#/${r.cat}/${r.calc}`);
     this.route = r;
@@ -275,7 +282,7 @@ export class Shell {
     const ready = cat.calcs.filter((c) => c.load);
     const planned = cat.calcs.filter((c) => !c.load);
     const tab = (c: CalcEntry) => {
-      const a = h('a', { class: `calc-tab${c.load ? '' : ' planned'}${c.slug === slug ? ' active' : ''}`, href: `#/${c.id}`, 'aria-label': c.title, onclick: () => this.closeMenu() }, c.tab ?? c.title);
+      const a = h('a', { class: `calc-tab${c.load ? '' : ' planned'}${c.slug === slug ? ' active' : ''}`, href: `#/${c.aliasOf ?? c.id}`, 'aria-label': c.title, title: c.aliasOf ? c.blurb : '', onclick: () => this.closeMenu() }, c.tab ?? c.title, c.aliasOf ? h('span', { class: 'calc-tab-link', 'aria-hidden': 'true' }, ' ↗') : null);
       this.preview.attach(a, c);
       return a;
     };

@@ -52,7 +52,7 @@ describe('common-mode choke — review fixes', () => {
   it('solved L, N and A_L are never written outside their field limits', () => {
     const l = run({ solveFor: 'l', al: 1e-3, n: 1e4 });
     expect(l.ok).toBe(false);
-    expect(l.error).toMatch(/outside the 1 nH – 10 H range/);
+    expect(l.error).toBe('This core (1000 µH/N²) with 10000 turns gives an inductance of 100 kH, more than the largest value this calculator accepts (10 H).');
     expect(run({ solveFor: 'n', l: 10, al: 1e-10 }).ok).toBe(false);
     expect(run({ solveFor: 'al', l: 10, n: 1 }).ok).toBe(false);
     let x = 5;
@@ -128,7 +128,8 @@ describe('common-mode choke — solve-for round trips', () => {
   it('impossible turn counts report what to change', () => {
     const r = run({ solveFor: 'n', l: 1, al: 1e-9 });
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/turns/);
+    expect(r.error).toBe('The inductance (1 H) needs 31600 turns on this core (1 nH/N²), more than the 10 000 this calculator accepts.');
+    expect(r.errorDetail?.join(' ')).toMatch(/at least 10 nH\/N² for 10 000 turns/);
   });
 });
 
@@ -219,5 +220,35 @@ describe('mode-switch review (regressions)', () => {
       expect(al, ex.id).toBeGreaterThanOrEqual(1);
       expect(al, ex.id).toBeLessThan(1e4);
     }
+  });
+});
+
+describe('common-mode choke: error messages (style guide §5b)', () => {
+  const err = (p: Partial<ChokeState>) => {
+    const r = run(p);
+    expect(r.ok, JSON.stringify(p)).toBe(false);
+    expect(r.errorDetail?.length).toBeGreaterThan(0);
+    return r.error;
+  };
+  it('every failure path has a short message and an explanation', () => {
+    expect(err({ f: NaN })).toBe('Frequency is not a number.');
+    expect(err({ solveFor: 'n', l: 0 })).toBe('Inductance per winding must be more than 0.');
+    expect(err({ solveFor: 'l', n: 0 })).toBe('Turns per winding must be more than 0.');
+    expect(err({ solveFor: 'n', al: 0 })).toBe('Inductance factor must be more than 0.');
+    expect(err({ cp: -1e-12 })).toBe('Winding capacitance cannot be negative.');
+    expect(err({ rp: 0 })).toBe('Core loss resistance must be more than 0.');
+    expect(err({ leak: 100 })).toBe('Leakage (100 %) must be at least 0 % and below 100 %.');
+    expect(err({ rdc: -1 })).toBe('DC resistance cannot be negative.');
+    expect(err({ zsCm: 0 })).toBe('Common-mode source impedance must be more than 0.');
+    expect(err({ zlDm: 0 })).toBe('Differential-mode load impedance must be more than 0.');
+    expect(err({ f: 0 })).toBe('Frequency must be more than 0.');
+    expect(err({ idm: -1 })).toBe('Line current cannot be negative.');
+    expect(err({ icm: -1 })).toBe('CM current cannot be negative.');
+    expect(err({ ae: 0 })).toBe('Core area must be more than 0.');
+    expect(err({ bmax: 0 })).toBe('Flux limit must be more than 0.');
+    expect(err({ solveFor: 'n', l: 1e-9, al: 1e-3 })).toBe('The inductance (1 nH) needs 0.001 turns on this core (1000 µH/N²), less than one turn.');
+    expect(err({ solveFor: 'al', l: 10, n: 1 })).toBe('The inductance factor would have to be 10000000 µH/N², more than any practical core offers (1000 µH/N²).');
+    expect(err({ solveFor: 'al', l: 1e-9, n: 1e4 })).toBe('The inductance factor would have to be 1e-8 nH/N², less than any practical core offers (0.1 nH/N²).');
+    expect(err({ solveFor: 'l', al: 1e-10, n: 1 })).toBe('This core (0.1 nH/N²) with 1 turn gives an inductance of 100 pH, less than the smallest value this calculator accepts (1 nH).');
   });
 });

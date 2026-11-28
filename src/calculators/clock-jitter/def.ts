@@ -1,7 +1,7 @@
 /** Clock / data jitter — calculator definition (inputs, solve-for, report). DOM-free. */
 
-import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import type { CalcDef, CalcReport, ErrorDetailItem, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec, NumberField } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_FREQ } from '@/core/unitsets';
@@ -167,9 +167,12 @@ const fRate = (r: number) => si(r, 'b/s', 4);
 const MARGIN_WARN = 0.1;
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 5p, 1e-12 or 100M.`]);
   return v;
 }
+
+const DUAL_DIRAC = 'The dual-Dirac model splits jitter into a bounded deterministic part and an unbounded random (Gaussian) part. The random part sets how the total grows as the bit error ratio falls:';
+const TJ_EQ = { eq: 'TJ = DJ + 2 × Q(BER) × RJ' };
 
 export function compute(st: JitterState): CalcReport {
   try {
@@ -182,60 +185,93 @@ export function compute(st: JitterState): CalcReport {
 
 function run(st: JitterState): CalcReport {
   const s: JitterState = { ...st, terms: (st.terms ?? []).map((t) => ({ ...t })) };
-  if (!['tj', 'ber', 'rj', 'dj', 'rate'].includes(s.solveFor)) throw new Error(`Unknown solve-for key "${String(s.solveFor)}".`);
-  if (s.mode !== 'direct' && s.mode !== 'budget') throw new Error('mode must be "direct" or "budget".');
-  if (s.mode === 'budget' && (s.solveFor === 'rj' || s.solveFor === 'dj')) throw new Error('With a budget of sources, RJ and DJ come from the list. Switch “Components from” to typed RJ and DJ to solve for one of them.');
+  if (!['tj', 'ber', 'rj', 'dj', 'rate'].includes(s.solveFor)) throw new InputError(`Unknown solve-for choice "${String(s.solveFor)}".`, ['Click ◎ beside total jitter, the bit error ratio, random or deterministic jitter, or the data rate to choose what to solve for.']);
+  if (s.mode !== 'direct' && s.mode !== 'budget') throw new InputError(`Unknown jitter input mode "${String(s.mode)}".`, ['“Components from” is either typed random and deterministic jitter (direct) or a budget of sources (budget).']);
+  if (s.mode === 'budget' && (s.solveFor === 'rj' || s.solveFor === 'dj'))
+    throw new InputError(`With a budget of sources the ${s.solveFor === 'rj' ? 'random' : 'deterministic'} jitter comes from the list, so it cannot be solved for.`, ['In budget mode the random jitter is the RSS of the random sources and the deterministic jitter the sum of the deterministic ones. To solve for one of them, switch “Components from” to typed random and deterministic jitter.']);
   const solving = s.solveFor;
   const tsu = finite('Setup time', s.tsu);
   const th = finite('Hold time', s.th);
   const fin = finite('ADC input frequency', s.fin);
-  if (tsu < 0 || th < 0) throw new Error('Setup and hold times must be ≥ 0.');
-  if (!(fin > 0)) throw new Error('ADC input frequency must be > 0.');
-  if (solving !== 'rate' && !(finite('Data rate', s.rate) > 0)) throw new Error('Data rate must be > 0.');
+  const windowWhy = ['The receiver needs the data steady for the setup time before the sampling edge and the hold time after it. Enter 0 if the window is already in the jitter budget.'];
+  if (tsu < 0) throw new InputError('Setup time cannot be negative.', windowWhy);
+  if (th < 0) throw new InputError('Hold time cannot be negative.', windowWhy);
+  if (!(fin > 0)) throw new InputError('ADC input frequency must be more than 0.', ['The jitter-limited SNR is set by how fast the sampled signal changes, so it needs the input frequency: SNR = −20 log₁₀(2π × f_in × RJ).']);
+  if (solving !== 'rate' && !(finite('Data rate', s.rate) > 0)) throw new InputError('Data rate must be more than 0.', ['The data rate sets the unit interval (one bit time, 1 / rate) that the jitter and the setup and hold times must fit in.']);
 
   // ── components
   if (s.mode === 'budget') {
-    if (!s.terms.length) throw new Error('Add at least one jitter source.');
+    if (!s.terms.length) throw new InputError('There are no jitter sources in the list.', ['Add the sources along the clock or data path: the reference oscillator, the PLL, each buffer, and deterministic terms such as ISI and crosstalk.']);
     for (const [i, t] of s.terms.entries()) {
       finite(`Source ${i + 1} jitter`, t.value);
       finite(`Source ${i + 1} stages`, t.count);
-      if (t.value < 0) throw new Error(`Source ${i + 1}: jitter must be ≥ 0.`);
-      if (!(t.count >= 1) || !Number.isInteger(t.count)) throw new Error(`Source ${i + 1}: stages must be a whole number ≥ 1.`);
-      if (t.kind !== 'rj' && t.kind !== 'dj') throw new Error(`Source ${i + 1}: type must be rj or dj.`);
+      if (t.value < 0) throw new InputError(`Source ${i + 1} jitter cannot be negative.`, ['Jitter is the size of a timing error; enter 0 for a source that adds none.']);
+      if (!(t.count >= 1) || !Number.isInteger(t.count)) throw new InputError(`Source ${i + 1} stages must be a whole number of 1 or more (not ${t.count}).`, ['Stages counts identical parts in the path (for example four fanout buffers); each adds its jitter once.']);
+      if (t.kind !== 'rj' && t.kind !== 'dj') throw new InputError(`Source ${i + 1} must be random or deterministic jitter.`, ['Each source is either random (rms, added as root-sum-square) or deterministic (dual-Dirac, added linearly).']);
     }
     const b = budget(s.terms);
-    if (!(b.rj > 0)) throw new Error('The budget has no random jitter: add a random (rms) source, or type RJ and DJ directly.');
+    if (!(b.rj > 0))
+      throw new InputError('The list has no random jitter source.', [
+        DUAL_DIRAC,
+        TJ_EQ,
+        'Without a random part the total jitter would not depend on the bit error ratio at all, and the model breaks down. Every real clock has some random jitter: add a random (rms) source such as the reference oscillator, or type random and deterministic jitter directly.',
+      ]);
     s.rj = b.rj;
     s.dj = b.dj;
   } else {
-    if (solving !== 'rj' && !(finite('RJ', s.rj) > 0)) throw new Error('Random jitter must be > 0 (the dual-Dirac model needs a Gaussian part).');
-    if (solving !== 'dj' && !(finite('DJ', s.dj) >= 0)) throw new Error('Deterministic jitter must be ≥ 0.');
+    if (solving !== 'rj' && !(finite('Random jitter', s.rj) > 0)) throw new InputError('Random jitter must be more than 0.', [DUAL_DIRAC, TJ_EQ, 'Every real clock has some random jitter, and the model needs it; typical clean oscillators are 0.1–1 ps rms.']);
+    if (solving !== 'dj' && !(finite('Deterministic jitter', s.dj) >= 0)) throw new InputError('Deterministic jitter cannot be negative.', ['Deterministic jitter is the bounded part (ISI, crosstalk, duty-cycle distortion); enter 0 if there is none.']);
   }
   const report: CalcReport = { ...emptyReport(ID), solveFor: solving };
-  const noSolution = (why: string): CalcReport => ({ ...emptyReport(ID), ok: false, error: why, solveFor: solving, status: { text: 'NO SOLUTION', tone: 'fail' } });
+  const noSolution = (why: string, detail: ErrorDetailItem[]): CalcReport => failReport(ID, why, detail, { solveFor: solving });
 
   // ── solve (closed-form inverses of TJ = DJ + 2·Q⁻¹(BER)·RJ and margin = 1/R − TJ − t_su − t_h)
-  if (s.rho !== 1 && s.rho !== 0.5) throw new Error('Transition density must be 1 or 0.5.');
+  if (s.rho !== 1 && s.rho !== 0.5) throw new InputError('Transition density must be 1 or 0.5.', ['The transition density is the share of bits that have an edge: 1 for a clock (and the AN-815 table convention), 0.5 for random NRZ data.']);
   if (solving !== 'ber') {
-    const ber = finite('BER', s.ber);
-    if (!(ber > 0 && ber < 0.5)) throw new Error('BER must be between 0 and 0.5.');
+    const ber = finite('Bit error ratio', s.ber);
+    if (!(ber > 0 && ber < 0.5)) throw new InputError(`Bit error ratio (${fBer(ber)}) must be more than 0 and less than 0.5.`, ['The bit error ratio is the share of bits received wrong. 0 would need infinite total jitter (the random part is unbounded), and 0.5 is pure guessing. Link specs use 10⁻¹² or 10⁻¹⁵.']);
   }
   if (solving === 'ber' || solving === 'rj' || solving === 'dj') {
-    const tj = finite('TJ', s.tj);
-    if (!(tj > 0)) throw new Error('Total jitter must be > 0.');
+    const tj = finite('Total jitter', s.tj);
+    if (!(tj > 0)) throw new InputError('Total jitter must be more than 0.', [DUAL_DIRAC, TJ_EQ, 'Enter the total peak-to-peak jitter you allow, such as the spec limit.']);
     if (solving === 'ber') {
-      if (!(tj > s.dj)) return noSolution(`TJ = ${fT(tj)} is not above DJ = ${fT(s.dj)}: no BER fits, since the deterministic part alone already spans TJ. Raise TJ or lower DJ.`);
+      if (!(tj > s.dj))
+        return noSolution(`The total jitter (${fT(tj)}) must be more than the deterministic jitter (${fT(s.dj)}).`, [
+          DUAL_DIRAC,
+          TJ_EQ,
+          'The deterministic part alone already spans the whole total, leaving nothing for the random part, so no bit error ratio fits. To fix it, raise the total jitter or lower the deterministic jitter.',
+        ]);
       const ber = berFor(tj, s.rj, s.dj, s.rho);
       // never write a value outside the BER field range back into the input
-      if (!(ber >= BER_MIN * (1 - 1e-9))) return noSolution(`TJ = ${fT(tj)} leaves ${((tj - s.dj) / (2 * s.rj)).toFixed(1)} RJ per side beyond DJ/2: the BER is ${ber > 0 ? fBer(ber) : 'below 10⁻³⁰⁰'}, under the 10⁻¹⁸ floor of this page. Any practical BER target is met.`);
-      if (!(ber <= BER_MAX * (1 + 1e-9))) return noSolution(`TJ = ${fT(tj)} is barely above DJ = ${fT(s.dj)}: the BER would be ${fBer(ber)}, above 0.1, where the dual-Dirac tail model means nothing. Raise TJ or lower DJ.`);
+      if (!(ber >= BER_MIN * (1 - 1e-9)))
+        return noSolution(`The total jitter (${fT(tj)}) is so large that the bit error ratio would be below 10⁻¹⁸.`, [
+          DUAL_DIRAC,
+          TJ_EQ,
+          `It leaves ${((tj - s.dj) / (2 * s.rj)).toFixed(1)} times the random jitter on each side beyond the deterministic part, so the bit error ratio is ${ber > 0 ? fBer(ber) : 'below 10⁻³⁰⁰'}: any practical target is met. To get a number, lower the total jitter, or solve for the total jitter at your target bit error ratio instead.`,
+        ]);
+      if (!(ber <= BER_MAX * (1 + 1e-9)))
+        return noSolution(`The total jitter (${fT(tj)}) is barely above the deterministic jitter (${fT(s.dj)}): the bit error ratio would be ${fBer(ber)}, above 0.1.`, [
+          DUAL_DIRAC,
+          TJ_EQ,
+          'At such high error ratios the Gaussian tail fit means nothing. To fix it, raise the total jitter or lower the deterministic jitter.',
+        ]);
       s.ber = ber;
     } else if (solving === 'rj') {
-      if (!(tj > s.dj)) return noSolution(`TJ = ${fT(tj)} does not exceed DJ = ${fT(s.dj)}: there is no room left for random jitter. Lower DJ or raise the TJ limit.`);
+      if (!(tj > s.dj))
+        return noSolution(`The total jitter (${fT(tj)}) must be more than the deterministic jitter (${fT(s.dj)}) to leave room for random jitter.`, [
+          DUAL_DIRAC,
+          TJ_EQ,
+          'The deterministic part alone already uses the whole total. To fix it, lower the deterministic jitter or raise the total jitter limit.',
+        ]);
       s.rj = (tj - s.dj) / (2 * qAt(s.ber, s.rho));
     } else {
       const dj = tj - 2 * qAt(s.ber, s.rho) * s.rj;
-      if (!(dj >= 0)) return noSolution(`RJ alone gives ${fT(2 * qAt(s.ber, s.rho) * s.rj)} peak-to-peak at BER ${fBer(s.ber)}, more than TJ = ${fT(tj)}: no DJ ≥ 0 fits. Lower RJ or raise the TJ limit.`);
+      if (!(dj >= 0))
+        return noSolution(`The random jitter alone (${fT(2 * qAt(s.ber, s.rho) * s.rj)} peak-to-peak at this bit error ratio) is more than the total jitter (${fT(tj)}).`, [
+          DUAL_DIRAC,
+          { eq: `2 × Q × RJ = 2 × ${qAt(s.ber, s.rho).toFixed(3)} × ${fT(s.rj)} = ${fT(2 * qAt(s.ber, s.rho) * s.rj)}` },
+          `That leaves no room for deterministic jitter. To fix it, lower the random jitter below ${fT(tj / (2 * qAt(s.ber, s.rho)))} or raise the total jitter limit.`,
+        ]);
       s.dj = dj;
     }
   }
@@ -244,17 +280,25 @@ function run(st: JitterState): CalcReport {
   const computedRj = s.mode === 'budget' || solving === 'rj';
   const computedDj = s.mode === 'budget' || solving === 'dj';
   // 1e-9 relative slack: a value typed at a field limit and solved back must not fail on round-off
-  if (computedRj && !(s.rj >= RJ_MIN * (1 - 1e-9) && s.rj <= T_MAX * (1 + 1e-9))) return noSolution(`RJ would be ${fT(s.rj)}, outside the ${fT(RJ_MIN)} … ${fT(T_MAX)} range of the RJ field. ${s.mode === 'budget' ? 'Check the source values and stage counts.' : 'Change TJ, DJ or the BER.'}`);
-  if (computedDj && !(s.dj >= 0 && s.dj <= T_MAX * (1 + 1e-9))) return noSolution(`DJ would be ${fT(s.dj)}, above the ${fT(T_MAX)} limit of the DJ field. ${s.mode === 'budget' ? 'Check the source values and stage counts.' : 'Lower TJ or raise RJ.'}`);
+  const fixIt = s.mode === 'budget' ? 'To fix it, check the source values and stage counts for a missing or extra prefix (p, n, µ).' : 'To fix it, check the total jitter, the other jitter and the bit error ratio for a typing slip.';
+  if (computedRj && !(s.rj >= RJ_MIN * (1 - 1e-9) && s.rj <= T_MAX * (1 + 1e-9)))
+    return noSolution(`The random jitter would be ${fT(s.rj)}, outside the range this calculator accepts (${fT(RJ_MIN)} to ${fT(T_MAX)}).`, [DUAL_DIRAC, TJ_EQ, fixIt]);
+  if (computedDj && !(s.dj >= 0 && s.dj <= T_MAX * (1 + 1e-9)))
+    return noSolution(`The deterministic jitter would be ${fT(s.dj)}, above the largest value this calculator accepts (${fT(T_MAX)}).`, [DUAL_DIRAC, TJ_EQ, fixIt]);
   const tj = s.dj + 2 * q * s.rj;
   if (solving !== 'ber' && solving !== 'rj' && solving !== 'dj') {
-    if (!(tj <= TJ_MAX)) return noSolution(`TJ would be ${fT(tj)}, above the ${fT(TJ_MAX)} limit of the TJ field. Lower RJ or DJ, or use a higher BER.`);
+    if (!(tj <= TJ_MAX)) return noSolution(`The total jitter would be ${fT(tj)}, above the largest value this calculator accepts (${fT(TJ_MAX)}).`, [DUAL_DIRAC, TJ_EQ, 'To fix it, lower the random or deterministic jitter, or use a higher bit error ratio.']);
     s.tj = tj;
   }
   if (solving === 'rate') {
     const need = tj + tsu + th;
     s.rate = 1 / need;
-    if (!(s.rate >= 1 - 1e-9 && s.rate <= 1e12 * (1 + 1e-9))) return noSolution(`TJ + setup + hold = ${fT(need)} gives ${fRate(s.rate)}, outside 1 b/s … 1 Tb/s.`);
+    if (!(s.rate >= 1 - 1e-9 && s.rate <= 1e12 * (1 + 1e-9)))
+      return noSolution(`The maximum data rate would be ${fRate(s.rate)}, outside the range this calculator accepts (1 b/s to 1 Tb/s).`, [
+        'Each bit must last long enough for the total jitter plus the setup and hold window:',
+        { eq: `R_max = 1 / (TJ + t_su + t_h) = 1 / ${fT(need)}` },
+        'To fix it, check the jitter and the setup and hold times for a missing or extra prefix (p, n, µ).',
+      ]);
   }
   const ui = 1 / s.rate;
   const eye = ui - tj;
@@ -450,7 +494,7 @@ function graphs(s: JitterState, tj: number, ui: number): GraphSpec[] {
 
 export const def: CalcDef<JitterState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method: 'Dual-Dirac TJ(BER) = DJ(δδ) + 2·Q⁻¹(BER/ρ_T)·RJ (dual-Dirac model: Stephens, Agilent 2004); ρ_T = 1 reproduces IDT/Renesas AN-815 Table 1, ρ_T = 0.5 counts errors at NRZ transitions only; RJ adds RSS, DJ linearly; jitter-limited SNR −20·log₁₀(2π f_in RJ) (ADI MT-008); period √2·RJ and cycle-to-cycle √6·RJ for white TIE.',
   fields,
   defaults,

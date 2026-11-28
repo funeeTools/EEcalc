@@ -1,7 +1,8 @@
 /** Battery charge time — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import { invert } from '@/core/calc/solve';
-import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
+import type { CalcDef, CalcReport, ErrorDetailItem, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
+import { InputError, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { CELLS } from '../regulator-dropout/def';
@@ -37,6 +38,7 @@ export interface ChgState {
 }
 
 const H = 3600;
+const ID = 'power/battery-charge-time';
 export const U_T: Record<string, number> = { h: 3600, min: 60, s: 1 };
 /** NiMH/NiCd nominal cell voltage (stored energy in CC mode), shared with regulator-dropout. */
 /** VRLA open-circuit voltage at full charge, V/cell (2.12–2.15 V: Linden & Reddy lead-acid chapter; Yuasa NP manual). */
@@ -90,6 +92,18 @@ const sEndCV = (s: ChgState) => 1 - ((s.eta / 100) * s.tau * (s.cTerm / 100)) / 
 
 const isCv = (_s: any, r: any) => profileOf(r.chem) === 'cccv';
 
+/** Plain-English reasons for the input limits: the field's limitNote and the Notes explanation (style guide §5b). */
+const WHY = {
+  ns: 'A pack has at least one cell; cells in series add their voltages.',
+  cap: 'The capacity is the charge the battery stores when full. With no capacity there is nothing to charge.',
+  iChg: 'The charge current is what fills the battery. With no current it never charges.',
+  tau: 'τ is how fast the current tapers once the cell reaches its full voltage. Fit it to the datasheet charge curve: Li-ion 0.2–0.4 h, LiFePO₄ about 0.1 h, lead-acid 1–2 h.',
+  eta: 'The charge efficiency is the share of the charge put in that is stored: above 99 % for Li-ion, 85–95 % for lead-acid, 60–70 % for NiMH. It cannot be more than 100 %.',
+  cTerm: 'The charger stops when the current tapers to this share of the 1 C current. With 0 it would never stop: Li-ion chargers use 5–10 % (C/20 to C/10).',
+  soc0: 'The start SoC is how full the battery is when the charge begins: 0 % is empty. At 100 % there is nothing left to charge.',
+  effCh: 'The charger efficiency is the share of its input power that reaches the battery: 85–95 % for a switching charger.',
+} as const;
+
 const fields: FieldSpec[] = [
   {
     kind: 'section',
@@ -116,23 +130,23 @@ const fields: FieldSpec[] = [
         },
         help: 'Picks the charge profile and fills typical per-cell values. Replace them with the cell and charger datasheet values.',
       },
-      { kind: 'number', key: 'ns', symbol: 'N_s', label: 'Cells in series', min: 1, max: 100, integer: true },
-      { kind: 'number', key: 'cap', symbol: 'C', label: 'Capacity', units: U_CAPY, unitKey: 'capUnit', min: 0.036, max: 3.6e9, solvable: true, help: 'Rated capacity (sum of parallel strings). The C-rate is I_chg / (C / 1 h).' },
+      { kind: 'number', key: 'ns', symbol: 'N_s', label: 'Cells in series', min: 1, max: 100, integer: true, limitNote: WHY.ns },
+      { kind: 'number', key: 'cap', symbol: 'C', label: 'Capacity', units: U_CAPY, unitKey: 'capUnit', min: 0.036, max: 3.6e9, limitNote: WHY.cap, solvable: true, help: 'Rated capacity (sum of parallel strings). The C-rate is I_chg / (C / 1 h).' },
       { kind: 'number', key: 'vCv', symbol: 'V_CV', label: 'CV / absorption voltage', unit: 'V', min: 1, max: 5, visible: isCv, help: 'Per cell. Li-ion 4.20 V (4.35–4.45 V for high-voltage cells), LiFePO₄ 3.6–3.65 V, VRLA cyclic 2.40–2.50 V (float use: charge at the float voltage).' },
       { kind: 'number', key: 'v0', symbol: 'V_0', label: 'Voltage at empty', unit: 'V', min: 0.5, max: 5, visible: isCv, help: 'Per cell, open circuit at 0 % SoC. Only shapes the voltage curve and the energy; the times depend on τ.' },
       { kind: 'number', key: 'vFloat', symbol: 'V_float', label: 'Float voltage', unit: 'V', min: 1, max: 5, visible: (_s, r) => r.chem === 'lead', help: 'Per cell, held after absorption (2.25–2.30 V at 20 °C for VRLA).' },
       { kind: 'number', key: 'vAvg', symbol: 'V_chg', label: 'Mean charge voltage', unit: 'V', min: 0.5, max: 5, visible: (_s, r) => !isCv(_s, r), help: 'Per cell, average over the charge (≈ 1.4–1.5 V for NiMH/NiCd). Only used for the energy and charger power.' },
-      { kind: 'number', key: 'tau', symbol: 'τ_CV', label: 'CV time constant', units: U_T, unitKey: 'tauUnit', min: 1, max: 1e6, visible: isCv, help: 'How fast the current tapers in CV. Fit it to the datasheet charge curve: if CV starts at SoC_cv when charging at r C, τ = (1 − SoC_cv)/r hours. Typical: Li-ion 0.2–0.4 h, LiFePO₄ ≈ 0.1 h, VRLA 1–2 h (bulk ends near 70 % at 0.25 C).' },
-      { kind: 'number', key: 'eta', symbol: 'η_c', label: 'Charge efficiency', suffix: '%', min: 10, max: 100, help: 'Coulombic efficiency: share of the charge input that is stored. Li-ion > 99 %; lead-acid 85–95 %; NiMH/NiCd ≈ 60–70 % at 0.1 C (makers recommend 14–16 h at 0.1 C; the IEC 61951-2 rated charge is 16 h, i.e. 62.5 %).' },
+      { kind: 'number', key: 'tau', symbol: 'τ_CV', label: 'CV time constant', units: U_T, unitKey: 'tauUnit', min: 1, max: 1e6, limitNote: WHY.tau, visible: isCv, help: 'How fast the current tapers in CV. Fit it to the datasheet charge curve: if CV starts at SoC_cv when charging at r C, τ = (1 − SoC_cv)/r hours. Typical: Li-ion 0.2–0.4 h, LiFePO₄ ≈ 0.1 h, VRLA 1–2 h (bulk ends near 70 % at 0.25 C).' },
+      { kind: 'number', key: 'eta', symbol: 'η_c', label: 'Charge efficiency', suffix: '%', min: 10, max: 100, limitNote: WHY.eta, help: 'Coulombic efficiency: share of the charge input that is stored. Li-ion > 99 %; lead-acid 85–95 %; NiMH/NiCd ≈ 60–70 % at 0.1 C (makers recommend 14–16 h at 0.1 C; the IEC 61951-2 rated charge is 16 h, i.e. 62.5 %).' },
     ],
   },
   {
     kind: 'section',
     title: 'Charge',
     fields: [
-      { kind: 'number', key: 'iChg', symbol: 'I_chg', label: 'Charge current', unit: 'A', min: 1e-6, max: 1e4, solvable: true, help: 'Constant-current (bulk) setting. Li-ion 0.5–1 C typical (check the datasheet maximum); NiMH standard 0.1 C; VRLA ≤ 0.25–0.3 C.' },
-      { kind: 'number', key: 'cTerm', symbol: 'I_term', label: 'Termination current', suffix: '% of C', min: 0.1, max: 50, visible: isCv, help: 'CV ends when the current falls below this share of the 1 C current: C/10–C/20 for Li-ion chargers (10 %, 5 %); lead-acid switches to float near C/50.' },
-      { kind: 'number', key: 'soc0', symbol: 'SoC_0', label: 'Start SoC', suffix: '%', min: 0, max: 99.9 },
+      { kind: 'number', key: 'iChg', symbol: 'I_chg', label: 'Charge current', unit: 'A', min: 1e-6, max: 1e4, limitNote: WHY.iChg, solvable: true, help: 'Constant-current (bulk) setting. Li-ion 0.5–1 C typical (check the datasheet maximum); NiMH standard 0.1 C; VRLA ≤ 0.25–0.3 C.' },
+      { kind: 'number', key: 'cTerm', symbol: 'I_term', label: 'Termination current', suffix: '% of C', min: 0.1, max: 50, limitNote: WHY.cTerm, visible: isCv, help: 'CV ends when the current falls below this share of the 1 C current: C/10–C/20 for Li-ion chargers (10 %, 5 %); lead-acid switches to float near C/50.' },
+      { kind: 'number', key: 'soc0', symbol: 'SoC_0', label: 'Start SoC', suffix: '%', min: 0, max: 99.9, limitNote: WHY.soc0 },
       { kind: 'select', key: 'target', label: 'Charge to', options: [{ value: 'full', label: 'Full (charger terminates)' }, { value: 'soc', label: 'A target SoC' }], apply: (v, _s, r) => {
           if (v !== 'soc' || profileOf(r.chem) !== 'cccv') return;
           // a target carried over from a 100 % NiMH charge (or above the termination SoC) cannot be reached
@@ -151,7 +165,7 @@ const fields: FieldSpec[] = [
     fields: [
       { kind: 'select', key: 'charger', label: 'Charger type', options: [{ value: 'switching', label: 'Switching (buck)' }, { value: 'linear', label: 'Linear' }] },
       { kind: 'number', key: 'vIn', symbol: 'V_in', label: 'Input voltage', unit: 'V', min: 0.5, max: 1000, help: 'USB 5 V, adapter or bus voltage feeding the charger.' },
-      { kind: 'number', key: 'effCh', symbol: 'η_ch', label: 'Charger efficiency', suffix: '%', min: 10, max: 100, visible: (_s, r) => r.charger === 'switching' },
+      { kind: 'number', key: 'effCh', symbol: 'η_ch', label: 'Charger efficiency', suffix: '%', min: 10, max: 100, limitNote: WHY.effCh, visible: (_s, r) => r.charger === 'switching' },
     ],
   },
   {
@@ -178,9 +192,17 @@ const inputs = (s: ChgState): ChargeInputs => {
 export const fTime = (t: number) => (t < 120 ? `${t.toFixed(0)} s` : t < 2 * H ? `${(t / 60).toFixed(1)} min` : `${Math.floor(t / H)} h ${Math.round((t % H) / 60).toString().padStart(2, '0')} min`);
 const pct = (x: number, dg = 3) => `${+(x * 100).toPrecision(dg)} %`;
 
-function noSolution(r: CalcReport, key: string, msg: string): CalcReport {
-  return { ...r, ok: false, error: msg, status: { text: 'NO SOLUTION', tone: 'warn' }, solveFor: key };
+/** A charge with no answer: short message + Notes explanation (style guide §5b); special status chips are kept. */
+function noSolution(key: string, msg: string, detail: ErrorDetailItem[], status?: { text: string; tone: 'warn' | 'fail' }): CalcReport {
+  const r = failReport(ID, msg, detail, { solveFor: key });
+  return status ? { ...r, status } : r;
 }
+
+const NAME: Record<string, string> = { ns: 'Cells in series', cap: 'Capacity', vCv: 'CV / absorption voltage', v0: 'Voltage at empty', vFloat: 'Float voltage', vAvg: 'Mean charge voltage', tau: 'CV time constant', eta: 'Charge efficiency', iChg: 'Charge current', cTerm: 'Termination current', soc0: 'Start SoC', socT: 'Target SoC', vIn: 'Input voltage', effCh: 'Charger efficiency', t: 'Charge time' };
+const CV_TAPER = 'In the constant-voltage phase the charger holds the cell at its full voltage and the current dies away exponentially, with the time constant τ. The charger stops when the current has fallen to the termination current:';
+const T_CV = { eq: 't_CV = τ × ln(I_start / I_term)' };
+/** SoC at termination, as an equation with the user's numbers */
+const sEndEq = (s: ChgState, se: number) => ({ eq: `SoC_end = 1 − η_c × τ × I_term / C = 1 − ${+(s.eta / 100).toPrecision(4)} × ${+(s.tau / H).toPrecision(3)} h × ${+(s.cTerm / 100).toPrecision(3)} C = ${pct(se, 4)}` });
 
 /** Terminal voltage of the pack at SoC s while charging at current i (CC/CV model; capped at V_CV). */
 function vTerm(s: ChgState, p: ChargeInputs, st: { i: number; s: number; cv: boolean }): number {
@@ -192,18 +214,30 @@ function vTerm(s: ChgState, p: ChargeInputs, st: { i: number; s: number; cv: boo
 }
 
 export function compute(st: ChgState): CalcReport {
+  try {
+    return run(st);
+  } catch (e) {
+    return { ...errorReport(ID, e), solveFor: st.solveFor };
+  }
+}
+
+function run(st: ChgState): CalcReport {
   for (const k of ['ns', 'cap', 'vCv', 'v0', 'vFloat', 'vAvg', 'tau', 'eta', 'iChg', 'cTerm', 'soc0', 'socT', 'vIn', 'effCh', 't'] as const)
-    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new Error(`${k} must be a finite number.`);
+    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new InputError(`${NAME[k]} is not a number.`, [`${NAME[k]} needs a finite number, such as 3000m, 4.2 or 80.`]);
   const s: ChgState = { ...st };
   const profile = profileOf(s.chem);
-  if (!(s.ns >= 1) || !(s.eta > 0 && s.eta <= 100)) throw new Error('Cell count must be ≥ 1 and the charge efficiency 10–100 %.');
-  if (s.solveFor !== 'cap' && !(s.cap > 0)) throw new Error('Capacity must be > 0.');
-  if (s.solveFor !== 'iChg' && !(s.iChg > 0)) throw new Error('Charge current must be > 0.');
-  if (profile === 'cccv' && !(s.vCv > s.v0)) throw new Error(`V_CV (${s.vCv} V) must be above the voltage at empty (${s.v0} V).`);
-  if (profile === 'cccv' && !(s.tau > 0)) throw new Error('The CV time constant must be > 0.');
-  if (s.soc0 < 0 || s.soc0 >= 100) throw new Error('Start SoC must be 0–99.9 %.');
-  if (s.target === 'soc' && !(s.socT > s.soc0)) throw new Error(`Target SoC (${s.socT} %) must be above the start SoC (${s.soc0} %).`);
-  if (s.charger === 'switching' && !(s.effCh > 0)) throw new Error('Charger efficiency must be > 0.');
+  if (!(s.ns >= 1)) throw new InputError(`Cells in series must be 1 or more (not ${s.ns}).`, [WHY.ns]);
+  if (!(s.eta > 0 && s.eta <= 100)) throw new InputError(`Charge efficiency (${s.eta} %) must be more than 0 and at most 100 %.`, [WHY.eta]);
+  if (s.solveFor !== 'cap' && !(s.cap > 0)) throw new InputError('Capacity must be more than 0.', [WHY.cap]);
+  if (s.solveFor !== 'iChg' && !(s.iChg > 0)) throw new InputError('Charge current must be more than 0.', [WHY.iChg]);
+  if (profile === 'cccv' && !(s.vCv > s.v0))
+    throw new InputError(`The CV / absorption voltage (${s.vCv} V) must be above the voltage at empty (${s.v0} V).`, ['The cell voltage rises from the voltage at empty to the CV voltage as it charges; the charger switches to constant voltage when it gets there. A CV voltage at or below the empty voltage would mean the cell is full before it starts.', 'Per cell: Li-ion charges to 4.2 V from about 3.0 V, LiFePO₄ to 3.6 V from 2.5 V, lead-acid to 2.45 V from 1.95 V.']);
+  if (profile === 'cccv' && !(s.tau > 0)) throw new InputError('CV time constant must be more than 0.', [WHY.tau]);
+  if (profile === 'cccv' && !(s.cTerm > 0)) throw new InputError('Termination current must be more than 0.', [WHY.cTerm]);
+  if (s.soc0 < 0 || s.soc0 >= 100) throw new InputError(`Start SoC (${s.soc0} %) must be from 0 to 99.9 %.`, [WHY.soc0]);
+  if (s.target === 'soc' && !(s.socT > s.soc0)) throw new InputError(`Target SoC (${s.socT} %) must be above the start SoC (${s.soc0} %).`, ['The battery charges from the start SoC up to the target. A target at or below the start leaves nothing to charge.', `To fix it, raise the target above ${s.soc0} %, or lower the start SoC.`]);
+  if (s.target === 'soc' && s.socT > 100) throw new InputError(`Target SoC (${s.socT} %) cannot be more than 100 %.`, ['The state of charge is the share of the rated capacity stored: 100 % is full.']);
+  if (s.charger === 'switching' && !(s.effCh > 0)) throw new InputError('Charger efficiency must be more than 0.', [WHY.effCh]);
   const warnings: string[] = [];
   const notes: string[] = [];
   const report: CalcReport = { calc: 'power/battery-charge-time', ok: true, solveFor: s.solveFor, results: [], graphs: [], tables: [], warnings, notes };
@@ -217,11 +251,16 @@ export function compute(st: ChgState): CalcReport {
   const time = (x: ChgState) => charge(inputs(x)).t;
 
   if (s.solveFor === 'iChg' || s.solveFor === 'cap') {
-    if (!(s.t > 0)) throw new Error('The available time must be > 0.');
+    if (!(s.t > 0)) throw new InputError('Charge time must be more than 0.', ['The charge time is the time available when you solve for the current or the capacity. No battery charges in no time: enter the time you have.']);
     const key = s.solveFor;
     const se = sEndCV(s);
     if (profile === 'cccv' && s.target === 'soc' && s.socT / 100 > se + 1e-12)
-      return noSolution(report, key, `With termination at ${s.cTerm} % of C the charge stops at ${se > 0 ? pct(se, 4) : '0 %'} SoC whatever the current or capacity: the ${s.socT} % target is never reached. Lower the termination current or the target.`);
+      return noSolution(key, `The charge stops at ${se > 0 ? pct(se, 4) : '0 %'}, below the target SoC (${s.socT} %), whatever the ${key === 'iChg' ? 'charge current' : 'capacity'}.`, [
+        CV_TAPER,
+        sEndEq(s, se),
+        'That end point depends only on the charge efficiency, τ and the termination current, not on the charge current or the capacity, so neither can be solved to reach the target.',
+        `To fix it, lower the target to ${se > 0 ? pct(se, 3) : '0 %'} or less, or lower the termination current.`,
+      ]);
     const lo = key === 'iChg' ? 1e-6 : 0.036;
     const hi = key === 'iChg' ? 1e4 : 3.6e9;
     const g = (x: number) => {
@@ -234,18 +273,41 @@ export function compute(st: ChgState): CalcReport {
     for (const end of [lo, hi]) if (!r.ok && Math.abs(g(end) / s.t - 1) < 1e-9) Object.assign(r, { ok: true, roots: [end] });
     if (!r.ok) {
       const fast = key === 'iChg' ? g(hi) : g(lo);
+      const slow = key === 'iChg' ? g(lo) : g(hi);
       const what = key === 'iChg' ? 'charge current' : 'capacity';
-      return noSolution(report, key, Number.isFinite(fast) && fast > s.t ? `Even at the ${key === 'iChg' ? 'highest current' : 'smallest capacity'} the charge takes ${fTime(fast)}: ${profile === 'cccv' ? 'the CV taper alone (τ·ln(I_0/I_term)) sets this floor. Allow more time, a lower target SoC or a higher termination current.' : 'allow more time.'}` : `No ${what} gives ${fTime(s.t)} with this target.`);
+      const end = key === 'iChg' ? `the highest charge current (${si(hi, 'A', 3)})` : `the smallest capacity (${fCap(lo)})`;
+      if (Number.isFinite(fast) && fast > s.t)
+        return noSolution(key, `Even at ${end} the charge takes ${fTime(fast)}, longer than the charge time available (${fTime(s.t)}).`, profile === 'cccv'
+          ? [CV_TAPER, T_CV, key === 'iChg' ? 'However large the current, this taper takes the same time, so it sets a floor on the charge time.' : `A smaller battery charges faster at ${si(s.iChg, 'A', 3)}, but never faster than this taper, and this page goes down to ${fCap(lo)}.`, 'To fix it, allow more time, charge to a lower target SoC (the taper is mostly in the last 20 %), or raise the termination current.']
+          : ['A constant-current charge takes the charge to be stored divided by the current:', { eq: 't = ΔSoC × C / (η_c × I)' }, 'To fix it, allow more time.']);
+      if (Number.isFinite(slow) && slow < s.t)
+        return noSolution(key, `Even at ${key === 'iChg' ? `the lowest charge current (${si(lo, 'A', 3)})` : `the largest capacity (${fCap(hi)})`} the charge takes only ${fTime(slow)}, less than the charge time available (${fTime(s.t)}).`, ['A charge this slow is far outside practical use. Check the charge time for a typing slip (hours against seconds), or solve for the charge time instead.']);
+      return noSolution(key, `No ${what} gives a charge time of ${fTime(s.t)} with this target.`, ['Over part of the range the target cannot be reached at all, because the charge stops at termination first, and no value elsewhere gives this time.', CV_TAPER, T_CV, 'To fix it, lower the target SoC or the termination current, or allow a different time.']);
     }
     // on a flat stretch (CV-limited) several values give the same time: take the smallest current / largest capacity
     s[key] = key === 'iChg' ? Math.min(...r.roots) : Math.max(...r.roots);
   }
   const p = inputs(s);
   const un = unreachable(s);
-  if (un != null) return { ...report, ok: false, error: `With termination at ${s.cTerm} % of C the charge stops at ${pct(un, 4)} SoC: the ${s.socT} % target is never reached. Lower the termination current or the target.`, status: { text: 'UNREACHABLE', tone: 'warn' } };
+  if (un != null)
+    return noSolution(s.solveFor, `The charge stops at ${pct(un, 4)}, below the target SoC (${s.socT} %).`, [
+      CV_TAPER,
+      sEndEq(s, sEndCV(s)),
+      `So the charger ends at ${pct(un, 4)} and the target is never reached.`,
+      `To fix it, lower the target to ${pct(un, 3)} or less, or lower the termination current (C/20 = 5 % is common for Li-ion).`,
+    ], { text: 'UNREACHABLE', tone: 'warn' });
   const o = charge(p);
-  if (!(o.t >= 1)) return { ...report, ok: false, error: profile === 'cc' ? `The charge would take under a second: ${si(s.iChg, 'A', 3)} is far too much for ${fCap(s.cap)}.` : `Nothing left to charge: at ${s.soc0} % the CV current is already at or below the termination current (${si(p.iTerm, 'A', 3)}).`, status: { text: 'ALREADY FULL', tone: 'warn' } };
-  if (o.t > 1e8) return { ...report, ok: false, error: `The charge would take ${(o.t / 31557600).toPrecision(3)} years: raise the charge current.`, status: { text: 'TOO SLOW', tone: 'warn' } };
+  if (!(o.t >= 1)) {
+    if (profile === 'cc')
+      return noSolution(s.solveFor, `The charge current (${si(s.iChg, 'A', 3)}) is far too large for the capacity (${fCap(s.cap)}): the charge would take under a second.`, ['A constant-current charge takes the charge to be stored divided by the current:', { eq: 't = ΔSoC × C / (η_c × I)' }, `Here that is under a second, a charge rate of ${+((s.iChg * H) / s.cap).toPrecision(3)} C, which no cell survives. NiMH and NiCd are charged at 0.1 C (14–16 h) or at most about 1 C with −ΔV detection. Perhaps a prefix is missing (mAh against Ah).`], { text: 'ALREADY FULL', tone: 'warn' });
+    return noSolution(s.solveFor, `Nothing is left to charge: at the start SoC (${s.soc0} %) the current is already down to the termination current (${si(p.iTerm, 'A', 3)}).`, [CV_TAPER, sEndEq(s, sEndCV(s)), 'A battery that starts at or above that point is already as full as this charger makes it, so the charge ends at once.', 'To fix it, lower the start SoC or the termination current.'], { text: 'ALREADY FULL', tone: 'warn' });
+  }
+  if (o.t > 1e8)
+    return noSolution(s.solveFor, `The charge would take ${(o.t / 31557600).toPrecision(3)} years, longer than this calculator accepts (about 3 years).`, [
+      'The charge time is roughly the charge to be stored divided by the current, plus the constant-voltage taper:',
+      { eq: 't ≈ ΔSoC × C / (η_c × I) + t_CV' },
+      `At ${si(s.iChg, 'A', 3)} into ${fCap(s.cap)} that is a ${+((s.iChg * H) / s.cap).toPrecision(3)} C charge. Usual rates are 0.1–1 C. Perhaps a prefix is missing (mA against A), or raise the charge current.`,
+    ], { text: 'TOO SLOW', tone: 'warn' });
   if (s.solveFor === 't') s.t = o.t;
   const cRate = (s.iChg * H) / s.cap;
 
@@ -397,7 +459,7 @@ export function compute(st: ChgState): CalcReport {
 
 export const def: CalcDef<ChgState> = {
   id: 'power/battery-charge-time',
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'CC/CV charge on a first-order internal-resistance model (Plett, Battery Management Systems vol. 1): linear OCV from V₀ to V_CV, CV current decays as I₀·e^(−t/τ) to the termination current, CV onset SoC = 1 − η_c·I·τ/C; lead-acid bulk/absorption/float on the same model; NiMH/NiCd constant current t = ΔSoC·C/(η_c·I). Charger loss from a linear (V_in·I) or switching (P/η) stage, energies integrated over the profile. Current and capacity are solved by Brent root finding on the same model.',
   fields,

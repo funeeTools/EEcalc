@@ -8,6 +8,7 @@
 
 import { brent } from '@/core/calc/solve';
 import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
+import { InputError } from '@/core/calc/types';
 import { nearestE } from '@/core/eseries';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
@@ -95,15 +96,19 @@ const unitOf = (p: Part) => (p.kind === 'L' ? 'H' : 'F');
 /** dB with two decimals, never "-0.00"; very deep values shown as "< −100". */
 const fmtDb = (v: number) => (v < -99.995 ? '< −100' : (Math.abs(v) < 0.005 ? 0 : v).toFixed(2).replace('-', '−'));
 
+const LABEL = { fc: 'Crossover frequency', rW: 'Woofer impedance', rT: 'Tweeter impedance', padDb: 'Tweeter L-pad' } as const;
+const DRIVER = 'A passive crossover is sized for the impedance of the driver it feeds: the inductors and capacitors scale with it. Use the nominal impedance (4 Ω, 6 Ω or 8 Ω) or, better, the measured impedance around the crossover frequency.';
+
 export function compute(st: CrossoverState): CalcReport {
   for (const k of ['fc', 'rW', 'rT', 'padDb'] as const) {
-    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new Error(`${k} must be a finite number.`);
+    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new InputError(`${LABEL[k]} is not a number.`, [`${LABEL[k]} needs a finite number, such as 2.5k, 8 or 3.`]);
   }
   const proto = PROTOS[st.type];
-  if (!proto) throw new Error(`Unknown alignment "${st.type}".`);
-  if (!(st.fc > 0)) throw new Error('Crossover frequency must be > 0.');
-  if (!(st.rW > 0) || !(st.rT > 0)) throw new Error('Driver impedances must be > 0.');
-  if (st.padDb < 0) throw new Error('L-pad attenuation must be ≥ 0 dB.');
+  if (!proto) throw new InputError(`Unknown alignment "${st.type}".`, ['Choose one of the alignments in the list (Butterworth, Linkwitz–Riley …).']);
+  if (!(st.fc > 0)) throw new InputError('Crossover frequency must be more than 0.', ['The crossover frequency is where the woofer hands over to the tweeter; every part value is inversely proportional to it. Two-way speakers usually cross at 1.5–3.5 kHz.']);
+  if (!(st.rW > 0)) throw new InputError('Woofer impedance must be more than 0.', [DRIVER]);
+  if (!(st.rT > 0)) throw new InputError('Tweeter impedance must be more than 0.', [DRIVER]);
+  if (st.padDb < 0) throw new InputError('Tweeter L-pad cannot be negative.', ['An L-pad is two resistors that can only attenuate the tweeter, never boost it, so its setting is 0 dB (no pad) or more. To level a less sensitive tweeter, pad the woofer side instead or use an active crossover.']);
 
   const polarity: Polarity = st.polarity === 'auto' ? proto.polarity : st.polarity;
   const warnings: string[] = [];
@@ -301,7 +306,7 @@ export function compute(st: CrossoverState): CalcReport {
 
 export const def: CalcDef<CrossoverState> = {
   id: 'audio/speaker-crossover',
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Passive two-way crossover: voltage-driven LC ladders into resistive drivers, element values matched to Butterworth and Linkwitz–Riley denominators (Linkwitz, JAES 1976; Bullock; Dickason, Loudspeaker Design Cookbook). Responses, sum (with the tweeter polarity) and amplifier load are computed from the actual (optionally E-series-rounded) parts with ABCD matrices.',
   fields,

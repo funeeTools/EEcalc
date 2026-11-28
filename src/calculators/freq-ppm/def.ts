@@ -1,7 +1,7 @@
 /** Frequency ppm tolerance — calculator definition (converter + error budget + link check). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_FREQ, withDefault } from '@/core/unitsets';
@@ -114,7 +114,7 @@ const fields: FieldSpec[] = [
     kind: 'section',
     title: 'Error budget',
     fields: [
-      { kind: 'number', key: 'init', symbol: 'a', label: 'Initial tolerance', suffix: '± ppm', min: 0, max: 1e6, help: 'Calibration tolerance at 25 °C (crystal data sheet: ±10, ±20, ±30 ppm …; TCXO ±0.5–2 ppm; RC oscillators ±1–3 % = 10 000–30 000 ppm).' },
+      { kind: 'number', key: 'init', symbol: 'a', label: 'Initial tolerance', suffix: '± ppm', min: 0, max: 1e6, limitNote: 'A ± figure is the size of the error either way, so it cannot be negative; 0 leaves the term out.', help: 'Calibration tolerance at 25 °C (crystal data sheet: ±10, ±20, ±30 ppm …; TCXO ±0.5–2 ppm; RC oscillators ±1–3 % = 10 000–30 000 ppm).' },
       {
         kind: 'select',
         key: 'tempModel',
@@ -126,13 +126,13 @@ const fields: FieldSpec[] = [
         ],
         help: 'MHz AT-cut crystals and oscillators specify a ± stability over the operating range. 32.768 kHz tuning forks follow a downward parabola about the turnover temperature T₀: always slow away from it.',
       },
-      { kind: 'number', key: 'tempPpm', symbol: 'b', label: 'Stability over range', suffix: '± ppm', min: 0, max: 1e6, visible: (_s, r) => r.tempModel === 'range', help: 'Frequency stability over the operating temperature range, relative to 25 °C (data sheet).' },
+      { kind: 'number', key: 'tempPpm', symbol: 'b', label: 'Stability over range', suffix: '± ppm', min: 0, max: 1e6, limitNote: 'A ± figure is the size of the error either way, so it cannot be negative; 0 leaves the term out.', visible: (_s, r) => r.tempModel === 'range', help: 'Frequency stability over the operating temperature range, relative to 25 °C (data sheet).' },
       { kind: 'number', key: 'beta', symbol: 'β', label: 'Parabolic coefficient', suffix: 'ppm/°C²', min: 0, max: 1, visible: (_s, r) => r.tempModel === 'parabolic', help: 'Magnitude of the tuning-fork coefficient: 0.034 ppm/°C² is the common figure; Abracon ABS07 gives 0.036 typical, 0.040 maximum.' },
       { kind: 'number', key: 't0', symbol: 'T₀', label: 'Turnover temperature', suffix: '°C', min: -100, max: 200, visible: (_s, r) => r.tempModel === 'parabolic', help: 'Peak of the parabola: 25 ± 5 °C for most tuning forks.' },
-      { kind: 'number', key: 'tmin', symbol: 'T_min', label: 'Lowest temperature', suffix: '°C', min: -273, max: 500, visible: tempVisible },
-      { kind: 'number', key: 'tmax', symbol: 'T_max', label: 'Highest temperature', suffix: '°C', min: -273, max: 500, visible: tempVisible },
-      { kind: 'number', key: 'aging1', symbol: 'A₁', label: 'Ageing, first year', suffix: '± ppm', min: 0, max: 1e4, help: 'Data-sheet ageing in the first year (±3 ppm is typical for crystals, ±1 ppm for TCXOs).' },
-      { kind: 'number', key: 'agingN', symbol: 'A_n', label: 'Ageing, per later year', suffix: '± ppm', min: 0, max: 1e4, help: 'Ageing per year after the first; ageing slows down, so this is usually a third to half of A₁. Enter 0 to ignore. Within each year the page interpolates linearly (real ageing is roughly logarithmic in time).' },
+      { kind: 'number', key: 'tmin', symbol: 'T_min', label: 'Lowest temperature', suffix: '°C', min: -273, max: 500, limitNote: 'Nothing is colder than absolute zero, −273.15 °C.', visible: tempVisible },
+      { kind: 'number', key: 'tmax', symbol: 'T_max', label: 'Highest temperature', suffix: '°C', min: -273, max: 500, limitNote: 'Nothing is colder than absolute zero, −273.15 °C.', visible: tempVisible },
+      { kind: 'number', key: 'aging1', symbol: 'A₁', label: 'Ageing, first year', suffix: '± ppm', min: 0, max: 1e4, limitNote: 'A ± figure is the size of the error either way, so it cannot be negative; 0 leaves the term out.', help: 'Data-sheet ageing in the first year (±3 ppm is typical for crystals, ±1 ppm for TCXOs).' },
+      { kind: 'number', key: 'agingN', symbol: 'A_n', label: 'Ageing, per later year', suffix: '± ppm', min: 0, max: 1e4, limitNote: 'A ± figure is the size of the error either way, so it cannot be negative; 0 leaves the term out.', help: 'Ageing per year after the first; ageing slows down, so this is usually a third to half of A₁. Enter 0 to ignore. Within each year the page interpolates linearly (real ageing is roughly logarithmic in time).' },
       { kind: 'number', key: 'years', symbol: 't', label: 'Service life', suffix: 'years', min: 0, max: 100 },
     ],
   },
@@ -141,8 +141,8 @@ const fields: FieldSpec[] = [
     title: 'Link check',
     fields: [
       { kind: 'select', key: 'link', label: 'Interface', options: LINKS, help: 'UART: the two ends together must stay within (½ − 1/16)/9.5 = 4.6 % (8N1, 16× oversampling). USB: each device’s own clock must meet the data-rate tolerance of USB 2.0 §7.1.11 (low/full-speed device values; hosts and hubs need ±0.05 % = 500 ppm). Custom: a limit on the total mismatch of both ends.' },
-      { kind: 'number', key: 'other', symbol: 'b_2', label: 'Other end', suffix: '± ppm', min: 0, max: 1e6, visible: (_s, r) => r.link === 'uart' || r.link === 'custom', help: 'Worst-case error of the other side’s clock (e.g. ±10 000 ppm for an MCU internal RC oscillator, ±50 ppm for a crystal).' },
-      { kind: 'number', key: 'limit', symbol: 'δ_max', label: 'Allowed mismatch', suffix: '± ppm', min: 0, max: 1e6, visible: (_s, r) => r.link === 'custom', help: 'Largest total frequency difference between the two ends that the link tolerates (from the interface standard or the receiver data sheet).' },
+      { kind: 'number', key: 'other', symbol: 'b_2', label: 'Other end', suffix: '± ppm', min: 0, max: 1e6, limitNote: 'A ± figure is the size of the error either way, so it cannot be negative; 0 leaves the term out.', visible: (_s, r) => r.link === 'uart' || r.link === 'custom', help: 'Worst-case error of the other side’s clock (e.g. ±10 000 ppm for an MCU internal RC oscillator, ±50 ppm for a crystal).' },
+      { kind: 'number', key: 'limit', symbol: 'δ_max', label: 'Allowed mismatch', suffix: '± ppm', min: 0, max: 1e6, limitNote: 'A ± figure is the size of the error either way, so it cannot be negative; 0 leaves the term out.', visible: (_s, r) => r.link === 'custom', help: 'Largest total frequency difference between the two ends that the link tolerates (from the interface standard or the receiver data sheet).' },
     ],
   },
 ];
@@ -179,20 +179,33 @@ export function budget(s: PpmState): { parts: { name: string; iv: Interval }[]; 
   return { parts, worst: sumWorst(parts.map((p) => p.iv)), rss: sumRss(parts.map((p) => p.iv)), age, temp };
 }
 
+const LABEL: Record<string, string> = {
+  f0: 'Nominal frequency', offPpm: 'Offset in ppm', offHz: 'Offset in hertz', offPct: 'Offset in percent', fMeas: 'Actual frequency', init: 'Initial tolerance', tempPpm: 'Stability over range', beta: 'Parabolic coefficient', t0: 'Turnover temperature', tmin: 'Lowest temperature', tmax: 'Highest temperature', aging1: 'Ageing, first year', agingN: 'Ageing, per later year', years: 'Service life', other: 'Other end', limit: 'Allowed mismatch',
+};
+const degC = (t: number) => `${t < 0 ? '−' : ''}${Math.abs(t)} °C`;
+const givenText = (s: PpmState) => (s.given === 'offPpm' ? sppm(s.offPpm) : s.given === 'offHz' ? si(s.offHz, 'Hz', 4) : s.given === 'offPct' ? `${s.offPct} %` : si(s.fMeas, 'Hz', 6));
+
 function run(st: PpmState): CalcReport {
   const s: PpmState = { ...st };
   for (const k of ['f0', 'offPpm', 'offHz', 'offPct', 'fMeas', 'init', 'tempPpm', 'beta', 't0', 'tmin', 'tmax', 'aging1', 'agingN', 'years', 'other', 'limit'] as const) {
-    if (typeof s[k] !== 'number' || !Number.isFinite(s[k])) throw new Error(`${k} must be a finite number.`);
+    if (typeof s[k] !== 'number' || !Number.isFinite(s[k])) throw new InputError(`${LABEL[k]} is not a number.`, [`${LABEL[k]} needs a finite number, such as 20, 32.768k or 16M.`]);
   }
-  if (!(s.f0 > 0)) throw new Error('The nominal frequency must be > 0.');
-  if (s.tempModel !== 'none' && s.tmax < s.tmin) throw new Error('T_max must be at least T_min.');
-  for (const k of ['init', 'tempPpm', 'beta', 'aging1', 'agingN', 'years', 'other', 'limit'] as const) if (s[k] < 0) throw new Error(`${k} must be ≥ 0.`);
+  if (!(s.f0 > 0)) throw new InputError('Nominal frequency must be more than 0.', ['Offsets in ppm and percent are fractions of the nominal frequency, so it must be a real, positive frequency: the frequency printed on the crystal or oscillator.']);
+  if (s.tempModel !== 'none' && s.tmax < s.tmin)
+    throw new InputError(`The highest temperature (${degC(s.tmax)}) is below the lowest temperature (${degC(s.tmin)}).`, ['The temperature term covers the operating range from the lowest to the highest temperature, so the highest must be at least the lowest. Swap the two values.']);
+  for (const k of ['init', 'tempPpm', 'beta', 'aging1', 'agingN', 'years', 'other', 'limit'] as const)
+    if (s[k] < 0) throw new InputError(`${LABEL[k]} cannot be negative.`, [k === 'years' ? 'The service life is a time from now, 0 years or more.' : k === 'beta' ? 'Enter the size of the parabolic coefficient: the page already applies the minus sign, −β(T − T₀)².' : `${LABEL[k]} is a ± figure, the size of the error either way, so it is 0 or more.`]);
 
   // ── converter: everything follows from the given form
   const ppm = s.given === 'offPpm' ? s.offPpm : s.given === 'offHz' ? hzToPpm(s.offHz, s.f0) : s.given === 'offPct' ? pctToPpm(s.offPct) : fToPpm(s.fMeas, s.f0);
   // Only a negative frequency is impossible; the ranges above cover every f₀ / f pair the boxes accept.
   // (Mode-switch harness: the remaining error-after-edit flags are typed T_max < T_min, which is an input error.)
-  if (ppm < -1e6 * (1 + 1e-12)) throw new Error(`An offset of ${sppm(ppm)} would make the frequency negative (below −f₀). Check the sign and the units.`);
+  if (ppm < -1e6 * (1 + 1e-12))
+    throw new InputError(`The ${LABEL[s.given].toLowerCase()} (${givenText(s)}) would make the actual frequency negative.`, [
+      'The actual frequency is the nominal frequency plus the offset:',
+      { eq: `f = f₀ + Δf = ${si(s.f0, 'Hz', 6)} − ${si(-ppm * 1e-6 * s.f0, 'Hz', 4)} = ${si(s.f0 * (1 + ppm * 1e-6), 'Hz', 4)}` },
+      `An offset below −10⁶ ppm (−100 %, or −${si(s.f0, 'Hz', 6)} here) would put the frequency below 0 Hz. Check the sign and the units of the offset.`,
+    ]);
   const report: CalcReport = { ...emptyReport(ID) };
   const { warnings, notes } = report;
   const item = (key: string, label: string, value: number | string | null, unit: string, display: string, extra: Partial<ResultItem> = {}): ResultItem => ({ key, label, value, unit, display, ...extra });
@@ -313,7 +326,7 @@ function graphs(s: PpmState, b: ReturnType<typeof budget>): GraphSpec[] {
 
 export const def: CalcDef<PpmState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'ppm = Δf/f₀·10⁶ conversions; worst-case and RSS sums of initial tolerance, temperature (± spec or tuning-fork parabola −β(T − T₀)², Abracon ABS07 data) and first-year/later ageing; timekeeping drift over 86 400 s/day; UART mismatch limit (½ − 1/OS)/(N − ½) from the sampling geometry and USB 2.0 §7.1.11 data-rate tolerances.',
   fields,

@@ -140,8 +140,37 @@ describe('asymmetric edge-coupled stripline — solve-for', () => {
     const r = runCompute(def, st({ zdiff: 1000 }));
     expect(r.ok).toBe(false);
     expect(r.status?.text).toBe('NO SOLUTION');
-    expect(r.error).toMatch(/No W between .* gives Zdiff = 1 kΩ/);
-    expect(runCompute(def, st({ solveFor: 's', zdiff: 300 })).error).toMatch(/2·Z₀|No S/);
+    expect(r.error).toMatch(/^No trace width between .* gives a differential impedance of 1 kΩ \(the closest is .*\)\.$/);
+    expect(r.errorDetail?.join(' ')).toMatch(/raise the impedance with a wider edge gap/);
+    expect(run({ solveFor: 's', zdiff: 400 }).error).toBe('No edge gap between 1 µm and 26.75 mm gives a differential impedance of 400 Ω (the closest is 117 Ω, at 4.728 mm).');
+  });
+  it('every failure path gives the §5b short message and a Notes explanation', () => {
+    const cases: [Partial<AsymPairState>, string][] = [
+      [{ solveFor: 'zdiff', w: 0 }, 'Trace width must be more than 0.'],
+      [{ solveFor: 'zdiff', s: 0 }, 'Edge gap must be more than 0.'],
+      [{ solveFor: 'zdiff', h1: 0 }, 'Dielectric below must be more than 0.'],
+      [{ solveFor: 'zdiff', h2: 0 }, 'Dielectric above must be more than 0.'],
+      [{ er: 0.5 }, 'Permittivity (0.5) must be at least 1.'],
+      [{ t: -1e-6 }, 'Copper thickness cannot be negative.'],
+      [{ f: 0 }, 'Frequency must be more than 0.'],
+      [{ zdiff: 0 }, 'Differential impedance must be more than 0.'],
+      [{ solveFor: 'zdiff', t: 0.1e-3, h1: 0.1e-3 }, 'The copper (100 µm) is too thick for the dielectric below the traces (100 µm).'],
+      [{ solveFor: 'zdiff', w: 0.05 }, 'The trace width (50 mm) is far too large for the dielectric below the traces (125 µm).'],
+      [{ solveFor: 'w', s: 0.05 }, 'The edge gap (50 mm) is far too large for the dielectric below the traces (125 µm).'],
+      [{ solveFor: 'zdiff', er: 4e12 }, 'The differential impedance (104.9 µΩ) is outside the 1 Ω to 1 kΩ this page can show.'],
+      [{ solveFor: 'h1', w: 1e-16 }, 'No dielectric below fits the other dimensions.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length, r.error).toBeGreaterThan(0);
+    }
+  });
+  it('regression: solving S with an out-of-model trace width (W = 100 km) is an input error, not "brent: root not bracketed"', () => {
+    const r = run({ solveFor: 's', w: 1e5 });
+    expect(r.error).toBe('The trace width (100 km) is far too large for the dielectric below the traces (125 µm).');
+    expect(r.errorDetail?.length).toBeGreaterThan(0);
   });
 });
 

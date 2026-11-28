@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { def } from '@/calculators/adc-snr/def';
+import { runCompute } from '@/core/calc/page';
 import { adcSnr, idealSnr, jitterSnr } from '@/calculators/adc-snr/model';
 
 const res = (r: { results: { key: string; value: unknown }[] }, k: string) => r.results.find((x) => x.key === k)?.value as number;
@@ -71,14 +72,19 @@ describe('adc snr: edge cases', () => {
   it('unreachable targets give NO SOLUTION with a reason, never NaN', () => {
     const r1 = def.compute({ ...def.defaults(), solveFor: 'n', targetAs: 'snr', snr: 90 }); // jitter/thermal cap ≈ 75 dB
     expect(r1.status?.text).toBe('NO SOLUTION');
-    expect(r1.warnings[0]).toMatch(/out of reach/);
+    expect(r1.ok).toBe(false); // an error since 0.1.1 (§5b), not ok with a "—" box
+    expect(r1.error).toBe('The target (90.00 dB) is above what the jitter and thermal noise allow at any resolution (74.73 dB).');
     const r2 = def.compute({ ...def.defaults(), solveFor: 'tjClk', targetAs: 'snr', snr: 80 });
     expect(r2.status?.text).toBe('NO SOLUTION');
-    for (const r of [r1, r2]) expect(r.results.every((x) => x.value === null || Number.isFinite(x.value as number))).toBe(true);
+    expect(r2.error).toBe('The target (80.00 dB) is above what even a perfect clock gives (74.58 dB).');
+    for (const r of [r1, r2]) {
+      expect(r.errorDetail?.length).toBeGreaterThan(1);
+      expect(r.results).toEqual([]);
+    }
   });
   it('invalid inputs throw with a message', () => {
     expect(() => def.compute({ ...def.defaults(), fs: 0 })).toThrow();
-    expect(() => def.compute({ ...def.defaults(), bw: 200e6 })).toThrow(/fs\/2/);
+    expect(() => def.compute({ ...def.defaults(), bw: 200e6 })).toThrow('Signal bandwidth (200 MHz) cannot be more than half the sample rate (125 MHz).');
     expect(() => def.compute({ ...def.defaults(), ain: 3 })).toThrow();
     expect(() => def.compute({ ...def.defaults(), tjClk: -1e-12 })).toThrow();
   });
@@ -109,8 +115,8 @@ describe('adc snr: edge cases', () => {
   it('regression: unreachable N target with no other noise blames the bit count, not jitter', () => {
     const r = def.compute({ ...def.defaults(), ...quiet, solveFor: 'n', targetAs: 'snr', snr: 500 });
     expect(r.status?.text).toBe('NO SOLUTION');
-    expect(r.warnings[0]).toMatch(/more than 64 bits/);
-    expect(r.warnings[0]).not.toMatch(/jitter/);
+    expect(r.error).toBe('The target (500.00 dB) would need more than 64 bits.');
+    expect(r.errorDetail?.join(' ')).not.toMatch(/jitter/);
   });
 });
 
@@ -150,8 +156,12 @@ describe('adc snr: mode-switch regressions', () => {
     expect(f.graphs.length).toBeGreaterThan(0);
   });
   it('a target outside the SINAD/ENOB field ranges is refused instead of writing an out-of-range SINAD', () => {
-    expect(() => def.compute({ ...def.defaults(), solveFor: 'n', targetAs: 'enob', enob: 200, ain: 0 })).toThrow(/outside the range/);
-    expect(def.compute({ ...def.defaults(), solveFor: 'n', targetAs: 'enob', enob: 16, ain: 0 }).ok).toBe(true);
+    expect(() => def.compute({ ...def.defaults(), solveFor: 'n', targetAs: 'enob', enob: 200, ain: 0 })).toThrow('The target (1205.88 dB, 200 effective bits) is outside the range this calculator handles.');
+    // 16 effective bits is inside the ranges: it is refused only because this converter cannot reach it
+    const r = def.compute({ ...def.defaults(), solveFor: 'n', targetAs: 'enob', enob: 16, ain: 0 });
+    expect(r.status?.text).toBe('NO SOLUTION');
+    expect(r.error).not.toMatch(/outside the range/);
+    expect(def.compute({ ...def.defaults(), ...quiet, solveFor: 'n', targetAs: 'enob', enob: 16, ain: 0 }).ok).toBe(true);
   });
 });
 
@@ -170,5 +180,37 @@ describe('adc snr: graph range', () => {
     const r = def.compute({ ...def.defaults(), ...structuredClone(ex.state) } as any);
     const x = r.graphs.find((g) => g.id === 'snr-vs-fin')!.series![0].x as number[];
     expect(x[0]).toBeLessThan(1e3);
+  });
+});
+
+describe('adc snr: errors (§5b)', () => {
+  const err = (p: Record<string, unknown>, msg: string) => {
+    const r = runCompute(def, { ...def.defaults(), ...p } as any);
+    expect(r.ok).toBe(false);
+    expect(r.error).toBe(msg);
+    expect(r.errorDetail?.length).toBeGreaterThan(0);
+  };
+  it('every no-solution path names the target and the limit', () => {
+    err({ solveFor: 'n', targetAs: 'snr', snr: 90 }, 'The target (90.00 dB) is above what the jitter and thermal noise allow at any resolution (74.73 dB).');
+    err({ ...quiet, solveFor: 'n', targetAs: 'snr', snr: 200 }, 'The resolution would be 32.93 bits, more than the largest value this calculator accepts (32 bits).');
+    err({ solveFor: 'tjClk', targetAs: 'snr', snr: 80 }, 'The target (80.00 dB) is above what even a perfect clock gives (74.58 dB).');
+    err({ solveFor: 'fin', targetAs: 'snr', snr: 80 }, 'The target (80.00 dB) is above the SINAD even at a very low input frequency (74.74 dB).');
+  });
+  it('regression: an unreachable target is an error, not ok with a blank box (jitter-100m-1ps example, solve N for 70 dB)', () => {
+    const ex = def.examples!.find((e) => e.id === 'jitter-100m-1ps')!;
+    const r = runCompute(def, { ...def.defaults(), ...structuredClone(ex.state), solveFor: 'n', snr: 70 } as any);
+    expect(r.ok).toBe(false);
+    expect(r.status?.text).toBe('NO SOLUTION');
+  });
+  it('invalid inputs are input errors with an explanation', () => {
+    err({ fs: 0 }, 'Sample rate must be more than 0.');
+    err({ vfs: 0 }, 'Full-scale range (p-p) must be more than 0.');
+    err({ vn: -1 }, 'Input noise (rms) cannot be negative.');
+    err({ tjClk: -1e-12 }, 'Clock jitter (rms) cannot be negative.');
+    err({ ain: 3 }, 'Input level (3 dBFS) cannot be above 0 dBFS.');
+    err({ n: 0 }, 'Resolution must be at least 1 bit.');
+    err({ fin: 0 }, 'Input frequency must be more than 0.');
+    err({ thd: NaN }, 'Total harmonic dist. is not a number.');
+    err({ fs: NaN }, 'Sample rate is not a number.');
   });
 });

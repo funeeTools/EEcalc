@@ -1,7 +1,7 @@
 /** Current-sense shunt — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport, type ErrorDetailItem } from '@/core/calc/types';
 import { bracketE, ratingFor } from '@/core/eseries';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
@@ -101,7 +101,7 @@ const fields: FieldSpec[] = [
         solvable: true, solvedWhen: (_s, root) => root.solveFor === 'gain', onSolve: (_s, root) => (root.solveFor = 'gain'),
         help: 'Gain of the current-sense amplifier (fixed-gain parts: 20, 25, 50, 100, 200, 500 V/V are common). Use 1 for a shunt read directly by the ADC.' },
       { kind: 'select', key: 'dir', label: 'Direction', options: [{ value: 'uni', label: 'Unidirectional (0 … I_max)' }, { value: 'bi', label: 'Bidirectional (mid-scale bias)' }], help: 'Bidirectional: the amplifier output sits at V_FS/2 at zero current, so each direction gets half the span.' },
-      { kind: 'number', key: 'headroom', symbol: 'h', label: 'Headroom', suffix: '%', min: 0, max: 90, help: 'Margin kept below the end of the span, for amplifier output swing, overshoot and tolerances. 10 % is a common choice.' },
+      { kind: 'number', key: 'headroom', symbol: 'h', label: 'Headroom', suffix: '%', min: 0, max: 90, limitNote: 'The headroom is the share of the ADC range kept free above the max current; beyond 90 % almost nothing would be left for the measurement.', help: 'Margin kept below the end of the span, for amplifier output swing, overshoot and tolerances. 10 % is a common choice.' },
     ],
   },
   {
@@ -177,9 +177,19 @@ const pc = (x: number, d = 3) => {
 };
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${FIELD[name] ?? name} is not a number.`, [`${FIELD[name] ?? name} needs a finite number, such as 5, 10m or 3.3.`]);
   return v;
 }
+
+/** Field labels by state key, for messages (style guide §5b: input names, not symbols). */
+const FIELD: Record<string, string> = {
+  iMax: 'Max current', r: 'Shunt resistance', g: 'Amplifier gain', headroom: 'Headroom', vfs: 'ADC full scale', bits: 'ADC resolution', refTol: 'Ref. tolerance', vbus: 'Bus voltage',
+  iMeas: 'Current', code: 'ADC reading', pRated: 'Rated power', tolR: 'Tolerance', tcr: 'Temp. coeff.', temp: 'Ambient', thetaR: 'Thermal res.', vos: 'Input offset', vosDrift: 'Offset drift',
+  gainErr: 'Gain error', gainDrift: 'Gain drift', cmrr: 'CMRR', vcmTest: 'Test CM', psrr: 'PSRR', vs: 'Supply', vsTest: 'Test supply',
+};
+const SIZING = 'The shunt turns the current into a small voltage, the amplifier multiplies it, and at the max current the result must just fill the ADC range (less the headroom):';
+const SIZING_EQ = { eq: 'G × R_sh × I_max = (1 − headroom) × V_span' };
+const SPAN_NOTE = 'V_span is the ADC full scale for a one-way range, or half of it for a bidirectional (mid-scale) range.';
 
 export function compute(st: ShuntState): CalcReport {
   try {
@@ -198,8 +208,8 @@ function errInputs(s: ShuntState, i: number, r: number, lsbI: number): ErrorInpu
   };
 }
 
-function oor(s: ShuntState, msg: string): CalcReport {
-  return { ...emptyReport(ID), ok: false, solveFor: s.solveFor, status: { text: 'OUT OF RANGE', tone: 'warn' }, error: msg };
+function oor(s: ShuntState, msg: string, detail: ErrorDetailItem[]): CalcReport {
+  return failReport(ID, msg, detail, { solveFor: s.solveFor, status: 'OUT OF RANGE' });
 }
 
 function run(st: ShuntState): CalcReport {
@@ -208,23 +218,24 @@ function run(st: ShuntState): CalcReport {
   let clipped = false;
   const s: ShuntState = { ...st };
   for (const k of ['vfs', 'bits', 'headroom', 'pRated', 'tolR', 'tcr', 'temp', 'vos', 'vosDrift', 'gainErr', 'gainDrift', 'cmrr', 'vcmTest', 'psrr', 'vs', 'vsTest', 'refTol', 'vbus'] as const) finite(k, s[k]);
-  if (s.thetaR != null) finite('θ_R', s.thetaR);
-  if (!(s.vfs > 0)) throw new Error('ADC full scale must be > 0.');
-  if (!(s.bits >= 1 && s.bits <= 24)) throw new Error('ADC resolution must be 1 … 24 bits.');
+  if (s.thetaR != null) finite('thetaR', s.thetaR);
+  if (!(s.vfs > 0)) throw new InputError('ADC full scale must be more than 0.', ['The ADC full scale is the input voltage that gives its top code, usually the reference voltage (3.3 V, 2.5 V …). The whole design is sized to fill it.']);
+  if (!(s.bits >= 1 && s.bits <= 24)) throw new InputError(`ADC resolution (${s.bits} bits) must be 1 to 24 bits.`, ['The resolution is the number of bits the ADC outputs: 10–16 bits for microcontroller ADCs, up to 24 bits for delta-sigma converters.']);
   s.bits = Math.round(s.bits);
-  if (!(s.headroom >= 0 && s.headroom < 100)) throw new Error('Headroom must be 0 … 99 %.');
-  if (!(s.pRated > 0)) throw new Error('Rated power must be > 0.');
-  if (s.thetaR != null && s.thetaR < 0) throw new Error('θ_R must be ≥ 0 (leave blank if unknown).');
-  for (const k of ['tolR', 'tcr', 'vos', 'vosDrift', 'gainErr', 'gainDrift', 'refTol', 'cmrr', 'psrr'] as const) if (s[k] < 0) throw new Error(`${k} must be ≥ 0.`);
+  if (!(s.headroom >= 0 && s.headroom < 100)) throw new InputError(`Headroom (${s.headroom} %) must be from 0 to 99 %.`, ['The headroom is the share of the ADC range kept free above the max current, so an overload still reads below full scale. At 100 % no range would be left for the measurement.']);
+  if (!(s.pRated > 0)) throw new InputError('Rated power must be more than 0.', ['The rated power of the shunt resistor is checked against the I²R it dissipates. Take it from the datasheet (0.25 W for 1206, 1 W for 2512 parts).']);
+  if (s.thetaR != null && s.thetaR < 0) throw new InputError('Thermal res. cannot be negative.', ['The thermal resistance sets how far the shunt heats above ambient per watt. Leave the box blank if you do not know it.']);
+  for (const k of ['tolR', 'tcr', 'vos', 'vosDrift', 'gainErr', 'gainDrift', 'refTol', 'cmrr', 'psrr'] as const)
+    if (s[k] < 0) throw new InputError(`${FIELD[k]} cannot be negative.`, [`${FIELD[k]} is entered as a magnitude: the error budget applies it in both directions (±), so enter its size without a sign.`]);
   const bidir = s.dir === 'bi';
   const h = s.headroom / 100;
   const need = (k: 'iMax' | 'r' | 'g') => (s.solveFor === (k === 'g' ? 'gain' : k) ? 0 : finite(k, s[k]));
   const iMax0 = need('iMax');
   const r0 = need('r');
   const g0 = need('g');
-  if (s.solveFor !== 'iMax' && !(iMax0 > 0)) throw new Error('Full-scale current must be > 0.');
-  if (s.solveFor !== 'r' && !(r0 > 0)) throw new Error('Shunt resistance must be > 0.');
-  if (s.solveFor !== 'gain' && !(g0 > 0)) throw new Error('Gain must be > 0.');
+  if (s.solveFor !== 'iMax' && !(iMax0 > 0)) throw new InputError('Max current must be more than 0.', [SIZING, SIZING_EQ, 'With 0 A there is nothing to size the shunt for. Enter the largest current you need to measure.']);
+  if (s.solveFor !== 'r' && !(r0 > 0)) throw new InputError('Shunt resistance must be more than 0.', ['A 0 Ω shunt is a plain wire: no voltage appears across it, so nothing can be measured.']);
+  if (s.solveFor !== 'gain' && !(g0 > 0)) throw new InputError('Amplifier gain must be more than 0.', [SIZING, SIZING_EQ, 'With no gain the amplifier output stays at 0 V. Current-sense amplifiers have fixed gains of about 20–200 V/V.']);
 
   // ── solve (closed-form inverses of the one sizing equation G·R·I_max = (1 − h)·V_span)
   switch (s.solveFor) {
@@ -238,16 +249,38 @@ function run(st: ShuntState): CalcReport {
       s.g = gainFor(r0, iMax0, s.vfs, bidir, h);
       break;
     default:
-      throw new Error(`Unknown solve-for key "${String(s.solveFor)}".`);
+      throw new InputError(`Unknown solve-for choice "${String(s.solveFor)}".`, ['Click ◎ beside the max current, the shunt resistance or the amplifier gain to choose what to solve for.']);
   }
   // the solved value must fit its input box: say what limits it, in the field's units
   const span = (1 - h) * (bidir ? s.vfs / 2 : s.vfs);
-  if (s.solveFor === 'r' && (s.r < 1e-6 || s.r > 1e6))
-    return oor(s, `R_sh would be ${fR(s.r, 3)}, outside the 1 µΩ … 1 MΩ this input accepts: ${fV(span, 3)} of output swing divided by G·I_max = ${(s.g * s.iMax).toPrecision(3)} A. Change the gain or the full-scale current.`);
-  if (s.solveFor === 'iMax' && (s.iMax < 1e-6 || s.iMax > 1e4))
-    return oor(s, `I_max would be ${fI(s.iMax, 3)}, outside the 1 µA … 10 kA this input accepts: ${fV(span, 3)} of output swing divided by G·R_sh. Change the shunt or the gain.`);
-  if (s.solveFor === 'gain' && (s.g < 0.01 || s.g > 1e5))
-    return oor(s, `The gain would be ${s.g.toPrecision(3)} V/V, outside the 0.01 … 100 000 V/V this input accepts: ${fV(span, 3)} of output swing over a ${fV(s.r * s.iMax, 3)} shunt voltage. Change R_sh or the full-scale current.`);
+  const side = (lo: boolean) => (lo ? 'less than the smallest' : 'more than the largest');
+  if (s.solveFor === 'r' && (s.r < 1e-6 || s.r > 1e6)) {
+    const lo = s.r < 1e-6;
+    return oor(s, `The shunt resistance would be ${fR(s.r, 3)}, ${side(lo)} value this calculator accepts (${lo ? '1 µΩ' : '1 MΩ'}).`, [
+      SIZING,
+      { eq: `R_sh = ${fV(span, 3)} / (${s.g.toPrecision(3)} × ${fI(s.iMax, 3)}) = ${fR(s.r, 3)}` },
+      SPAN_NOTE,
+      lo ? 'To fix it, lower the amplifier gain or the max current, or use an ADC with a larger full scale.' : 'To fix it, raise the amplifier gain or the max current.',
+    ]);
+  }
+  if (s.solveFor === 'iMax' && (s.iMax < 1e-6 || s.iMax > 1e4)) {
+    const lo = s.iMax < 1e-6;
+    return oor(s, `The max current would be ${fI(s.iMax, 3)}, ${side(lo)} value this calculator accepts (${lo ? '1 µA' : '10 kA'}).`, [
+      SIZING,
+      { eq: `I_max = ${fV(span, 3)} / (${s.g.toPrecision(3)} × ${fR(s.r, 3)}) = ${fI(s.iMax, 3)}` },
+      SPAN_NOTE,
+      lo ? 'To fix it, use a smaller shunt resistance or a lower amplifier gain.' : 'To fix it, use a larger shunt resistance or a higher amplifier gain (perhaps a prefix is missing: m for mΩ).',
+    ]);
+  }
+  if (s.solveFor === 'gain' && (s.g < 0.01 || s.g > 1e5)) {
+    const lo = s.g < 0.01;
+    return oor(s, `The amplifier gain would be ${s.g.toPrecision(3)} V/V, ${side(lo)} value this calculator accepts (${lo ? '0.01 V/V' : '100 000 V/V'}).`, [
+      SIZING,
+      { eq: `G = ${fV(span, 3)} / (${fR(s.r, 3)} × ${fI(s.iMax, 3)}) = ${s.g.toPrecision(3)} V/V` },
+      `The shunt gives ${fV(s.r * s.iMax, 3)} at the max current, and the ADC needs ${fV(span, 3)}.`,
+      lo ? 'To fix it, use a smaller shunt resistance (the shunt alone already overfills the ADC) or a lower max current.' : 'To fix it, use a larger shunt resistance or a higher max current (perhaps a prefix is wrong).',
+    ]);
+  }
   const d: ShuntDesign = { r: s.r, g: s.g, vfs: s.vfs, bits: s.bits, bidir };
   const lsbI = lsbCurrent(d);
   const clip = iClip(d);
@@ -256,11 +289,17 @@ function run(st: ShuntState): CalcReport {
   const nCodes = 2 ** s.bits;
   if (codeGiven(s)) {
     const c = finite('ADC reading', s.code);
-    if (c < 0 || c > nCodes - 1) throw new Error(`ADC reading must be 0 … ${nCodes - 1} for a ${s.bits}-bit ADC.`);
+    if (c < 0 || c > nCodes - 1)
+      throw new InputError(`ADC reading (${c}) must be from 0 to ${nCodes - 1} for a ${s.bits}-bit ADC.`, [`A ${s.bits}-bit ADC outputs ${nCodes} codes, 0 to ${nCodes - 1}, so no other reading can come out of it. Check the reading and the ADC resolution.`]);
     s.iMeas = currentFromCode(d, c);
-    if (Math.abs(s.iMeas) > 1e4) return oor(s, `This reading means ${fI(s.iMeas, 3)}, beyond the ±10 kA this input accepts. Check R_sh and the gain.`);
+    if (Math.abs(s.iMeas) > 1e4)
+      return oor(s, `This ADC reading (${c}) means a current of ${fI(s.iMeas, 3)}, more than this calculator accepts (10 kA).`, [
+        'The reading is turned back into a current through the ADC step, the amplifier gain and the shunt:',
+        { eq: 'I = V_code / (G × R_sh)' },
+        'A current this large means the shunt resistance or the gain is far too small: check them for a missing prefix.',
+      ]);
   } else {
-    finite('Measured current', s.iMeas);
+    finite('iMeas', s.iMeas);
     const exact = codeIdeal(d, s.iMeas);
     // the ADC cannot report beyond its range: clamp the reading and say so
     s.code = Math.min(Math.max(exact, 0), nCodes - 1);
@@ -528,7 +567,7 @@ const oneOf = <T extends string>(name: string, ok: readonly T[]) => (raw: unknow
 
 export const def: CalcDef<ShuntState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Shunt sizing G·R·I_max = (1 − h)·V_span with exact inverses for R, I_max and G; ADC code = (V_zero + G·R·I)/V_FS·2^N; error budget of datasheet maxima (offset, drift, CMRR, PSRR, gain, shunt tolerance and TCR, ½ LSB, reference) as worst-case sum and RSS following TI SLAP178 (Lis, 2019); P = I²R; IEC 60063 E-series candidates.',
   fields,

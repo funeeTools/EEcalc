@@ -1,7 +1,7 @@
 /** Current mirror (BJT basic / degenerated / Wilson / Widlar, MOSFET simple / cascode) — calculator definition. DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport, type ErrorDetailItem } from '@/core/calc/types';
 import { brent } from '@/core/calc/solve';
 import { bracketE } from '@/core/eseries';
 import type { FieldSpec } from '@/core/form/form';
@@ -135,8 +135,8 @@ const fields: FieldSpec[] = [
       { kind: 'number', key: 'iref', symbol: 'I_ref', label: 'Reference current', units: U_I, unitKey: 'irefUnit', solvable: true, min: 1e-12, max: 10, solvedWhen: (_s, r) => r.solveFor === 'iref', onSolve: (_s, r) => (r.solveFor = 'iref'), onUnsolve: (_s, r) => (r.solveFor = 'rref'), help: 'Current in R_ref (reference branch, including base currents).' },
       { kind: 'number', key: 'rref', symbol: 'R_ref', label: 'Reference resistor', units: U_R, unitKey: 'rrefUnit', solvable: true, min: 1e-3, max: 1e12, solvedWhen: (_s, r) => r.solveFor === 'rref' || r.solveFor === 're', onSolve: (_s, r) => (r.solveFor = 'rref'), onUnsolve: (_s, r) => (r.solveFor = 'iref'), help: 'From V_CC (or ground, for a source) to the diode-connected reference transistor.' },
       { kind: 'number', key: 'iout', symbol: 'I_out', label: 'Output current', units: U_I, unitKey: 'ioutUnit', solvable: true, min: 1e-15, max: 1e3, solvedWhen: (_s, r) => r.solveFor !== 're', onSolve: (_s, r) => { if (r.topo === 'bjt-widlar') r.solveFor = 're'; }, onUnsolve: (_s, r) => { if (r.topo === 'bjt-widlar') r.solveFor = 're'; }, help: 'An answer, except in the Widlar design (◎ on R_E), where it is the target.' },
-      { kind: 'number', key: 're', symbol: 'R_E', label: 'Emitter resistor (Q1)', units: U_R, unitKey: 'reUnit', min: 0, max: 1e9, visible: (s) => s.topo === 'bjt-degen', help: 'In Q1’s emitter; Q2 gets R_E/N so the currents scale with N. A drop I_E·R_E of a few hundred mV makes the mirror far less sensitive to V_BE mismatch.' },
-      { kind: 'number', key: 'rw', symbol: 'R_E', label: 'Widlar emitter resistor', units: U_R, unitKey: 'rwUnit', solvable: true, min: 0, max: 1e9, visible: (s) => s.topo === 'bjt-widlar', solvedWhen: (_s, r) => r.solveFor === 're', onSolve: (_s, r) => (r.solveFor = 're'), onUnsolve: (_s, r) => (r.solveFor = 'rref'), help: 'In Q2’s emitter only: V_T·ln(I_C1/I_C2) = I_E2·R_E. Solving it designs R_E and R_ref for the target I_ref and I_out.' },
+      { kind: 'number', key: 're', symbol: 'R_E', label: 'Emitter resistor (Q1)', units: U_R, unitKey: 'reUnit', min: 0, max: 1e9, limitNote: 'The emitter resistor is a real resistor, so it cannot be negative; 0 Ω means no degeneration.', visible: (s) => s.topo === 'bjt-degen', help: 'In Q1’s emitter; Q2 gets R_E/N so the currents scale with N. A drop I_E·R_E of a few hundred mV makes the mirror far less sensitive to V_BE mismatch.' },
+      { kind: 'number', key: 'rw', symbol: 'R_E', label: 'Widlar emitter resistor', units: U_R, unitKey: 'rwUnit', solvable: true, min: 0, max: 1e9, limitNote: 'The Widlar resistor is a real resistor, so it cannot be negative; 0 Ω makes the circuit a basic mirror.', visible: (s) => s.topo === 'bjt-widlar', solvedWhen: (_s, r) => r.solveFor === 're', onSolve: (_s, r) => (r.solveFor = 're'), onUnsolve: (_s, r) => (r.solveFor = 'rref'), help: 'In Q2’s emitter only: V_T·ln(I_C1/I_C2) = I_E2·R_E. Solving it designs R_E and R_ref for the target I_ref and I_out.' },
     ],
   },
   {
@@ -147,12 +147,12 @@ const fields: FieldSpec[] = [
       { kind: 'number', key: 'beta', symbol: 'β', label: 'Current gain', min: 1, max: 1e5, visible: bjt },
       { kind: 'number', key: 'is', symbol: 'I_S', label: 'Saturation current', unit: 'A', min: 1e-20, max: 1e-6, visible: bjt, help: 'Sets V_BE = V_T·ln(I_C/I_S) and so the reference-branch voltage.' },
       { kind: 'number', key: 'va', symbol: 'V_A', label: 'Early voltage', unit: 'V', min: 1, max: 1e5, visible: bjt, help: 'Output resistance r_o = (V_A + V_CE)/I_C.' },
-      { kind: 'number', key: 'vcesat', symbol: 'V_CE,sat', label: 'Saturation voltage', unit: 'V', min: 0, max: 2, visible: bjt },
+      { kind: 'number', key: 'vcesat', symbol: 'V_CE,sat', label: 'Saturation voltage', unit: 'V', min: 0, max: 2, limitNote: 'The saturation voltage is a voltage the transistor needs, so it cannot be negative; BJTs need about 0.1–0.3 V.', visible: bjt },
       { kind: 'select', key: 'mosPart', label: 'MOSFET process', visible: mos, options: Object.entries(MOS_PARTS).map(([value, p]) => ({ value, label: p ? p.label : 'Custom' })), apply: (v, s) => { const p = MOS_PARTS[v]; if (p) Object.assign(s, { kp: p.kp, wl: p.wl, vt: p.vt, lambda: p.lambda }); } },
       { kind: 'number', key: 'kp', symbol: 'k′', label: 'Process transconductance', unit: 'A/V²', min: 1e-9, max: 10, visible: mos, help: 'µ·C_ox; I_D = ½k′(W/L)(V_GS − V_t)²(1 + λV_DS).' },
       { kind: 'number', key: 'wl', symbol: 'W/L', label: 'Aspect ratio (Q1)', min: 1e-3, max: 1e6, visible: mos },
-      { kind: 'number', key: 'vt', symbol: 'V_t', label: 'Threshold voltage', unit: 'V', min: 0, max: 10, visible: mos },
-      { kind: 'number', key: 'lambda', symbol: 'λ', label: 'Channel-length modulation', suffix: 'V⁻¹', min: 0, max: 2, visible: mos, help: 'λ = 1/V_A; r_o ≈ 1/(λ·I_D). Scales roughly as 1/L.' },
+      { kind: 'number', key: 'vt', symbol: 'V_t', label: 'Threshold voltage', unit: 'V', min: 0, max: 10, limitNote: 'This page models enhancement MOSFETs, whose threshold is above 0 V.', visible: mos },
+      { kind: 'number', key: 'lambda', symbol: 'λ', label: 'Channel-length modulation', suffix: 'V⁻¹', min: 0, max: 2, limitNote: 'λ cannot be negative: the drain current never falls as the drain voltage rises. 0 means an ideal output.', visible: mos, help: 'λ = 1/V_A; r_o ≈ 1/(λ·I_D). Scales roughly as 1/L.' },
       { kind: 'number', key: 'temp', symbol: 'T', label: 'Temperature', suffix: '°C', min: -55, max: 200, visible: bjt, help: 'Sets V_T = kT/q (I_S is taken as given at this temperature).' },
       { kind: 'select', key: 'eseries', label: 'Preferred values', options: ['E12', 'E24', 'E96'] },
     ],
@@ -177,8 +177,12 @@ const fR = (r: number, d = 4) => si(r, 'Ω', d);
 const fV = (v: number, d = 4) => si(v, 'V', d);
 
 function num(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 1m, 4.7k or 5.`]);
   return v;
+}
+/** An input that must be more than 0 (or at least 0): a short message and one sentence of why (§5b). */
+function need(ok: boolean, msg: string, why: string): void {
+  if (!ok) throw new InputError(msg, [why]);
 }
 
 export function compute(st: MirrorState): CalcReport {
@@ -202,9 +206,19 @@ export function modelIn(s: MirrorState): MirrorIn {
   };
 }
 
-function fail(s: MirrorState, msg: string): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
+/** No answer for these (valid) inputs: short message + Notes explanation (style guide §5b). */
+function fail(s: MirrorState, msg: string, detail: ErrorDetailItem[]): CalcReport {
+  return failReport(ID, msg, detail, { solveFor: s.solveFor });
 }
+
+const REF_BRANCH = 'The reference current flows from the supply through the reference resistor into the diode-connected reference transistor, which keeps a roughly fixed voltage across itself (about 0.6–0.7 V for each base–emitter junction, or a little above the threshold for a MOSFET). The resistor sets the current from what is left:';
+const REF_EQ = { eq: 'I_ref = (V_CC − V_ref) / R_ref' };
+const NO_OP = (s: MirrorState): ErrorDetailItem[] => [
+  'The device equations have no real solution for these numbers, so the page cannot find the transistor voltages.',
+  isBjt(s.topo)
+    ? 'Check the transistor data: a small-signal BJT has a saturation current of about 1–10 fA, a current gain of 50–300 and an Early voltage of 20–150 V. A value in the wrong unit (A instead of fA) is the usual cause.'
+    : 'Check the process data: k′ is typically 50–500 µA/V², the threshold 0.3–1 V and λ 0.01–0.2 V⁻¹.',
+];
 
 // Mode-switch harness: its remaining "error-after-edit" flags are typed numbers that make the answer impossible
 // (a supply that cannot drive the reference branch, a Widlar target above the R_E = 0 current, a solved resistor or
@@ -212,53 +226,92 @@ function fail(s: MirrorState, msg: string): CalcReport {
 function run(st: MirrorState): CalcReport {
   const s: MirrorState = { ...st };
   if (s.solveFor === 're' && s.topo !== 'bjt-widlar') s.solveFor = 'rref';
-  num('V_CC', s.vcc);
-  num('V_out', s.vout);
-  if (!(s.vcc > 0)) throw new Error('V_CC must be > 0.');
-  if (s.topo !== 'bjt-wilson' && !(num('N', s.n) > 0)) throw new Error('Mirror ratio must be > 0.');
+  num('Supply voltage', s.vcc);
+  num('Output node voltage', s.vout);
+  need(s.vcc > 0, 'Supply voltage must be more than 0.', 'The supply drives the reference current through the reference resistor; with 0 V no current flows.');
+  if (s.topo !== 'bjt-wilson') need(num('Mirror ratio', s.n) > 0, 'Mirror ratio must be more than 0.', 'The mirror ratio is the size of the output transistor relative to the reference one (emitter area or W/L): 1 for equal devices, 2 for twice the current.');
   if (isBjt(s.topo)) {
-    for (const [k, nm] of [['beta', 'β'], ['is', 'I_S'], ['va', 'V_A'], ['vcesat', 'V_CE,sat'], ['temp', 'Temperature']] as const) num(nm, s[k]);
-    if (!(s.beta > 0 && s.is > 0 && s.va > 0 && s.vcesat >= 0)) throw new Error('β, I_S and V_A must be > 0.');
-    if (s.topo === 'bjt-degen' && !(num('R_E', s.re) >= 0)) throw new Error('R_E must be ≥ 0.');
-    if (s.topo === 'bjt-widlar' && s.solveFor !== 're' && !(num('R_E', s.rw) >= 0)) throw new Error('R_E must be ≥ 0.');
+    for (const [k, nm] of [['beta', 'Current gain'], ['is', 'Saturation current'], ['va', 'Early voltage'], ['vcesat', 'Saturation voltage'], ['temp', 'Temperature']] as const) num(nm, s[k]);
+    need(s.beta > 0, 'Current gain must be more than 0.', 'The current gain β is the collector current divided by the base current: 50–300 for small-signal BJTs. Take the minimum h_FE from the data sheet.');
+    need(s.is > 0, 'Saturation current must be more than 0.', 'The saturation current I_S sets the base–emitter voltage, V_BE = V_T × ln(I_C / I_S). It is tiny but never 0: about 1–10 fA for small-signal BJTs (the SPICE model parameter IS).');
+    need(s.va > 0, 'Early voltage must be more than 0.', 'The Early voltage sets the output resistance of the transistor, r_o = (V_A + V_CE) / I_C: 20–150 V for small-signal BJTs (the SPICE parameter VAF).');
+    need(s.vcesat >= 0, 'Saturation voltage cannot be negative.', 'The saturation voltage is the smallest collector–emitter voltage that keeps the output transistor working: about 0.1–0.3 V.');
+    need(s.temp > -273.15, `Temperature (${String(s.temp).replace('-', '−')} °C) is below absolute zero.`, 'The thermal voltage V_T = kT/q needs a temperature above −273.15 °C. Circuits usually run between −40 and 125 °C.');
+    if (s.topo === 'bjt-degen') need(num('Emitter resistor (Q1)', s.re) >= 0, 'Emitter resistor (Q1) cannot be negative.', 'The emitter resistor is a real resistor; enter 0 for no degeneration.');
+    if (s.topo === 'bjt-widlar' && s.solveFor !== 're') need(num('Widlar emitter resistor', s.rw) >= 0, 'Widlar emitter resistor cannot be negative.', 'The Widlar emitter resistor is a real resistor; 0 Ω makes it a basic mirror.');
   } else {
-    for (const [k, nm] of [['kp', 'k′'], ['wl', 'W/L'], ['vt', 'V_t'], ['lambda', 'λ']] as const) num(nm, s[k]);
-    if (!(s.kp > 0 && s.wl > 0 && s.vt >= 0 && s.lambda >= 0)) throw new Error('k′ and W/L must be > 0, V_t and λ ≥ 0.');
+    for (const [k, nm] of [['kp', 'Process transconductance'], ['wl', 'Aspect ratio (Q1)'], ['vt', 'Threshold voltage'], ['lambda', 'Channel-length modulation']] as const) num(nm, s[k]);
+    need(s.kp > 0, 'Process transconductance must be more than 0.', 'The process transconductance k′ = µC_ox sets how much current a MOSFET carries: typically 50–500 µA/V².');
+    need(s.wl > 0, 'Aspect ratio (Q1) must be more than 0.', 'The aspect ratio is the channel width over its length, W/L: a real transistor has a positive width and length.');
+    need(s.vt >= 0, 'Threshold voltage cannot be negative.', 'This page models enhancement MOSFETs, whose threshold is above 0 V: typically 0.3–1 V in ICs.');
+    need(s.lambda >= 0, 'Channel-length modulation cannot be negative.', 'λ = 1/V_A describes how the drain current rises slowly with drain voltage: 0.01–0.2 V⁻¹. Enter 0 for an ideal output.');
   }
   const mi = modelIn(s);
   const vRail = s.vcc; // R_ref spans the supply
 
   // ── solve
   if (s.solveFor === 'iref') {
-    if (!(num('R_ref', s.rref) > 0)) throw new Error('R_ref must be > 0.');
+    need(num('Reference resistor', s.rref) > 0, 'Reference resistor must be more than 0.', 'The reference resistor sets the reference current. With 0 Ω the supply would sit straight across the reference transistor and nothing would limit the current.');
     const ir = irefFromR(mi, vRail, s.rref);
-    if (ir == null) return fail(s, `V_CC = ${fV(s.vcc)} is too low to turn on the reference branch through ${fR(s.rref, 3)}.`);
+    if (ir == null)
+      return fail(s, `The supply voltage (${fV(s.vcc)}) is too low to turn on the reference transistor.`, [
+        REF_BRANCH,
+        REF_EQ,
+        `With ${fV(s.vcc)} the supply does not reach the voltage the reference transistor needs${isBjt(s.topo) ? '' : ` (more than its ${fV(s.vt, 3)} threshold)`}, so no current flows whatever the resistor.`,
+        `To fix it, raise the supply voltage${isBjt(s.topo) ? ` above about ${s.topo === 'bjt-wilson' ? '1.5' : '1'} V` : ` well above ${fV(s.vt, 3)}`}${isBjt(s.topo) ? '' : ', or use a process with a lower threshold'}.`,
+      ]);
     s.iref = ir;
   } else {
-    if (!(num('I_ref', s.iref) > 0)) throw new Error('I_ref must be > 0.');
+    need(num('Reference current', s.iref) > 0, 'Reference current must be more than 0.', 'The reference current is what the mirror copies. With 0 A the output is 0 A too, and no reference resistor can be chosen for it.');
     if (s.solveFor === 're') {
-      const target = num('I_out', s.iout);
-      if (!(target > 0)) throw new Error('Target I_out must be > 0.');
+      const target = num('Output current', s.iout);
+      need(target > 0, 'Output current must be more than 0.', 'The output current is the target for the Widlar design. 0 A would need an infinitely large emitter resistor.');
       const at = (rw: number) => atIref({ ...mi, re: rw }, s.iref).iout;
       const i0 = at(0);
-      if (target >= i0) return fail(s, `With R_E = 0 the output is ${fI(i0, 3)}; a Widlar resistor can only lower it. Raise N or I_ref for ${fI(target, 3)}.`);
-      // I_out falls monotonically with R_E: bracket on a log scale
-      const g = (l: number) => Math.log(at(Math.exp(l)) / target);
-      const hi = Math.log(1e9);
-      if (g(hi) > 0) return fail(s, `Even R_E = 1 GΩ leaves ${fI(at(1e9), 3)}: the target is too small for this I_ref.`);
-      let lo = Math.log(1e-6);
-      if (g(lo) < 0) lo = Math.log(1e-12);
-      s.rw = Math.exp(brent(g, lo, hi, 1e-14));
+      const WIDLAR = [
+        'A Widlar mirror puts a resistor in the output transistor’s emitter only. The voltage across it comes out of that transistor’s base–emitter voltage, so the output current falls as the resistor grows:',
+        { eq: 'V_T × ln(I_ref / I_out) = I_out × R_E' },
+      ];
+      if (target > i0 * (1 + 1e-12))
+        return fail(s, `Output current (${fI(target, 3)}) cannot be more than the current with no Widlar resistor (${fI(i0, 3)}).`, [
+          ...WIDLAR,
+          `With R_E = 0 Ω the circuit is a basic mirror and gives ${fI(i0, 3)}; any resistor only lowers that. A Widlar mirror makes small currents from a larger reference, never larger ones.`,
+          `To fix it, ask for less than ${fI(i0, 3)}, or raise the reference current or the mirror ratio.`,
+        ]);
+      if (target >= i0 * (1 - 1e-12)) s.rw = 0; // exactly the basic-mirror current: R_E = 0 Ω is the answer
+      else {
+        // I_out falls monotonically with R_E: bracket on a log scale
+        const g = (l: number) => Math.log(at(Math.exp(l)) / target);
+        const hi = Math.log(1e9);
+        if (g(hi) > 0)
+          return fail(s, `Output current (${fI(target, 3)}) is too small to reach with a Widlar resistor of up to 1 GΩ.`, [
+            ...WIDLAR,
+            `Even 1 GΩ leaves ${fI(at(1e9), 3)} at this reference current; a larger resistor is not practical (leakage and noise take over).`,
+            `To fix it, ask for a larger output current, lower the reference current, or use a smaller mirror ratio.`,
+          ]);
+        let lo = Math.log(1e-6);
+        if (g(lo) < 0) lo = Math.log(1e-12);
+        s.rw = Math.exp(brent(g, lo, hi, 1e-14));
+      }
       mi.re = s.rw;
     }
     const chk = atIref(mi, s.iref);
-    if (!Number.isFinite(chk.vRef) || !Number.isFinite(chk.iout)) return fail(s, 'These device parameters give no valid operating point (check I_S against I_ref, and V_A).');
+    if (!Number.isFinite(chk.vRef) || !Number.isFinite(chk.iout)) return fail(s, `The transistor data give no valid operating point at this reference current (${fI(s.iref, 3)}).`, NO_OP(s));
     const r = rrefFor(mi, vRail, s.iref);
-    if (r == null) return fail(s, `V_CC = ${fV(s.vcc)} cannot drive ${fI(s.iref, 3)}: the reference branch alone needs ${fV(atIref(mi, s.iref).vRef, 3)}. Raise V_CC or lower I_ref.`);
+    if (r == null) {
+      const vRef = atIref(mi, s.iref).vRef;
+      const what = s.topo === 'bjt-degen' && s.re > 0 ? 'the reference transistor and its emitter resistor need' : 'the reference transistor alone needs';
+      return fail(s, `The supply voltage (${fV(s.vcc)}) is too low for this reference current: ${what} ${fV(vRef, 3)}.`, [
+        REF_BRANCH,
+        REF_EQ,
+        `At ${fI(s.iref, 3)} ${what.replace(' alone', '')} ${fV(vRef, 3)}, more than the ${fV(s.vcc)} supply, so even a 0 Ω resistor cannot pass that current.`,
+        `To fix it, raise the supply voltage above ${fV(vRef, 3)} (with a volt or more to spare for the resistor), or lower the reference current.`,
+      ]);
+    }
     s.rref = r;
   }
   const p = atIref(mi, s.iref);
-  if (!Number.isFinite(p.iout) || !(p.iout > 0)) return fail(s, 'These device parameters give no valid operating point (check I_S against I_ref, and V_A).');
+  if (!Number.isFinite(p.iout) || !(p.iout > 0)) return fail(s, `The transistor data give no valid operating point at this reference current (${fI(s.iref, 3)}).`, NO_OP(s));
   s.iout = p.iout;
   const ideal = mi.n * s.iref;
   const err = p.iout / ideal - 1;
@@ -412,7 +465,7 @@ function transferGraph(s: MirrorState, mi: MirrorIn): GraphSpec {
 
 export const def: CalcDef<MirrorState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Large-signal device laws (BJT: I_C = I_S·e^{V_BE/V_T}(1 + V_CE/V_A), I_B = I_C0/β; MOSFET square law with λ) solved exactly with KCL for the basic, degenerated, Widlar (transcendental V_T·ln(I_C1/I_C2) = I_E2·R_E) and Wilson BJT mirrors and the simple and cascode MOSFET mirrors (Gray, Hurst, Lewis & Meyer 5e ch. 4; Sedra & Smith 7e ch. 8; Razavi 2e ch. 5); R_ref, I_ref and the Widlar R_E by root finding on the same model; R_out by differentiating it.',
   fields,

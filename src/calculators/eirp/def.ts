@@ -1,7 +1,7 @@
 /** EIRP / ERP calculator — definition (inputs, solve-for, report). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport, type ErrorDetailItem } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_FREQ, withDefault } from '@/core/unitsets';
@@ -70,8 +70,8 @@ const fields: FieldSpec[] = [
     kind: 'section',
     title: 'Feed losses',
     fields: [
-      { kind: 'number', key: 'lc', symbol: 'L_c', label: 'Cable loss', suffix: 'dB', solvable: true, min: LIM.lc[0], max: LIM.lc[1], help: 'Loss of the cable at the operating frequency (length × dB per metre from its data sheet). When solved: the attenuation needed to bring the EIRP to the target.' },
-      { kind: 'number', key: 'lo', symbol: 'L_o', label: 'Other losses', suffix: 'dB', min: 0, max: 100, help: 'Connectors (≈ 0.1–0.25 dB each), lightning arrestor, filter, splitter, mismatch loss.' },
+      { kind: 'number', key: 'lc', symbol: 'L_c', label: 'Cable loss', suffix: 'dB', solvable: true, min: LIM.lc[0], max: LIM.lc[1], limitNote: 'A cable only loses power, so its loss is 0 dB or more.', help: 'Loss of the cable at the operating frequency (length × dB per metre from its data sheet). When solved: the attenuation needed to bring the EIRP to the target.' },
+      { kind: 'number', key: 'lo', symbol: 'L_o', label: 'Other losses', suffix: 'dB', min: 0, max: 100, limitNote: 'Connectors, arrestors and filters only lose power, so their loss is 0 dB or more.', help: 'Connectors (≈ 0.1–0.25 dB each), lightning arrestor, filter, splitter, mismatch loss.' },
     ],
   },
   {
@@ -96,9 +96,13 @@ const fields: FieldSpec[] = [
 ];
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number of decibels, such as 20, 1.5 or −3.`]);
   return v;
 }
+
+const CHAIN = 'The EIRP is the transmit power, less what the cable and connectors lose, plus the antenna gain, all in decibels:';
+const CHAIN_EQ = { eq: 'EIRP = P_t − L_c − L_o + G' };
+const dBm = (v: number) => `${db(v)} dBm`;
 
 /** Keep the hidden alternative forms (W ↔ dBm, dBd ↔ dBi) in step with the visible one. */
 function syncForms(s: EirpState): void {
@@ -110,14 +114,9 @@ function syncForms(s: EirpState): void {
   } else if (typeof s.g === 'number' && Number.isFinite(s.g)) s.gd = s.g - DIPOLE_DBI;
 }
 
-/** No answer: solved boxes show "—" (value null) and keep the last answer in the state, so a round trip from such a state is not expected to reproduce it. */
-function fail(s: EirpState, msg: string): CalcReport {
-  const r: CalcReport = { ...emptyReport(ID), solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
-  r.warnings.push(msg);
-  const keys = s.solveFor === 'pt' ? ['pt', 'ptW'] : s.solveFor === 'g' ? ['g', 'gd'] : [s.solveFor];
-  const label: Record<string, string> = { pt: 'Transmit power', ptW: 'Transmit power (W)', g: 'Antenna gain', gd: 'Antenna gain (dBd)', lc: 'Cable loss', eirp: 'EIRP' };
-  for (const k of keys) r.results.push({ key: k, label: label[k] ?? k, value: null, display: '—', primary: true, solved: true });
-  return r;
+/** No answer (style guide §5b): the solved box keeps the last answer in the state, so a round trip from such a state is not expected to reproduce it. */
+function fail(s: EirpState, msg: string, detail: ErrorDetailItem[]): CalcReport {
+  return failReport(ID, msg, detail, { solveFor: s.solveFor });
 }
 
 export function compute(st: EirpState): CalcReport {
@@ -130,9 +129,9 @@ export function compute(st: EirpState): CalcReport {
 
 function run(st: EirpState): CalcReport {
   const s: EirpState = { ...st };
-  if (!['eirp', 'pt', 'g', 'lc'].includes(s.solveFor)) throw new Error(`Unknown solve-for key "${String(s.solveFor)}".`);
-  if (!LIMITS[s.limit]) throw new Error(`Unknown limit "${String(s.limit)}".`);
-  if (s.ptForm === 'W' && s.solveFor !== 'pt' && !(finite('Transmit power', s.ptW) > 0)) throw new Error('Transmit power must be > 0 W.');
+  if (!['eirp', 'pt', 'g', 'lc'].includes(s.solveFor)) throw new InputError(`Unknown solve-for choice "${String(s.solveFor)}".`, ['Click ◎ beside the transmit power, the cable loss, the antenna gain or the EIRP to choose what to solve for.']);
+  if (!LIMITS[s.limit]) throw new InputError(`Unknown limit "${String(s.limit)}".`, ['Choose one of the limits in the list, or a user EIRP or ERP limit for any other rule.']);
+  if (s.ptForm === 'W' && s.solveFor !== 'pt' && !(finite('Transmit power', s.ptW) > 0)) throw new InputError('Transmit power must be more than 0.', ['A transmitter that puts out no power radiates nothing, and 0 W is minus infinity in dBm. Enter the conducted power at the antenna port, such as 100m for 100 mW.']);
   syncForms(s);
   const need = (k: 'pt' | 'lc' | 'lo' | 'g' | 'eirp' | 'lim', name: string) => finite(name, s[k]);
   if (s.solveFor !== 'pt') need('pt', 'Transmit power');
@@ -141,22 +140,47 @@ function run(st: EirpState): CalcReport {
   if (s.solveFor !== 'eirp') need('eirp', 'Target EIRP');
   need('lo', 'Other losses');
   need('lim', 'Limit value');
-  if (s.limit === 'etsi-328' && !(typeof s.bw === 'number' && s.bw > 0)) throw new Error('Occupied bandwidth must be > 0.');
+  if (s.limit === 'etsi-328' && !(typeof s.bw === 'number' && s.bw > 0)) throw new InputError('Bandwidth must be more than 0.', ['EN 300 328 limits the power in each megahertz of the signal, so the calculator spreads the EIRP over the occupied bandwidth. A signal always occupies some bandwidth: 20 MHz for a Wi-Fi channel, about 1 MHz for Bluetooth.']);
   const opts: LimitOpts = { user: s.lim, bw: s.bw };
-  if (s.solveFor !== 'lc' && s.lc < 0) throw new Error('Cable loss must be ≥ 0 dB (a gain is not a loss).');
-  if (s.lo < 0) throw new Error('Connector and other losses must be ≥ 0 dB.');
+  if (s.solveFor !== 'lc' && s.lc < 0) throw new InputError('Cable loss cannot be negative.', ['A cable only ever loses power, so its loss in decibels is 0 dB or more. A negative loss would be a gain: put an amplifier into the transmit power instead.']);
+  if (s.lo < 0) throw new InputError('Other losses cannot be negative.', ['Connectors, arrestors, filters and splitters only ever lose power, so their loss is 0 dB or more (about 0.1–0.25 dB per connector). A negative loss would be a gain: put an amplifier into the transmit power instead.']);
 
   // ── solve (each unknown enters EIRP linearly, so the inverse is exact)
   if (s.solveFor === 'pt') {
     s.pt = s.eirp + s.lc + s.lo - s.g;
-    if (!(s.pt >= LIM.pt[0] && s.pt <= LIM.pt[1])) return fail(s, `EIRP ${db(s.eirp)} dBm would need P_t = ${db(s.pt)} dBm, outside −100 … +100 dBm.`);
+    if (!(s.pt >= LIM.pt[0] && s.pt <= LIM.pt[1])) {
+      const high = s.pt > LIM.pt[1];
+      return fail(s, `The target EIRP (${dBm(s.eirp)}) would need a transmit power of ${dBm(s.pt)}, ${high ? 'more' : 'less'} than this calculator accepts (${dBm(high ? LIM.pt[1] : LIM.pt[0])}).`, [
+        CHAIN,
+        { eq: `P_t = EIRP + L_c + L_o − G = ${db(s.eirp)} + ${db(s.lc)} + ${db(s.lo)} − ${db(s.g)} = ${dBm(s.pt)}` },
+        `This calculator accepts transmit powers from −100 dBm (0.1 pW) to +100 dBm (10 GW), which covers every real transmitter. To fix it, ${high ? 'lower the target EIRP or use more antenna gain' : 'raise the target EIRP or use less antenna gain or more loss'}, or check that the EIRP is in dBm and not dBW.`,
+      ]);
+    }
   } else if (s.solveFor === 'g') {
     s.g = s.eirp - s.pt + s.lc + s.lo;
-    if (!(s.g >= LIM.g[0] && s.g <= LIM.g[1])) return fail(s, `EIRP ${db(s.eirp)} dBm would need an antenna gain of ${db(s.g)} dBi, outside −50 … +70 dBi. Change the transmit power instead.`);
+    if (!(s.g >= LIM.g[0] && s.g <= LIM.g[1])) {
+      const high = s.g > LIM.g[1];
+      return fail(s, `The target EIRP (${dBm(s.eirp)}) would need an antenna gain of ${db(s.g)} dBi, ${high ? 'more' : 'less'} than this calculator accepts (${db(high ? LIM.g[1] : LIM.g[0])} dBi).`, [
+        CHAIN,
+        { eq: `G = EIRP − P_t + L_c + L_o = ${db(s.eirp)} − ${db(s.pt)} + ${db(s.lc)} + ${db(s.lo)} = ${db(s.g)} dBi` },
+        `Real antennas range from about −50 dBi (a tiny chip antenna far below resonance) to about 70 dBi (the largest radio-telescope dishes). To fix it, change the transmit power instead: ${dBm(s.pt + s.g - (high ? LIM.g[1] : LIM.g[0]))} would reach the target with a ${db(high ? LIM.g[1] : LIM.g[0])} dBi antenna.`,
+      ]);
+    }
   } else if (s.solveFor === 'lc') {
     const lc = s.pt - s.lo + s.g - s.eirp;
-    if (lc < 0) return fail(s, `The chain already gives only ${db(s.pt - s.lo + s.g)} dBm with a lossless cable, ${db(-lc)} dB short of the ${db(s.eirp)} dBm target: no cable loss can reach it. Raise P_t or the antenna gain.`);
-    if (lc > LIM.lc[1]) return fail(s, `The target needs ${db(lc)} dB of attenuation, more than 100 dB. Lower the transmit power instead.`);
+    if (lc < 0)
+      return fail(s, `The target EIRP (${dBm(s.eirp)}) is more than this transmitter and antenna give even with a lossless cable (${dBm(s.pt - s.lo + s.g)}).`, [
+        CHAIN,
+        CHAIN_EQ,
+        { eq: `EIRP with L_c = 0: ${db(s.pt)} − ${db(s.lo)} + ${db(s.g)} = ${dBm(s.pt - s.lo + s.g)}` },
+        `A cable can only take power away, so no cable loss can add the missing ${db(-lc)} dB. To fix it, raise the transmit power or the antenna gain by at least ${db(-lc)} dB, or lower the target.`,
+      ]);
+    if (lc > LIM.lc[1])
+      return fail(s, `The target EIRP (${dBm(s.eirp)}) would need a cable loss of ${db(lc)} dB, more than this calculator accepts (100 dB).`, [
+        CHAIN,
+        { eq: `L_c = P_t − L_o + G − EIRP = ${db(s.pt)} − ${db(s.lo)} + ${db(s.g)} − ${db(s.eirp)} = ${db(lc)} dB` },
+        `Over 100 dB of attenuation would waste all but a ten-billionth of the power as heat. To fix it, lower the transmit power instead: ${dBm(s.eirp + s.lo - s.g)} reaches the target with a lossless cable.`,
+      ]);
     s.lc = lc;
   }
   s.ptW = dbmToW(s.pt);
@@ -298,7 +322,7 @@ function graphs(s: EirpState, c: Chain, eirp: number): GraphSpec[] {
 
 export const def: CalcDef<EirpState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'EIRP = P_t − L_c − L_o + G (dBm); ERP = EIRP − 2.15 dB (half-wave dipole 2.15 dBi, ITU RR Art. 1, Balanis §4.6); exact inverses for P_t, G and L_c; limits from the rule text of 47 CFR 15.247(b)(1)–(b)(4), (c)(1)(i)–(iii) (conducted power, 6 dBi gain rule) and ETSI EN 300 328 V2.2.2 §4.3.1.2.3 / §4.3.2.2.3 (20 dBm e.i.r.p.) and §4.3.2.3.3 (10 dBm/MHz PSD, flat spectrum over the occupied bandwidth), or a user EIRP / ERP limit.',
   fields,

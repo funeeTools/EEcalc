@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `power/ldo-thermal` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-ldo-thermal.test.ts`
+**Id:** `power/ldo-thermal` · **Version:** 0.1.3 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-ldo-thermal.test.ts`
 
 ## Purpose and scope
 Dissipation and junction temperature of a linear regulator with one θ_JA: Tj, or the largest I_out, T_a, V_in or θ_JA that holds a target Tj. Also efficiency, the usable V_in window (dropout up to the thermal limit), and checks for dropout and rated current.
@@ -45,3 +45,5 @@ Not covered: separate θ_JC/heatsink chains (use `thermal/heatsink-calculator`),
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-22, reviewed and fixed 2026-11-22, circuit diagram 2026-11-22, mode-switch harness 2026-11-23.
 - 0.1.1 (2026-11-27) — the "Thermal path" box is now the shared "Thermal circuit" frame (style guide §7a). User request: thermal circuits always in a light grey dashed box labelled "Thermal circuit".
+- 0.1.2 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); the no-solution cases are now errors with the old results hidden, instead of a warning beside stale results (NOT LIMITING answers are unchanged).
+- 0.1.3 (2026-11-28) — thermal circuit redrawn with the shared `thermalLadder()` (style guide §7a): shaded frame on the right, heat source at the bottom, ambient air at the top (user decision 2026-11-28).

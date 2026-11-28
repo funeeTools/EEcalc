@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `power/rc-snubber` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-rc-snubber.test.ts`
+**Id:** `power/rc-snubber` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-rc-snubber.test.ts`
 
 ## Purpose and scope
 Dissipative RC snubber across a switch or rectifier to damp switch-node / diode ringing: parasitic L and C from the two-measurement method (or entered directly), R_s and C_s, resistor power, and the resulting overshoot.
@@ -46,3 +46,4 @@ Not covered: RCD clamps (`power/rcd-clamp-snubber`), turn-off (dv/dt) snubbers f
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: two-measurement parasitic extraction, R = k·Z₀, C = n·C_p, P_R = C·V²·f, exact overshoot; solves design, power budget, analysis.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); a snubber part outside the handled range is now an error with the old results hidden, instead of a warning beside them.

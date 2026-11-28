@@ -279,7 +279,7 @@ describe('power amp: review fixes', () => {
     const g = run({ solveFor: 'gain', pout: 1e5, rl: 1e4, vinAs: 'v', vin: 1e-6 });
     expect(g.ok).toBe(false);
     expect(g.status?.text).toBe('OUT OF RANGE');
-    expect(g.error).toMatch(/outside the range/);
+    expect(g.error).toBe('The gain would have to be 210.00 dB, more than the largest value this calculator accepts (120 dB).');
     expect(run({ solveFor: 'vin', gainAs: 'vv', gain: 1e-3 }).status?.text).toBe('OUT OF RANGE');
     expect(run({ solveFor: 'pout', vinAs: 'v', vin: 1000, gainAs: 'vv', gain: 1e6 }).status?.text).toBe('OUT OF RANGE');
   });
@@ -307,5 +307,30 @@ describe('power amp: second review', () => {
   });
   it('the LM3886 example label notes ±21.9 V against the datasheet’s printed ±21.0 V', () => {
     expect(def.examples!.find((e) => e.id === 'lm3886-40w')!.label).toMatch(/±21\.9 V; datasheet prints ±21\.0 V/);
+  });
+});
+
+describe('power amp: error messages (style guide §5b)', () => {
+  const err = (p: Partial<AmpState>) => {
+    const r = run(p);
+    expect(r.ok, JSON.stringify(p)).toBe(false);
+    expect(r.errorDetail?.length).toBeGreaterThan(0);
+    return r.error;
+  };
+  it('every failure path has a short message and an explanation', () => {
+    expect(err({ pout: Number.NaN })).toBe('Rated power is not a number.');
+    expect(err({ rl: 0 })).toBe('Load must be more than 0.');
+    expect(err({ vdrop: -1 })).toBe('Dropout cannot be negative.');
+    expect(err({ reg: -1 })).toBe('Regulation cannot be negative.');
+    expect(err({ highLine: -1 })).toBe('High line cannot be negative.');
+    expect(err({ cf: -1 })).toBe('Crest factor cannot be negative.');
+    expect(err({ rf: 0 })).toBe('Feedback resistor must be more than 0.');
+    expect(err({ vinAs: 'v', vin: 0 })).toBe('Sensitivity must be more than 0.');
+    expect(err({ solveFor: 'vin', gainAs: 'vv', gain: 0 })).toBe('Gain must be more than 0.');
+    expect(err({ solveFor: 'gain', pout: 0 })).toBe('Rated power must be more than 0.');
+    expect(err({ solveFor: 'vin', pout: 0 })).toBe('Rated power must be more than 0.');
+    expect(err({ vsup: -1 })).toBe('Available rail must be more than 0.');
+    expect(err({ solveFor: 'vin', gainAs: 'vv', gain: 1e-3 })).toBe('The sensitivity would have to be 91.25 dBu, more than the largest value this calculator accepts (62.2 dBu).');
+    expect(err({ solveFor: 'pout', vinAs: 'v', vin: 1000, gainAs: 'vv', gain: 1e6 })).toBe('The rated power would have to be 1.250e+5 TW, more than the largest value this calculator accepts (100 kW).');
   });
 });

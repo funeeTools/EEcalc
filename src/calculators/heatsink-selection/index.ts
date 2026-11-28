@@ -3,6 +3,7 @@
 import type { CalcModule } from '@/core/calc/page';
 import type { CalcReport } from '@/core/calc/types';
 import { Schematic } from '@/core/schematic/schematic';
+import { thermalLadder } from '@/core/schematic/thermal';
 import { si } from '@/core/units';
 import { def, type HeatsinkSelState } from './def';
 import { theory } from './theory';
@@ -17,45 +18,35 @@ function diagram(st: HeatsinkSelState, r: CalcReport): SVGSVGElement {
   const n = Math.max(2, Math.round(d?.solved.n ?? st.n));
   const tj = d?.solved.tj ?? st.tj;
   const fails = d != null && d.req > 0 && d.theta > d.req * (1 + 1e-9);
-  const s = new Schematic(440, 328);
+  const s = new Schematic(460, 300);
 
-  // ── thermal chain (left to right), in its thermal-circuit frame
-  const y = 80;
-  s.thermalBox(4, 4, 432, 132);
+  // ── thermal circuit on the right: P at the bottom, up through θJC, θCS and the heatsink's θSA to the air
   const pTone = st.solveFor === 'p' ? 'solved' : '';
-  s.block(8, y - 18, 58, 36, { label: 'P', value: r.ok || st.solveFor !== 'p' ? si(p, 'W', 3) : '—', tone: pTone });
-  s.wire([[66, y], [84, y]]);
-  const nodes: [number, string, string, string][] = [
-    [84, 'T_J', r.ok || st.solveFor !== 'tj' ? degC(tj) : '—', st.solveFor === 'tj' ? (r.status?.text === 'TOO HOT' ? 'hl' : 'solved') : ''],
-    [172, 'T_C', d ? degC(d.tCase) : '—', ''],
-    [260, 'T_S', d ? degC(d.tSink) : '—', ''],
-    [400, 'T_A', degC(st.ta), 'muted'],
-  ];
-  // labels by hand with 16 px leading (subscripted symbols make 13 px boxes touch)
-  const two = (x: number, yy: number, a: string, b: string | undefined, tone = '') => {
-    s.text(x, yy, a, `sch-label ${tone}`.trim());
-    if (b) s.text(x, yy + 16, b, `sch-value ${tone}`.trim());
-  };
-  s.resistor([84, y], [172, y], { body: 32 });
-  two(128, y - 30, 'θ_JC', cw(st.thetaJC));
-  s.resistor([172, y], [260, y], { body: 32 });
-  two(216, y - 30, 'θ_CS', cw(st.thetaCS));
-  // heatsink block: θSA (the part this page designs)
   const hsTone = fails ? 'hl' : 'solved';
-  s.box(282, y - 34, 108, 82, 'heatsink', hsTone);
-  s.resistor([260, y], [400, y], { tone: hsTone, body: 32 });
-  two(330, y + 24, d ? `θ_SA ${cw(d.theta)}` : 'θ_SA', d && d.req > 0 ? `need ≤ ${cw(d.req)}` : undefined, hsTone);
-  for (const [x, name, t, tone] of nodes) {
-    s.dot(x, y, tone === 'muted' ? 'muted' : '');
-    s.text(x, y - 46, name, `sch-label ${tone}`.trim());
-    s.text(x, y - 30, t, `sch-value ${tone}`.trim());
-  }
-  s.wire([[400, y], [400, y + 18]]).ground(400, y + 22);
+  thermalLadder(s, {
+    x: 294,
+    y: 4,
+    w: 162,
+    h: 292,
+    source: { label: 'P', value: r.ok || st.solveFor !== 'p' ? si(p, 'W', 3) : '—', tone: pTone },
+    steps: [
+      { label: 'θ_JC', value: cw(st.thetaJC) },
+      { label: 'θ_CS', value: cw(st.thetaCS) },
+      { label: 'θ_SA', value: [d ? cw(d.theta) : '—', ...(d && d.req > 0 ? [`need ≤ ${cw(d.req)}`] : [])], tone: hsTone },
+    ],
+    nodes: [
+      { name: 'T_J', temp: r.ok || st.solveFor !== 'tj' ? degC(tj) : '—', tone: st.solveFor === 'tj' ? (r.status?.text === 'TOO HOT' ? 'hl' : 'solved') : '' },
+      { name: 'T_C', temp: d ? degC(d.tCase) : '—' },
+      { name: 'T_S', temp: d ? degC(d.tSink) : '—' },
+      { name: 'T_A', temp: degC(st.ta) },
+    ],
+    column: 0.4,
+  });
 
   // ── cross-section of the fins (looking along the air flow), roughly to scale
-  const x0 = 80;
-  const wPx = 260;
-  const yBase = 280;
+  const x0 = 66;
+  const wPx = 150;
+  const yBase = 250;
   const sc = wPx / st.w;
   const hPx = Math.min(Math.max(st.h * sc, 24), 110);
   const tbPx = Math.min(Math.max(st.tb * sc, 4), 18);

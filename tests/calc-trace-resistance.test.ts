@@ -252,3 +252,28 @@ describe('trace resistance — examples and fuzz', () => {
     expect(ok).toBeGreaterThan(250);
   });
 });
+
+describe('trace resistance — errors (style guide §5b)', () => {
+  const cases: [Partial<TrState>, string][] = [
+    [{ t: 0 }, 'Copper thickness must be more than 0.'],
+    [{ i: 0 }, 'Current must be more than 0.'],
+    [{ rho20: 0 }, 'Resistivity at 20 °C must be more than 0.'],
+    [{ f: -1 }, 'Frequency cannot be negative.'],
+    [{ rough: -1e-6 }, 'Copper roughness cannot be negative.'],
+    [{ alpha: -0.001 }, 'Tempco at 20 °C cannot be negative.'],
+    [{ tC: -100, alpha: 0.01 }, 'The copper temperature (-100.0 °C) is too cold for this tempco (0.01 /°C).'],
+    [{ w: 0 }, 'Trace width must be more than 0.'],
+    [{ solveFor: 'w', len: 0 }, 'Trace length must be more than 0.'],
+    [{ solveFor: 'w', r: 0 }, 'Resistance must be more than 0 when it is the target.'],
+    [{ solveFor: 'lenV', vd: 0 }, 'Voltage drop must be more than 0 when it is the target.'],
+    [{ ret: 'air' as never }, 'Unknown return path "air".'],
+    [{ i: NaN }, 'Current is not a number.'],
+  ];
+  for (const [p, msg] of cases)
+    it(msg, () => {
+      const r = run(p);
+      expect(r.ok).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    });
+});

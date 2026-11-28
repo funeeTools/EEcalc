@@ -237,5 +237,16 @@ export function failReport(calc: string, error: string, detail: ErrorDetailItem[
 
 export function errorReport(calc: string, err: unknown): CalcReport {
   if (err instanceof InputError) return failReport(calc, err.message, err.detail, { status: err.statusText });
-  return { ...emptyReport(calc), ok: false, error: String((err as Error)?.message ?? err), status: { text: 'INPUT ERROR', tone: 'warn' } };
+  // Anything else is not a message written for people ("brent: root not bracketed"): say so in plain
+  // English and keep the technical text in the explanation, for a bug report.
+  const tech = String((err as Error)?.message ?? err);
+  return failReport(
+    calc,
+    'These inputs could not be calculated.',
+    [
+      'The calculation stopped before it found an answer. This usually means an input is far outside the range the model was built for, for example a value sent through the AI API that the input boxes would refuse. Bring the inputs back to realistic values.',
+      `If it happens with ordinary values it is a bug: please report it with the inputs and this technical message: “${tech}”.`,
+    ],
+    { status: 'INPUT ERROR' },
+  );
 }

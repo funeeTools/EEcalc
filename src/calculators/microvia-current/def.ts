@@ -1,6 +1,6 @@
 /** Microvia current capacity — calculator definition (inputs, solve-for, report). DOM-free. */
 
-import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, emptyReport, errorReport } from '@/core/calc/types';
+import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, InputError, emptyReport, errorReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_LEN_PCB, U_ROUGH, U_THICK } from '@/core/unitsets';
@@ -117,9 +117,9 @@ const fL = (m: number) => si(m, 'm', 4);
 const fA = (a: number) => si(a, 'A', 4);
 const fDT = (x: number) => `${x.toPrecision(3)} °C`;
 
-function num(name: string, v: unknown, positive = true): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
-  if (positive && !(v > 0)) throw new Error(`${name} must be > 0.`);
+function num(name: string, v: unknown, positive = true, why = ''): number {
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 0.5, 100 µm or 10.`]);
+  if (positive && !(v > 0)) throw new InputError(`${name} must be more than 0.`, [why || `${name} is a physical quantity of the via or its trace, so it must be more than 0.`]);
   return v;
 }
 
@@ -143,20 +143,20 @@ export function compute(st: MvState): CalcReport {
 function run(st: MvState): CalcReport {
   const s: MvState = { ...st };
   const k = s.solveFor;
-  if (!['iMax', 'n', 'd', 'dT'].includes(k)) throw new Error('solveFor must be iMax, n, d or dT.');
-  for (const [nm, l] of [['Guardrail curve', s.viaLayer], ['Trace layer', s.traceLayer]] as const) if (l !== 'internal' && l !== 'external') throw new Error(`${nm} must be internal or external.`);
-  if (s.fill !== 'ring' && s.fill !== 'cu') throw new Error('Construction must be ring or cu.');
+  if (!['iMax', 'n', 'd', 'dT'].includes(k)) throw new InputError(`Unknown solve-for choice "${String(k)}".`, ['Click ◎ beside the allowed rise, the number of microvias or the diameter to choose what to solve for.']);
+  for (const [nm, l] of [['Guardrail curve', s.viaLayer], ['Trace layer', s.traceLayer]] as const) if (l !== 'internal' && l !== 'external') throw new InputError(`${nm} must be internal or external (not "${String(l)}").`, ['IPC-2221 has one curve for inner-layer and one for outer-layer conductors. Choose one from the list.']);
+  if (s.fill !== 'ring' && s.fill !== 'cu') throw new InputError(`Unknown construction "${String(s.fill)}".`, ['Choose a plated ring (a hollow barrel) or copper filled.']);
   const filled = s.fill === 'cu';
-  num('Design current', s.i);
-  if (k !== 'dT') num('Allowed rise', s.dT);
-  if (k !== 'n') s.n = Math.max(1, Math.round(num('Number of vias', s.n)));
-  if (k !== 'd') num('Diameter', s.d);
-  if (!filled) num('Plating', s.t);
-  num('Depth', s.h);
-  num('Capture pad', s.padCap);
-  num('Target pad', s.padTgt);
-  num('Trace width', s.w);
-  num('Trace copper', s.tCu);
+  num('Design current', s.i, true, 'The design current is what the vias must carry, and the target when solving. Enter it, such as 0.5 A.');
+  if (k !== 'dT') num('Allowed rise', s.dT, true, 'The allowed rise picks the point on the IPC-2221 curve: with 0 °C no copper area is enough. 10 °C is a common choice.');
+  if (k !== 'n') s.n = Math.max(1, Math.round(num('Microvias in parallel', s.n, true, 'At least one microvia must carry the current.')));
+  if (k !== 'd') num('Diameter (target end)', s.d, true, 'A hole of zero diameter has no barrel to plate. Enter the laser-drilled diameter at the target pad.');
+  if (!filled) num('Plating (minimum)', s.t, true, 'A plated-ring microvia carries its current in the wall plating. With none it carries nothing: enter the minimum plating (IPC-6012 Class 2: 10 µm), or choose copper filled.');
+  num('Depth (dielectric)', s.h, true, 'The depth is the dielectric the microvia spans, from capture pad to target pad: typically 50–100 µm.');
+  num('Capture pad', s.padCap, true, 'The capture pad is the land the laser enters. Enter its diameter.');
+  num('Target pad', s.padTgt, true, 'The target pad is the land the laser stops on. Enter its diameter.');
+  num('Trace width', s.w, true, 'The feeding trace brings the current to the capture pad. Enter its width.');
+  num('Trace copper', s.tCu, true, 'Enter the finished copper thickness of the feeding trace (35 µm = 1 oz).');
   num('Ambient', s.ta, false);
 
   // A design current no N, D or ΔT in range meets is shown as the closest the range gets, in red, with the reason
@@ -199,7 +199,12 @@ function run(st: MvState): CalcReport {
   }
   if (!filled && !(s.d > 2 * s.t)) {
     if (k === 'd') s.d = 2 * s.t * (1 + 1e-6);
-    else throw new Error(`Plating ${fL(s.t)} closes a ${fL(s.d)} hole: the wall plating must be thinner than half the diameter (or choose copper filled).`);
+    else
+      throw new InputError(`The plating (${fL(s.t)}) would fill the ${fL(s.d)} hole: it must be less than half the diameter.`, [
+        'In a plated-ring microvia the copper lines the wall of the hole, leaving a hollow barrel. Plating on opposite walls meets in the middle once it reaches half the diameter:',
+        { eq: `2 × t = 2 × ${fL(s.t)} = ${fL(2 * s.t)} ≥ D = ${fL(s.d)}` },
+        `To fix it, use a hole larger than ${fL(2 * s.t)}, thinner plating, or choose copper filled if the hole is meant to be solid.`,
+      ]);
   }
   // pads no larger than the hole: a red warning, not an error. The pads do not enter the current model, and a solved
   // diameter can outgrow them; the designer enlarges them (and no later switch then turns that state into an error).
@@ -309,7 +314,7 @@ function graphs(s: MvState, iMax: number, iTrace: number): GraphSpec[] {
 
 export const def: CalcDef<MvState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Plated ring A = π·t·(D − t) (or π·D²/4 copper filled) rated on the IPC-2221A Fig. 6-4 fit I = k·ΔT^0.44·A^0.725 (k = 0.024 internal / 0.048 external), N vias by their combined area, as a plating and current-density guardrail; DC resistance ρ(T)·h/A (IEC 60028); barrel conduction rise P·θ/8 (Incropera §3.5); feeding trace on the same IPC-2221 fit; IPC-T-50 / IPC-2226 aspect ratio ≤ 1:1 and depth ≤ 0.25 mm; IPC-6012 microvia plating (Class 2: 12 µm average, 10 µm minimum). N by scan, D and ΔT by closed-form inverses.',
   fields,

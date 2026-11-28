@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/conductor-to-pad-width` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-conductor-pad-width.test.ts`
+**Id:** `pcb/conductor-to-pad-width` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-conductor-pad-width.test.ts`
 
 ## Purpose and scope
 Width of the trace where it joins an SMD/BGA land relative to the land: the ratio W/D against a guideline, the widest trace or smallest land (solve W_max or D_min), the neck-down length, the copper exposed in the mask opening, and the thermal balance of the two lands of a two-terminal part (trace, relief spokes, or a direct pour on the other land).
@@ -41,6 +41,8 @@ Not covered: the maximum pad diameter and channel arithmetic that the reference 
 - Default (◎ W) → Limit = Custom → typed k = 50: the target stayed 66.7 % and W_max 400 µm while the status said TRACE TOO WIDE. Fixed.
 - Rect (other = trace) → round → rect left `other = 'none'`, losing the thermal-balance section. Fixed.
 - "wide-wr" (W_r = 3 mm): the routing trace overlapped the other land's trace (looked like a short); the L_neck label sat over the other land's opening. Fixed.
+- Thermal-balance warning with this land heavier (W = 5 mm, default lands): "copper leaves the this land". Fixed 2026-11-28.
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-25, reviewed and fixed 2026-11-25 (typed-limit target, connection kept on shape change, diagram spacing, Microchip e).
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: the thermal-balance warning read "leaves the this land".

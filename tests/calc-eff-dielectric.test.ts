@@ -123,8 +123,36 @@ describe('effective dielectric constant — solve-for', () => {
     const r = runCompute(def, st({ solveFor: 'erT', tpd: 3.4e-8 }));
     expect(r.ok).toBe(false);
     expect(r.status?.text).toBe('NO SOLUTION');
-    expect(r.error).toMatch(/No εr in 1–100 gives t_pd = .* it reaches ε_eff = 1 … /);
-    expect(runCompute(def, st({ solveFor: 'erE', structure: 'mask', eeff: 1.01 })).error).toMatch(/the cover or mask alone already raises it above 1/);
+    expect(r.error).toBe('No substrate permittivity from 1 to 100 gives a delay of 34 ps/mm (effective permittivity 103.9) on this surface microstrip.');
+    expect(r.errorDetail?.join(' ')).toMatch(/can only reach 3\.336 ps\/mm to /);
+    const m = runCompute(def, st({ solveFor: 'erE', structure: 'mask', eeff: 1.01 }));
+    expect(m.error).toBe('No substrate permittivity from 1 to 100 gives an effective permittivity of 1.01 on this coated microstrip.');
+    expect(m.errorDetail?.join(' ')).toMatch(/the mask or cover alone raises the effective permittivity above 1/);
+  });
+  it('every failure path gives the §5b short message and a Notes explanation', () => {
+    const cases: [Partial<EffState>, string][] = [
+      [{ w: 0 }, 'Trace width must be more than 0.'],
+      [{ h: 0 }, 'Dielectric height must be more than 0.'],
+      [{ t: -1e-6 }, 'Copper thickness cannot be negative.'],
+      [{ f: 0 }, 'Frequency must be more than 0.'],
+      [{ len: 0 }, 'Line length must be more than 0.'],
+      [{ structure: 'cpwg', g: 0 }, 'Gap to ground pour must be more than 0.'],
+      [{ structure: 'mask', c: 0 }, 'Mask thickness must be more than 0.'],
+      [{ structure: 'mask', erm: 0.5 }, 'Mask permittivity (0.5) must be at least 1.'],
+      [{ structure: 'emb', hc: 0 }, 'Cover above trace must be more than 0.'],
+      [{ structure: 'emb', erc: 0.5 }, 'Cover permittivity (0.5) must be at least 1.'],
+      [{ solveFor: 'eeff', er: 0.5 }, 'Substrate permittivity (0.5) must be at least 1.'],
+      [{ solveFor: 'erE', eeff: 0 }, 'Effective permittivity must be more than 0.'],
+      [{ solveFor: 'erT', tpd: 0 }, 'Delay per length must be more than 0.'],
+      [{ w: 0.01e-3, t: 35e-6 }, 'The copper (35 µm) is more than three times as thick as the trace is wide (10 µm).'],
+      [{ solveFor: 'erT', tpd: 3.3e-9 }, 'The delay per length (3.3 ps/mm) is shorter than light needs in vacuum (3.336 ps/mm).'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length, r.error).toBeGreaterThan(0);
+    }
   });
   it('field buttons switch modes as described; a structure or laminate switch returns to analysis', () => {
     const f = def.fields.flatMap((x: any) => x.fields ?? [x]);

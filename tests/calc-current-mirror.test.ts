@@ -164,9 +164,9 @@ describe('current mirror: solve round trips', () => {
     expect(res(b, 'iout') / 10e-6).toBeCloseTo(1, 9);
   });
   it('impossible requests say why', () => {
-    expect(run({ topo: 'bjt-widlar', solveFor: 're', iref: 1e-3, iout: 2e-3 }).error).toMatch(/can only lower/);
-    expect(run({ vcc: 0.3, solveFor: 'rref' }).error).toMatch(/cannot drive/);
-    expect(run({ topo: 'mos-simple', vcc: 0.5, solveFor: 'iref' }).error).toMatch(/too low/);
+    expect(run({ topo: 'bjt-widlar', solveFor: 're', iref: 1e-3, iout: 2e-3 }).error).toBe('Output current (2 mA) cannot be more than the current with no Widlar resistor (996 µA).');
+    expect(run({ vcc: 0.3, solveFor: 'rref' }).error).toBe('The supply voltage (300 mV) is too low for this reference current: the reference transistor alone needs 660 mV.');
+    expect(run({ topo: 'mos-simple', vcc: 0.5, solveFor: 'iref' }).error).toBe('The supply voltage (500 mV) is too low to turn on the reference transistor.');
   });
   it('switching away from Widlar turns its R_E design into an R_ref design; polarity swaps the preset part', () => {
     const st = { ...def.defaults(), topo: 'bjt-widlar', solveFor: 're' } as MirrorState;
@@ -239,5 +239,50 @@ describe('current mirror: examples and fuzz', () => {
       s.is = Math.min(s.is, 1e-12);
     });
     expect(fail).toBe(0);
+  });
+});
+
+describe('current mirror — errors (style guide §5b)', () => {
+  const cases: [Partial<MirrorState>, string][] = [
+    [{ topo: 'bjt-widlar', solveFor: 're', iref: 1e-3, iout: 2e-3 }, 'Output current (2 mA) cannot be more than the current with no Widlar resistor (996 µA).'],
+    [{ topo: 'bjt-widlar', solveFor: 're', iref: 1e-3, iout: 1e-15 }, 'Output current (1 fA) is too small to reach with a Widlar resistor of up to 1 GΩ.'],
+    [{ topo: 'bjt-widlar', solveFor: 're', iout: 0 }, 'Output current must be more than 0.'],
+    [{ vcc: 0.3, solveFor: 'rref' }, 'The supply voltage (300 mV) is too low for this reference current: the reference transistor alone needs 660 mV.'],
+    [{ topo: 'mos-simple', vcc: 0.5, solveFor: 'iref' }, 'The supply voltage (500 mV) is too low to turn on the reference transistor.'],
+    [{ vcc: 0 }, 'Supply voltage must be more than 0.'],
+    [{ vout: Number.NaN }, 'Output node voltage is not a number.'],
+    [{ n: 0 }, 'Mirror ratio must be more than 0.'],
+    [{ beta: 0 }, 'Current gain must be more than 0.'],
+    [{ is: 0 }, 'Saturation current must be more than 0.'],
+    [{ va: 0 }, 'Early voltage must be more than 0.'],
+    [{ vcesat: -0.1 }, 'Saturation voltage cannot be negative.'],
+    [{ temp: -300 }, 'Temperature (−300 °C) is below absolute zero.'],
+    [{ topo: 'bjt-degen', re: -1 }, 'Emitter resistor (Q1) cannot be negative.'],
+    [{ topo: 'bjt-widlar', solveFor: 'rref', rw: -1 }, 'Widlar emitter resistor cannot be negative.'],
+    [{ topo: 'mos-simple', kp: 0 }, 'Process transconductance must be more than 0.'],
+    [{ topo: 'mos-simple', wl: 0 }, 'Aspect ratio (Q1) must be more than 0.'],
+    [{ topo: 'mos-simple', vt: -1 }, 'Threshold voltage cannot be negative.'],
+    [{ topo: 'mos-simple', lambda: -1 }, 'Channel-length modulation cannot be negative.'],
+    [{ solveFor: 'iref', rref: 0 }, 'Reference resistor must be more than 0.'],
+    [{ solveFor: 'rref', iref: 0 }, 'Reference current must be more than 0.'],
+  ];
+  for (const [p, msg] of cases)
+    it(msg, () => {
+      const r = run(p);
+      expect(r.ok).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    });
+  it('a 1 V Early voltage (the field minimum) still analyses (regression: "supply too low" from a NaN bracket end)', () => {
+    const r = run({ solveFor: 'iref', va: 1 });
+    expect(r.ok).toBe(true);
+    expect(r.results.find((x) => x.key === 'iref')!.value as number).toBeGreaterThan(0);
+  });
+  it('a Widlar target equal to the basic-mirror current gives R_E = 0 Ω (regression: it was an error)', () => {
+    const base = run({ topo: 'bjt-widlar', solveFor: 'rref', rw: 0, iref: 1e-3 });
+    const i0 = base.results.find((x) => x.key === 'iout')!.value as number;
+    const r = run({ topo: 'bjt-widlar', solveFor: 're', iref: 1e-3, iout: i0 });
+    expect(r.ok).toBe(true);
+    expect(r.results.find((x) => x.key === 'rw')?.value).toBe(0);
   });
 });

@@ -27,6 +27,8 @@ export interface CalcEntry {
   versions?: CalcEntry[];
   /** On another version: the default calculator's id */
   baseId?: string;
+  /** A roadmap entry covered by a calculator that already exists elsewhere: opening it opens that one */
+  aliasOf?: string;
 }
 
 export interface Category {
@@ -522,6 +524,16 @@ const READY: Record<string, Ready> = {
   },
 };
 
+/**
+ * Roadmap entries that an existing calculator already covers. They are listed in their own category and
+ * found by search, but open the existing page instead of a second copy of it.
+ */
+const ALIASES: Record<string, string> = {
+  'power/linear-regulator-dropout': 'general/voltage-regulator-dropout',
+  'emc/pcb-crosstalk-emc': 'pcb/pcb-crosstalk',
+  'emc/decoupling-capacitor-emc': 'pcb/decoupling-capacitor',
+};
+
 /** Every calculator that is not the default version, keyed by its "<category>/<slug>@<key>" id */
 export const OTHER_VERSIONS = new Map<string, { cat: Category; calc: CalcEntry }>();
 
@@ -539,6 +551,16 @@ export const CATEGORIES: Category[] = ROADMAP.map((cat) => {
   calcs.sort((a, b) => Number(!!b.load) - Number(!!a.load));
   return { id: cat.id, title: cat.title, short: cat.short, icon: cat.icon, calcs };
 });
+
+for (const [id, target] of Object.entries(ALIASES)) {
+  const all = CATEGORIES.flatMap((c) => c.calcs.map((calc) => ({ c, calc })));
+  const a = all.find((x) => x.calc.id === id);
+  const t = all.find((x) => x.calc.id === target);
+  if (!a || !t?.calc.load) continue;
+  Object.assign(a.calc, { aliasOf: target, load: t.calc.load, blurb: `Opens ${t.calc.title} (${t.c.title}): ${t.calc.blurb}` });
+}
+// keep ready calculators (now including the links) first
+for (const cat of CATEGORIES) cat.calcs.sort((a, b) => Number(!!b.load) - Number(!!a.load));
 
 for (const cat of CATEGORIES) {
   for (const base of cat.calcs) {
@@ -559,6 +581,11 @@ export const ALL_CALCS: { cat: Category; calc: CalcEntry }[] = CATEGORIES.flatMa
 export const DEFAULT_ROUTE = { cat: 'rf', calc: 'microstrip-impedance' };
 
 /** Find by category and slug; the slug may name another version ("voltage-divider@basic"). */
+/** The calculator a link entry opens (or the entry itself). */
+export function resolveAlias(hit: { cat: Category; calc: CalcEntry } | null): { cat: Category; calc: CalcEntry } | null {
+  return hit?.calc.aliasOf ? ALL_CALCS.find((x) => x.calc.id === hit.calc.aliasOf) ?? hit : hit;
+}
+
 export function findCalc(catId: string, slug: string): { cat: Category; calc: CalcEntry } | null {
   if (slug.includes('@')) return OTHER_VERSIONS.get(`${catId}/${slug}`) ?? null;
   return ALL_CALCS.find((x) => x.cat.id === catId && x.calc.slug === slug) ?? null;
@@ -567,7 +594,7 @@ export function findCalc(catId: string, slug: string): { cat: Category; calc: Ca
 /** Look up by "<cat>/<slug>", bare slug, or title (case-insensitive). */
 export function lookupCalc(idOrName: string): { cat: Category; calc: CalcEntry } | null {
   const q = idOrName.trim().replace(/^#?\/?/, '').replace(/\/$/, '').toLowerCase();
-  return (
+  return resolveAlias(
     ALL_CALCS.find((x) => x.calc.id === q) ??
     OTHER_VERSIONS.get(q) ??
     ALL_CALCS.find((x) => x.calc.slug === q) ??

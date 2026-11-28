@@ -42,8 +42,8 @@ describe('resistor-color-code: SMD codes', () => {
     expect(decodeSmd('10R0').value).toBeCloseTo(10, 15);
     expect(decodeSmd('4K7').value).toBeCloseTo(4700, 9);
     expect(decodeSmd('000').value).toBe(0);
-    expect(() => decodeSmd('9Q')).toThrow(/not a resistor code/);
-    expect(() => decodeSmd('97C')).toThrow(/01 to 96/);
+    expect(() => decodeSmd('9Q')).toThrow('“9Q” is not a resistor code this page can read.');
+    expect(() => decodeSmd('97C')).toThrow('“97C” is not an EIA-96 code: the number must be 01 to 96 (not 97).');
   });
   it('EIA-96: 01C = 10.0 kΩ, 68X = 49.9 Ω, 96F = 97.6 MΩ, 01Z = 0.1 Ω; and the encoders', () => {
     expect(decodeSmd('01C').value).toBe(10000);
@@ -166,6 +166,25 @@ describe('resistor-color-code: warnings', () => {
     expect(res(a, 'coded')).toBeNull();
     expect(run({ mode: 'encode', bands: 4, r: 699e9 }).warnings.join(' ')).toMatch(/Use 5 bands/);
     expect(run({ mode: 'smd', code: 'hello' }).ok).toBe(false);
+  });
+  it('every failure has a short message and a Notes explanation', () => {
+    const cases: [Partial<RccState>, string][] = [
+      [{ mode: 'smd', code: 'hello' }, '“hello” is not a resistor code this page can read.'],
+      [{ mode: 'smd', code: '00C' }, '“00C” is not an EIA-96 code: the number must be 01 to 96 (not 00).'],
+      [{ mode: 'encode', r: -5 }, 'Resistance cannot be negative.'],
+      [{ mode: 'encode', r: NaN }, 'Resistance is not a number.'],
+      [{ mode: 'decode', d1: NaN }, 'Pick a colour for every band.'],
+      [{ bands: 7 as never }, 'Number of bands must be 3, 4, 5 or 6 (not 7).'],
+      [{ bands: 4, tol: 7 }, 'The tolerance (7 %) is not one a colour band can show.'],
+      [{ bands: 6, tcr: 7 }, 'The temperature coefficient (7 ppm/K) is not one the sixth band can show.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.ok).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    }
+    expect(run({ mode: 'smd', code: 'hello' }).status?.text).toBe('NO CODE');
   });
 });
 

@@ -1,7 +1,7 @@
 /** Minimum conductor spacing (IPC-2221B Table 6-1) — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSeries, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
-import { emptyReport } from '@/core/calc/types';
+import { InputError, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_LEN_PCB } from '@/core/unitsets';
@@ -101,12 +101,23 @@ function vmax(cols: Column[], d: number): number | null {
 const fd = (m: number) => si(m, 'm', 4);
 const fv = (v: number) => si(v, 'V', 4);
 
+const NAME = { v: 'Voltage between them', d: 'Conductor spacing', alt: 'Operating altitude' } as const;
+const TABLE_WHY = 'IPC-2221B Table 6-1 gives the minimum spacing for each band of peak voltage (0–15 V, 16–30 V, … 301–500 V, then a fixed increment per volt). Each column is one condition: inner layers, coated or bare outer layers, at sea level or altitude. The better protected the conductors, the closer they may be.';
+
 export function compute(st: SpacingState): CalcReport {
-  for (const k of ['v', 'd', 'alt'] as const) if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new Error(`${k} must be a finite number.`);
-  if (st.solveFor !== 'v' && !(st.v >= 0)) throw new Error('Voltage must be ≥ 0.');
-  if (st.solveFor !== 'd' && !(st.d > 0)) throw new Error('Spacing must be > 0.');
-  if (!(st.alt >= 0)) throw new Error('Altitude must be ≥ 0.');
-  if (!CONDITIONS.some((c) => c.value === st.cond)) throw new Error(`Unknown condition ${st.cond}.`);
+  try {
+    return run(st);
+  } catch (e) {
+    return { ...errorReport(ID, e), solveFor: st.solveFor };
+  }
+}
+
+function run(st: SpacingState): CalcReport {
+  for (const k of ['v', 'd', 'alt'] as const) if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new InputError(`${NAME[k]} is not a number.`, [`${NAME[k]} needs a finite number, such as 100, 0.6 mm or 3000.`]);
+  if (st.solveFor !== 'v' && !(st.v >= 0)) throw new InputError('Voltage between them cannot be negative.', ['Enter the size of the largest voltage difference between the two conductors, without its sign: only its magnitude sets the spacing.']);
+  if (st.solveFor !== 'd' && !(st.d > 0)) throw new InputError('Conductor spacing must be more than 0.', ['Conductors with no gap between them touch: a short circuit. Enter the edge-to-edge clearance in your layout.']);
+  if (!(st.alt >= 0)) throw new InputError('Operating altitude cannot be negative.', ['Enter 0 for sea level or anywhere below it; the table only changes above 3050 m, where thin air breaks down at lower voltages.']);
+  if (!CONDITIONS.some((c) => c.value === st.cond)) throw new InputError(`Unknown condition "${String(st.cond)}".`, ['Choose one of the IPC-2221B Table 6-1 conditions (B1–B4, A5–A7) from the list.']);
   const s: SpacingState = { ...st };
   const k = s.vKind === 'rms' ? Math.SQRT2 : 1;
   const cols = columnsFor(s);
@@ -118,9 +129,18 @@ export function compute(st: SpacingState): CalcReport {
     const vp = vmax(cols, s.d);
     if (vp == null) {
       const smallest = Math.max(...cols.map((c) => TABLE[c][0]));
-      return { ...emptyReport(ID), ok: false, solveFor: 'v', status: { text: 'NO SOLUTION', tone: 'fail' }, error: `d = ${fd(s.d)} is below the smallest ${colName} spacing (${fd(smallest)}, for 0–15 V): no voltage is allowed. Widen the gap or pick a better-protected condition.` };
+      return failReport(ID, `The conductor spacing (${fd(s.d)}) is below the smallest the table allows for this condition (${fd(smallest)}, column ${colName}).`, [
+        TABLE_WHY,
+        `Even the lowest band, 0–15 V, needs ${fd(smallest)} in column ${colName}, so a ${fd(s.d)} gap is not rated for any voltage.`,
+        `To fix it, widen the gap to at least ${fd(smallest)}, or use a better-protected condition (an inner layer, or a conformal coating) if your board has it.`,
+      ], { solveFor: 'v' });
     }
-    if (vp / k > V_MAX) return { ...emptyReport(ID), ok: false, solveFor: 'v', status: { text: 'NO SOLUTION', tone: 'fail' }, error: `d = ${fd(s.d)} is rated above ${fv(V_MAX)} in column ${colName}, beyond this page’s voltage range. Enter a smaller spacing.` };
+    if (vp / k > V_MAX)
+      return failReport(ID, `The conductor spacing (${fd(s.d)}) is rated for more than ${fv(V_MAX)}, the most this page handles.`, [
+        TABLE_WHY,
+        { eq: `V_max = 500 V + (d − d_500) / (${(PER_VOLT[cols[0]] * 1e3).toPrecision(3)} mm/V) = ${fv(vp / k)}` },
+        'A spacing this wide is far beyond any board. Check the spacing and its unit (mm, not m).',
+      ], { solveFor: 'v' });
     s.v = vp / k;
   }
   const vPeak = s.v * k;
@@ -232,7 +252,7 @@ function graph(s: SpacingState, cols: Column[], vPeak: number): GraphSpec {
 
 export const def: CalcDef<SpacingState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method: 'IPC-2221B (2012) Table 6-1 electrical conductor spacing, columns B1–B4 and A5–A7, read as a step function of the DC/peak voltage band with the per-volt increment added above 500 V; B2 becomes B3 above 3050 m. Transcribed from the Altair PollEx Table 6-1 reference and checked cell by cell against the Sierra Circuits and KiCad copies. Maximum voltage: the top of the highest band (or the continuous >500 V rule) the spacing satisfies.',
   fields,
   defaults,

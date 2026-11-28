@@ -2,7 +2,7 @@
 
 import { brent } from '@/core/calc/solve';
 import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport, type ErrorDetailItem } from '@/core/calc/types';
 import type { FieldSpec, NumberField } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_LEN, withDefault } from '@/core/unitsets';
@@ -207,7 +207,7 @@ const fields: FieldSpec[] = [
     note: 'Air absorption (ISO 9613-1) matters at 2–4 kHz in large rooms.',
     fields: [
       { kind: 'number', key: 'temp', symbol: 'T', label: 'Temperature', suffix: '°C', min: -20, max: 50 },
-      { kind: 'number', key: 'rh', symbol: 'h_r', label: 'Humidity', suffix: '%', min: 1, max: 100 },
+      { kind: 'number', key: 'rh', symbol: 'h_r', label: 'Humidity', suffix: '%', min: 1, max: 100, limitNote: 'Relative humidity is a share of the most water vapour the air can hold, so it cannot exceed 100 %; indoor air is usually 30–60 %.' },
     ],
   },
 ];
@@ -218,9 +218,12 @@ const fA = (a: number, d = 3) => `${Number(a.toPrecision(d))} m²`;
 const signed = (x: number) => (Math.abs(x) < 0.05 ? '0.0' : `${x < 0 ? '−' : ''}${Math.abs(x).toFixed(1)}`);
 const bandLabel = (b: number) => (b >= 1000 ? `${b / 1000} kHz` : `${b} Hz`);
 const finite = (name: string, v: unknown): number => {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 6, 0.35 or 20.`]);
   return v;
 };
+const SABINE = 'Reverberation time is how long sound takes to die away by 60 dB. It grows with the room\'s volume and falls with the total absorption, each surface\'s area times its absorption coefficient (Sabine):';
+const SABINE_EQ = { eq: 'T_60 = 0.161 V / Σ S_i α_i' };
+const COVER = 'Each boundary (floor, ceiling, walls) is made of the surfaces listed on it: patches of a given area, and one "rest of" surface that covers whatever the patches leave.';
 
 interface RoomModel {
   v: number;
@@ -243,15 +246,15 @@ function buildRoom(st: Rt60State): RoomModel {
   const L = finite('Length', st.length);
   const W = finite('Width', st.width);
   const H = finite('Height', st.height);
-  if (!(L > 0 && W > 0 && H > 0)) throw new Error('Room dimensions must be > 0.');
+  for (const [name, v] of [['Length', L], ['Width', W], ['Height', H]] as const) if (!(v > 0)) throw new InputError(`${name} must be more than 0.`, ['The room\'s length, width and height set its volume and the areas of the floor, ceiling and walls. A room with no size holds no sound.']);
   const bounds: Record<Boundary, number> = { floor: L * W, ceiling: L * W, walls: 2 * (L + W) * H };
-  if (!Array.isArray(st.surfaces) || !st.surfaces.length) throw new Error('Add at least one surface.');
+  if (!Array.isArray(st.surfaces) || !st.surfaces.length) throw new InputError('The surface list is empty.', [COVER, 'With no surfaces there is nothing to absorb sound. Add a "rest of" surface for the floor, the ceiling and the walls.']);
   const surfs = st.surfaces.map((x, i) => {
     const on: Boundary = x.on === 'floor' || x.on === 'ceiling' ? x.on : 'walls';
     const alpha = BAND_KEYS.map((k) => finite(`Surface ${i + 1} α`, x[k]));
-    if (alpha.some((a) => a < 0)) throw new Error(`Surface ${i + 1}: absorption coefficients must be ≥ 0.`);
+    if (alpha.some((a) => a < 0)) throw new InputError(`Surface ${i + 1} has a negative absorption coefficient.`, ['An absorption coefficient is the fraction of the sound energy a surface absorbs instead of reflecting: 0 for a perfect reflector, about 0.02 for concrete, close to 1 for thick acoustic foam. It cannot be below 0.']);
     const area = x.cover === 'area' ? finite(`Surface ${i + 1} area`, x.area) : 0;
-    if (area < 0) throw new Error(`Surface ${i + 1}: area must be ≥ 0.`);
+    if (area < 0) throw new InputError(`Surface ${i + 1} area cannot be negative.`, [COVER, 'A patch covers 0 m² or more of its boundary.']);
     const name = MATERIAL[x.material]?.short ?? 'custom';
     return { on, cover: x.cover === 'area' ? ('area' as const) : ('rest' as const), area, alpha, name, idx: i };
   });
@@ -268,9 +271,11 @@ function buildRoom(st: Rt60State): RoomModel {
     const rests = surfs.filter((x) => x.on === b && x.cover === 'rest');
     nRest[b] = rests.length;
     if (rests.length > 1) shared.push(`${BOUND_LABEL[b]} has ${rests.length} “rest of” items: the area the patches leave is shared equally between them. Give all but one an area to set the split yourself.`);
-    if (patchSum[b] > bounds[b] * (1 + 1e-9)) throw new Error(`The patches on the ${b} add up to ${fA(patchSum[b])}, more than its ${fA(bounds[b])}.`);
+    if (patchSum[b] > bounds[b] * (1 + 1e-9))
+      throw new InputError(`The patches on the ${b} (${fA(patchSum[b])}) add up to more than the ${b} area (${fA(bounds[b])}).`, [COVER, `The room's dimensions give ${fA(bounds[b])} of ${b}, so the patches on it cannot cover more. To fix it, make the patches smaller, or check the room's dimensions.`]);
     const free = bounds[b] - patchSum[b];
-    if (!rests.length && free > 1e-6 * bounds[b] && !(b === treatOn)) throw new Error(`${fA(free)} of the ${b} have no material: add a “rest of ${b}” surface.`);
+    if (!rests.length && free > 1e-6 * bounds[b] && !(b === treatOn))
+      throw new InputError(`Part of the ${b} (${fA(free)}) has no material.`, [COVER, `The patches on the ${b} leave ${fA(free)} uncovered, and every square metre needs an absorption coefficient. To fix it, add a "rest of ${b}" surface.`]);
   }
   const hostRest = surfs.find((x) => x.on === treatOn && x.cover === 'rest');
   const freeArea = bounds[treatOn] - patchSum[treatOn];
@@ -282,7 +287,8 @@ function buildRoom(st: Rt60State): RoomModel {
       if (x.cover === 'rest') area /= nRest[x.on];
       rows.push({ name: `${x.cover === 'rest' ? 'Rest of' : ''} ${x.on}: ${x.name}`.trim(), on: x.on, area: Math.max(area, 0), alpha: x.alpha });
     }
-    if (!hostRest && freeArea - treatArea > 1e-6 * bounds[treatOn]) throw new Error(`${fA(freeArea - treatArea)} of the ${treatOn} have no material: add a “rest of ${treatOn}” surface.`);
+    if (!hostRest && freeArea - treatArea > 1e-6 * bounds[treatOn])
+      throw new InputError(`Part of the ${treatOn} (${fA(freeArea - treatArea)}) has no material.`, [COVER, `The patches and the treatment leave ${fA(freeArea - treatArea)} of the ${treatOn} uncovered, and every square metre needs an absorption coefficient. To fix it, add a "rest of ${treatOn}" surface.`]);
     if (treatArea > 0) rows.push({ name: `Treatment on ${treatOn}: ${tMat.short}`, on: treatOn, area: treatArea, alpha: [...tMat.a] });
     const patches = BANDS.map((_, bi) => rows.filter((r) => r.area > 0).map((r) => ({ area: r.area, alpha: r.alpha[bi] })));
     return { patches, rows };
@@ -310,13 +316,13 @@ function metricOf(ts: number[], m: Metric): number {
 
 function run(st: Rt60State): CalcReport {
   const s: Rt60State = { ...st };
-  if (s.solveFor !== 'rt60' && s.solveFor !== 'treatArea') throw new Error(`Unknown solve-for key "${String(s.solveFor)}".`);
+  if (s.solveFor !== 'rt60' && s.solveFor !== 'treatArea') throw new InputError(`Unknown solve-for choice "${String(s.solveFor)}".`, ['Click ◎ beside the RT60 or the treatment area to choose what to solve for.']);
   const formula: Formula = s.formula === 'eyring' || s.formula === 'ms' ? s.formula : 'sabine';
   const metric: Metric = (Object.keys(METRIC_LABEL) as Metric[]).includes(s.metric) ? s.metric : 'mid';
   const temp = finite('Temperature', s.temp);
   const rh = finite('Humidity', s.rh);
-  if (temp < -50 || temp > 80) throw new Error('Air temperature must be between −50 and 80 °C.');
-  if (!(rh > 0 && rh <= 100)) throw new Error('Relative humidity must be between 0 and 100 %.');
+  if (temp < -50 || temp > 80) throw new InputError(`Temperature (${temp} °C) must be between −50 and 80 °C.`, ['The air temperature sets the speed of sound and the air absorption (ISO 9613-1), which the model covers from −50 to 80 °C. Rooms are usually at 15–25 °C.']);
+  if (!(rh > 0 && rh <= 100)) throw new InputError(`Humidity (${rh} %) must be more than 0 and at most 100 %.`, ['Relative humidity is the amount of water vapour in the air as a share of the most it can hold, so it lies between 0 and 100 %. It sets the air absorption at high frequencies; indoor air is usually 30–60 %.']);
   const room = buildRoom(s);
   const c = soundSpeed(temp);
   const mAir = BANDS.map((f) => energyAtten(airAttenuation(f, temp, rh)));
@@ -334,7 +340,7 @@ function run(st: Rt60State): CalcReport {
   const notes: string[] = [...room.shared];
   if (s.solveFor === 'treatArea') {
     const target = finite('Target RT60', s.rt60);
-    if (!(target > 0)) throw new Error('Target RT60 must be > 0.');
+    if (!(target > 0)) throw new InputError('Target RT60 must be more than 0.', [SABINE, SABINE_EQ, 'An RT60 of 0 s would need infinite absorption. Classrooms aim for 0.6 s or less (ANSI S12.60), studios 0.2–0.4 s.']);
     const t1 = tMetric(room.freeArea);
     if (!room.hostRest) {
       // No “rest of” on the treatment's surface (e.g. its last “rest of” row was switched to an area):
@@ -366,8 +372,12 @@ function run(st: Rt60State): CalcReport {
     s.treatArea = ta;
   } else {
     ta = finite('Treatment area', s.treatArea);
-    if (ta < 0) throw new Error('Treatment area must be ≥ 0.');
-    if (ta > room.freeArea * (1 + 1e-9)) throw new Error(`The treatment (${fA(ta)}) exceeds the free ${s.treatOn} area (${fA(room.freeArea)}).`);
+    if (ta < 0) throw new InputError('Treatment area cannot be negative.', ['The treatment area is the area of absorbent material added; 0 m² means no treatment.']);
+    if (ta > room.freeArea * (1 + 1e-9))
+      throw new InputError(`The treatment area (${fA(ta)}) is more than the free ${s.treatOn} area (${fA(room.freeArea)}).`, [
+        `The treatment replaces the "rest of ${s.treatOn}" material, so it can cover at most the ${fA(room.freeArea)} that the room's dimensions and the patches on the ${s.treatOn} leave.`,
+        `To fix it, use a treatment area of ${fA(room.freeArea)} or less, mount it on the ${s.treatOn === 'walls' ? 'ceiling' : 'walls'} as well, or click ◎ on the area to size it for a target RT60.`,
+      ]);
   }
   const bands = evalAt(ta);
   const { rows } = room.patchesFor(ta);
@@ -486,7 +496,7 @@ function run(st: Rt60State): CalcReport {
   report.details = { v: room.v, s: room.s, bands, rows, ta, tm, freeArea: room.freeArea, fsch, rc, c };
   report.graphs = graphs(s, bands, metric, formula, target, ta, room.hostRest ? room.freeArea : 0, evalAt, pick);
   const outside = solvedOutOfRange(fields, report.results);
-  if (outside) return { ...emptyReport(ID), ok: false, error: outside, solveFor: s.solveFor, status: { text: 'OUT OF RANGE', tone: 'fail' } };
+  if (outside) return failReport(ID, outside.msg, outside.detail, { solveFor: s.solveFor, status: 'OUT OF RANGE' });
   return report;
 }
 
@@ -543,7 +553,8 @@ function sync(st: Rt60State): void {
  * A solved value is written back into its input box, so it must respect that field's min/max.
  * Returns a message naming the first solved result outside its field's range, or null.
  */
-function solvedOutOfRange(spec: FieldSpec[], results: ResultItem[]): string | null {
+const SOLVED_NAME: Record<string, string> = { rt60: 'RT60', treatArea: 'treatment area' };
+function solvedOutOfRange(spec: FieldSpec[], results: ResultItem[]): { msg: string; detail: ErrorDetailItem[] } | null {
   const find = (fs: FieldSpec[], key: string): NumberField | null => {
     for (const f of fs) {
       if (f.kind === 'number' && f.key === key) return f;
@@ -562,8 +573,20 @@ function solvedOutOfRange(spec: FieldSpec[], results: ResultItem[]): string | nu
     const lo = f.min ?? -Infinity;
     const hi = f.max ?? Infinity;
     if (!Number.isFinite(r.value) || r.value < lo - tol(lo) || r.value > hi + tol(hi)) {
-      const shown = r.display.trim();
-      return `The computed ${f.symbol ?? f.label} = ${shown} is outside the range its input accepts (${fmtLim(f, lo)} … ${fmtLim(f, hi)}), so it is not a usable design. Change the target or the other inputs.`;
+      const shown = Number.isFinite(r.value) ? r.display.trim() : r.value > 0 ? 'infinite' : 'minus infinity';
+      const name = SOLVED_NAME[r.key] ?? f.label.toLowerCase();
+      const high = !(r.value < lo - tol(lo));
+      return {
+        msg: `The ${name} would be ${shown}, ${high ? 'more than the largest' : 'less than the smallest'} value this calculator accepts (${fmtLim(f, high ? hi : lo)}).`,
+        detail: [
+          SABINE,
+          SABINE_EQ,
+          `With these surfaces the ${name} comes out at ${shown}, outside the ${fmtLim(f, lo)} to ${fmtLim(f, hi)} its box accepts, which covers every real room.`,
+          high
+            ? 'This happens in a very large room with almost no absorption. Check the room\'s dimensions (m, not cm) and the absorption coefficients, or judge a band where the surfaces absorb more.'
+            : 'This happens when the surfaces absorb almost everything. Check the absorption coefficients and the room\'s dimensions.',
+        ],
+      };
     }
   }
   return null;
@@ -580,7 +603,7 @@ function fmtLim(f: NumberField, v: number): string {
 
 export const def: CalcDef<Rt60State> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Diffuse-field reverberation per octave band 125 Hz–4 kHz: Sabine T = (24 ln10/c)V/(ΣSα + 4mV), Norris–Eyring with −S ln(1−ᾱ), Millington–Sette with −ΣS ln(1−α) (Kuttruff, Room Acoustics, ch. 5); air absorption m from ISO 9613-1:1993; absorption coefficients from the NIOSH Compendium of Materials for Noise Control (1980) Table 5, Owens Corning 703 and Armstrong ASTM C423 data; treatment area for a target RT60 by Brent root-finding on the same formula; Schroeder frequency 2000√(T/V).',
   fields,

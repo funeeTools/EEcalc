@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `audio/audio-snr` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts` (block diagram drawn there; no `diagram.ts`), `tests/calc-audio-snr.test.ts`
+**Id:** `audio/audio-snr` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts` (block diagram drawn there; no `diagram.ts`), `tests/calc-audio-snr.test.ts`
 
 ## Purpose and scope
 SNR and dynamic range of an audio chain from the source resistance and amplifier noise (EIN or e_n density), through gain and an optional ADC, with A, C or no weighting and optional TPDF dither. Solve for the SNR, the signal level (dBu, dBV or dBFS), the input noise (EIN or e_n) or the converter bits. It is not an ADC-only budget (jitter, THD): that is `signal/adc-snr`.
@@ -43,6 +43,8 @@ SNR and dynamic range of an audio chain from the source resistance and amplifier
 - Bits as the unknown, converter switched off: red "Solving for bits needs a converter" hiding the unknown.
 - Example noiseless amp on 150 Ω → solve density: red NO SOLUTION from rounding at the thermal limit.
 - EIN written back as a number with no analog noise.
+- Source thermal-noise result carried the value −∞ (shown as "none") when R_s = 0: `{rs: 0}` (2026-11-28, fixed in 0.1.1: value null).
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed and fixed 2026-11-23 (warning wording, range refusals, theory value), mode-switch harness fixes 2026-11-23 (converter toggle, thermal limit).
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: the source thermal-noise result had the value −∞ with no source resistance.

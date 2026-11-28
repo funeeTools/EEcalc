@@ -121,9 +121,10 @@ describe('EIRP — solve round trips', () => {
   it('a cable cannot add power; out-of-range solutions fail cleanly', () => {
     const r = run({ solveFor: 'lc', eirp: 40 });
     expect(r.status?.text).toBe('NO SOLUTION');
-    expect(r.warnings[0]).toMatch(/no cable loss can reach it/);
-    expect(res(r, 'lc')).toBeNull();
-    expect(run({ solveFor: 'g', eirp: 140 }).warnings[0]).toMatch(/outside −50/);
+    expect(r.error).toBe('The target EIRP (40.00 dBm) is more than this transmitter and antenna give even with a lossless cable (27.50 dBm).');
+    expect(r.errorDetail?.join(' ')).toMatch(/no cable loss can add the missing 12.50 dB/);
+    expect(res(r, 'lc')).toBeUndefined();
+    expect(run({ solveFor: 'g', eirp: 140 }).error).toBe('The target EIRP (140.00 dBm) would need an antenna gain of 122.00 dBi, more than this calculator accepts (70.00 dBi).');
     expect(run({ ptForm: 'W', ptW: 0 }).ok).toBe(false);
   });
 });
@@ -202,5 +203,25 @@ describe('EIRP — review fixes', () => {
   });
   it('every limit preset computes through runCompute', () => {
     for (const id of Object.keys(LIMITS)) expect(rc({ limit: id as EirpState['limit'] }).ok, id).toBe(true);
+  });
+});
+
+describe('EIRP — error messages (style guide §5b)', () => {
+  const err = (st: Partial<EirpState>) => {
+    const r = run(st);
+    expect(r.ok).toBe(false);
+    expect(r.errorDetail?.length).toBeGreaterThan(0);
+    return r.error;
+  };
+  it('every failure path has a short message and an explanation', () => {
+    expect(err({ pt: NaN })).toBe('Transmit power is not a number.');
+    expect(err({ ptForm: 'W', ptW: 0 })).toBe('Transmit power must be more than 0.');
+    expect(err({ limit: 'etsi-328', bw: 0 })).toBe('Bandwidth must be more than 0.');
+    expect(err({ lc: -1 })).toBe('Cable loss cannot be negative.');
+    expect(err({ lo: -1 })).toBe('Other losses cannot be negative.');
+    expect(err({ solveFor: 'pt', eirp: 190 })).toBe('The target EIRP (190.00 dBm) would need a transmit power of 184.00 dBm, more than this calculator accepts (100.00 dBm).');
+    expect(err({ solveFor: 'pt', eirp: -150 })).toBe('The target EIRP (−150.00 dBm) would need a transmit power of −156.00 dBm, less than this calculator accepts (−100.00 dBm).');
+    expect(err({ solveFor: 'lc', eirp: -100 })).toBe('The target EIRP (−100.00 dBm) would need a cable loss of 127.50 dB, more than this calculator accepts (100 dB).');
+    expect(err({ solveFor: 'g', eirp: -100 })).toBe('The target EIRP (−100.00 dBm) would need an antenna gain of −118.00 dBi, less than this calculator accepts (−50.00 dBi).');
   });
 });

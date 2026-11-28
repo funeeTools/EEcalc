@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/minimum-conductor-spacing` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-conductor-spacing.test.ts`
+**Id:** `pcb/minimum-conductor-spacing` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-conductor-spacing.test.ts`
 
 ## Purpose and scope
 Minimum electrical spacing between two conductors from the IPC-2221B Table 6-1 for a peak voltage, conductor condition (column) and altitude; or the maximum voltage a given gap allows. Solve options: d (analysis) and V_max (inverse of the staircase). Input is DC/peak or RMS.
@@ -38,3 +38,4 @@ Not covered: creepage over contaminated surfaces, safety standards (IEC 60664, U
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-24 (IPC-2221B table, V_max inverse), reviewed 2026-11-24.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { def } from '@/calculators/dc-motor-speed/def';
+import { def, type MotorState } from '@/calculators/dc-motor-speed/def';
 import { RPM, motorFigures, operatingPoint } from '@/calculators/dc-motor-speed/model';
 import type { NumberField } from '@/core/form/form';
 import { findField } from '@/core/calc/fields';
@@ -90,12 +90,24 @@ describe('dc motor: edge cases', () => {
     expect(res(r, 'n')).toBeLessThan(0);
     expect(r.results.every((x) => x.value === null || typeof x.value !== 'number' || Number.isFinite(x.value))).toBe(true);
   });
-  it('zero voltage: motor does not turn; zero K or R throws', () => {
+  it('zero voltage: motor does not turn; zero K or R is an input error', () => {
     const r = def.compute({ ...def.defaults(), v: 0, tL: 0 });
     expect(r.status?.text).toBe('STALLED');
-    expect(() => def.compute({ ...def.defaults(), k: 0 })).toThrow();
-    expect(() => def.compute({ ...def.defaults(), r: 0 })).toThrow();
-    expect(() => def.compute({ ...def.defaults(), kForm: 'kv', kv: 0 })).toThrow();
+    const cases: [Partial<MotorState>, string][] = [
+      [{ k: 0 }, 'Torque constant must be more than 0.'],
+      [{ r: 0 }, 'Terminal resistance must be more than 0.'],
+      [{ kForm: 'kv', kv: 0 }, 'Speed constant must be more than 0.'],
+      [{ i0: -1 }, 'No-load current cannot be negative.'],
+      [{ v: -1 }, 'Supply voltage cannot be negative.'],
+      [{ tW: -300 }, 'The winding temperature (−300 °C) is too low for this resistance model.'],
+      [{ n: NaN }, 'Speed is not a number.'],
+    ];
+    for (const [p, msg] of cases) {
+      const e = def.compute({ ...def.defaults(), ...p });
+      expect(e.ok).toBe(false);
+      expect(e.error).toBe(msg);
+      expect(e.errorDetail?.length).toBeGreaterThan(0);
+    }
   });
   it('current above the continuous rating warns', () => {
     const r = def.compute({ ...def.defaults(), tL: 0.5 });
@@ -116,7 +128,10 @@ describe('dc motor: review regressions', () => {
   it('negative-voltage solve returns NO SOLUTION early, with no NaN characteristic', () => {
     const r = def.compute({ ...def.defaults(), solveFor: 'v', tL: -0.5, n: 1000 * RPM });
     expect(r.status?.text).toBe('NO SOLUTION');
-    expect(r.results.find((x) => x.key === 'v')?.value).toBeNull();
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/^The load torque \(−500 mN·m\) alone drives the shaft faster than 1000 rpm, so the supply would have to be negative \(.+\)\.$/);
+    expect(r.errorDetail?.length).toBeGreaterThan(0);
+    expect(def.compute({ ...def.defaults(), solveFor: 'v', n: -1000 * RPM }).error).toMatch(/^A negative speed \(−1000 rpm\) needs a negative supply \(.+\)\.$/);
     expect(r.results.some((x) => x.display.includes('NaN'))).toBe(false);
     expect(finite(r)).toBe(true);
   });

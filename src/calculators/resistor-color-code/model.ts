@@ -20,6 +20,8 @@
  * that E192 uses 9.20 where the formula gives 9.19.
  */
 
+import { InputError } from '@/core/calc/types';
+
 import { E_SERIES } from '@/core/eseries';
 
 export type ColorName = 'pink' | 'silver' | 'gold' | 'black' | 'brown' | 'red' | 'orange' | 'yellow' | 'green' | 'blue' | 'violet' | 'grey' | 'white' | 'none';
@@ -165,10 +167,13 @@ export interface SmdDecoded {
   alt?: number;
 }
 
+const SMD_FORMATS =
+  'SMD resistors use four kinds of marking: 3 digits (472 = 47 × 10² = 4.7 kΩ), 4 digits (4702 = 470 × 10² = 47 kΩ), R, K or M in place of the decimal point (4R7 = 4.7 Ω, R47 = 0.47 Ω, 4K7 = 4.7 kΩ), and EIA-96: two digits and a letter (01C = 10 kΩ). 000 is a zero-ohm jumper.';
+
 /** Decode an SMD resistor marking. Throws with a readable message when the code is not valid. */
 export function decodeSmd(raw: string): SmdDecoded {
   const c = String(raw ?? '').trim().toUpperCase().replace(/\s+/g, '');
-  if (!c) throw new Error('Enter the code printed on the part (e.g. 472, 4702, 4R7 or 01C).');
+  if (!c) throw new InputError('Enter the code printed on the part.', [SMD_FORMATS]);
   if (/^0{1,4}$/.test(c)) return { value: 0, kind: 'jumper', description: 'zero-ohm jumper' };
   let m = c.match(/^(\d)(\d)(\d)$/);
   if (m) return { value: decodeBands([+m[1], +m[2]], +m[3]), kind: '3-digit', description: `3-digit: ${m[1]}${m[2]} × 10^${m[3]}` };
@@ -189,12 +194,16 @@ export function decodeSmd(raw: string): SmdDecoded {
   m = c.match(/^(\d{2})([ZYRXSABHCDEF])$/);
   if (m) {
     const idx = +m[1];
-    if (idx < 1 || idx > 96) throw new Error(`EIA-96 codes run from 01 to 96; “${m[1]}” is not one.`);
+    if (idx < 1 || idx > 96)
+      throw new InputError(`“${c}” is not an EIA-96 code: the number must be 01 to 96 (not ${m[1]}).`, [
+        'An EIA-96 marking is two digits and a letter. The digits are not the value itself but its position in the E96 series of 1 % values: 01 = 100, 02 = 102 … 96 = 976. The letter is the multiplier (Z ×0.001, Y or R ×0.01, X or S ×0.1, A ×1, B or H ×10, C ×100, D ×1k, E ×10k, F ×100k).',
+        'There are only 96 positions, so the digits run from 01 to 96. Check the marking under a magnifier: a 3-digit code such as 973 is a different format.',
+      ]);
     const v = E_SERIES.E96[idx - 1];
     const exp = EIA96_LETTER[m[2]];
     return { value: Number((v * 100 * 10 ** exp).toPrecision(12)), kind: 'EIA-96', description: `EIA-96: ${m[1]} → ${(v * 100).toFixed(0)}, ${m[2]} → × 10^${exp}` };
   }
-  throw new Error(`“${raw}” is not a resistor code this page reads: use 3 digits (472), 4 digits (4702), R, K or M for the decimal point (4R7, R10, 4K7) or EIA-96 (01C).`);
+  throw new InputError(`“${String(raw).trim()}” is not a resistor code this page can read.`, [SMD_FORMATS, 'Capacitors, inductors and diodes use similar-looking markings; check that the part is a resistor (usually a black chip with a white code).']);
 }
 
 /** The 3-character (2 significant digits) marking of r, or null if r needs more digits or is out of range. */

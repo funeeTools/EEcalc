@@ -111,7 +111,7 @@ describe('microvia current — physics and checks', () => {
     expect(res(run({ i: 0.3, n: 2, w: 75e-6, tCu: 18e-6 }), 'limit')).toBeNull();
     expect(has({ i: 0.3 }, /exceeds the guardrail capacity/)).toBe(true);
     expect(run({}).warnings).toEqual([]);
-    expect(run({ t: 60e-6 }).error).toMatch(/thinner than half/);
+    expect(run({ t: 60e-6 }).error).toBe('The plating (60 µm) would fill the 100 µm hole: it must be less than half the diameter.');
     expect(run({ padCap: 90e-6 }).warnings.some((w) => /must be larger than/.test(w))).toBe(true);
     expect(run({ padCap: 90e-6 }).status?.tone).toBe('fail');
     expect(run({ viaLayer: 'external', n: 1000, d: 0.5e-3, padCap: 0.7e-3, padTgt: 0.8e-3, h: 0.2e-3 }).notes.some((n) => /35 A external chart/.test(n))).toBe(true);
@@ -171,6 +171,35 @@ describe('microvia current — fuzz (320 states through runCompute)', () => {
       for (const k of ['iMax', 'iTrace', 'j']) expect(res(again, k) / res(r, k)).toBeCloseTo(1, 9);
     }
     expect(ok).toBeGreaterThan(120);
+  });
+});
+
+describe('microvia current — §5b error messages', () => {
+  it('every failure path gives the short message and a Notes explanation', () => {
+    const cases: [Partial<MvState>, string][] = [
+      [{ solveFor: 'x' as any }, 'Unknown solve-for choice "x".'],
+      [{ viaLayer: 'x' as any }, 'Guardrail curve must be internal or external (not "x").'],
+      [{ traceLayer: 'x' as any }, 'Trace layer must be internal or external (not "x").'],
+      [{ fill: 'x' as any }, 'Unknown construction "x".'],
+      [{ i: 0 }, 'Design current must be more than 0.'],
+      [{ dT: 0 }, 'Allowed rise must be more than 0.'],
+      [{ n: 0 }, 'Microvias in parallel must be more than 0.'],
+      [{ d: 0 }, 'Diameter (target end) must be more than 0.'],
+      [{ t: 0 }, 'Plating (minimum) must be more than 0.'],
+      [{ h: 0 }, 'Depth (dielectric) must be more than 0.'],
+      [{ padCap: 0 }, 'Capture pad must be more than 0.'],
+      [{ padTgt: 0 }, 'Target pad must be more than 0.'],
+      [{ w: 0 }, 'Trace width must be more than 0.'],
+      [{ tCu: 0 }, 'Trace copper must be more than 0.'],
+      [{ ta: NaN }, 'Ambient is not a number.'],
+      [{ t: 60e-6 }, 'The plating (60 µm) would fill the 100 µm hole: it must be less than half the diameter.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length, r.error).toBeGreaterThan(0);
+    }
   });
 });
 

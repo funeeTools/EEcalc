@@ -1,7 +1,7 @@
 /** Thermal via array — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import { brent } from '@/core/calc/solve';
-import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, emptyReport, errorReport } from '@/core/calc/types';
+import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, type ErrorDetailItem, InputError, emptyReport, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_LEN_PCB, U_ROUGH } from '@/core/unitsets';
@@ -71,6 +71,19 @@ export const defaults = (): ThermalViaState => ({
   kCu: 385,
 });
 
+/** Plain-English reasons for the input limits: the field's limitNote and the Notes explanation (style guide §5b). */
+const WHY = {
+  n: 'Vias come in whole numbers, at least one; the most this page scans is 2000.',
+  d: 'The drill is the hole the barrel is plated into; with no hole there is no via. 0.2–0.3 mm is usual under an exposed pad.',
+  t: 'The plating is the copper on the hole wall that carries most of the heat: IPC-6012 asks for 20 µm (Class 1–2) or 25 µm (Class 3).',
+  pitch: 'The pitch is the centre-to-centre spacing of the via grid; it must be larger than the drill so the holes do not overlap.',
+  pad: 'The pad is the exposed copper the vias sit in, such as the land under a QFN die paddle.',
+  h: 'The vias run from the top pad to the bottom copper, through the whole board.',
+  k: 'Every material conducts some heat: air about 0.026 W/m·K, FR-4 about 0.29, solder 57, copper about 390.',
+  nCu: 'The copper layers under the pad add a little copper to the laminate path; 0 is allowed.',
+  p: 'The power only sets the temperature drop across the board; 0 W is allowed (no drop).',
+} as const;
+
 const fields: FieldSpec[] = [
   {
     kind: 'section',
@@ -78,17 +91,17 @@ const fields: FieldSpec[] = [
     note: 'Click ◎ on N or d to meet a target θ.',
     fields: [
       { kind: 'number', key: 'theta', symbol: 'θ', label: 'Board thermal resistance', suffix: 'K/W', min: 1e-4, max: 1e7, solvable: true, help: 'Top pad to bottom copper through the vias and the laminate under the pad, in parallel. The target when solving for N or d.' },
-      { kind: 'number', key: 'p', symbol: 'P', label: 'Power through the pad', unit: 'W', min: 0, max: 1e4, help: 'Heat flowing from the device into the pad and through the board; gives the temperature drop across the board.' },
+      { kind: 'number', key: 'p', symbol: 'P', label: 'Power through the pad', unit: 'W', min: 0, max: 1e4, limitNote: WHY.p, help: 'Heat flowing from the device into the pad and through the board; gives the temperature drop across the board.' },
     ],
   },
   {
     kind: 'section',
     title: 'Vias',
     fields: [
-      { kind: 'number', key: 'n', symbol: 'N', label: 'Number of vias', min: 1, max: N_MAX, integer: true, solvable: true, help: 'Thermal vias inside the pad. Solving gives the smallest whole number that meets the target θ, up to as many as fit the pad at the pitch.' },
-      { kind: 'number', key: 'd', symbol: 'd', label: 'Drill diameter', units: U_LEN_PCB, unitKey: 'dUnit', min: 50e-6, max: 6e-3, solvable: true, onSolve: (_s, r) => solveDrill(r as ThermalViaState), help: 'Drilled hole: the outside of the plating.' },
-      { kind: 'number', key: 't', symbol: 't', label: 'Plating thickness', units: U_ROUGH, unitKey: 'tUnit', min: 1e-6, max: 150e-6, help: 'Copper on the hole wall. IPC-6012: at least 20 µm average (Class 1–2), 25 µm (Class 3).' },
-      { kind: 'number', key: 'pitch', symbol: 'p', label: 'Via pitch', units: U_LEN_PCB, unitKey: 'pitchUnit', min: 0.1e-3, max: 50e-3, help: 'Centre-to-centre spacing of the grid; used to check that the vias fit in the pad and to draw the array.' },
+      { kind: 'number', key: 'n', symbol: 'N', label: 'Number of vias', min: 1, max: N_MAX, integer: true, limitNote: WHY.n, solvable: true, help: 'Thermal vias inside the pad. Solving gives the smallest whole number that meets the target θ, up to as many as fit the pad at the pitch.' },
+      { kind: 'number', key: 'd', symbol: 'd', label: 'Drill diameter', units: U_LEN_PCB, unitKey: 'dUnit', min: 50e-6, max: 6e-3, limitNote: WHY.d, solvable: true, onSolve: (_s, r) => solveDrill(r as ThermalViaState), help: 'Drilled hole: the outside of the plating.' },
+      { kind: 'number', key: 't', symbol: 't', label: 'Plating thickness', units: U_ROUGH, unitKey: 'tUnit', min: 1e-6, max: 150e-6, limitNote: WHY.t, help: 'Copper on the hole wall. IPC-6012: at least 20 µm average (Class 1–2), 25 µm (Class 3).' },
+      { kind: 'number', key: 'pitch', symbol: 'p', label: 'Via pitch', units: U_LEN_PCB, unitKey: 'pitchUnit', min: 0.1e-3, max: 50e-3, limitNote: WHY.pitch, help: 'Centre-to-centre spacing of the grid; used to check that the vias fit in the pad and to draw the array.' },
       { kind: 'select', key: 'fill', label: 'Via fill', options: FILLS.map(({ value, label }) => ({ value, label })), apply: (v, s) => setFill(s as ThermalViaState, v) },
       { kind: 'number', key: 'kFill', symbol: 'k_fill', label: 'Fill conductivity', suffix: 'W/m·K', min: 0.01, max: 500, visible: (s) => s.fill !== 'cu', help: 'Air 0.026; non-conductive plugging epoxy about 0.3–0.5 (see its data sheet); SnAgCu solder 57.3. A copper fill uses k_Cu.' },
     ],
@@ -97,11 +110,11 @@ const fields: FieldSpec[] = [
     kind: 'section',
     title: 'Pad & board',
     fields: [
-      { kind: 'number', key: 'padW', symbol: 'W', label: 'Pad width', units: U_LEN_PCB, unitKey: 'padWUnit', min: 0.1e-3, max: 100e-3, help: 'Exposed (thermal) pad size, e.g. the land under a QFN’s die paddle.' },
-      { kind: 'number', key: 'padL', symbol: 'L', label: 'Pad length', units: U_LEN_PCB, unitKey: 'padLUnit', min: 0.1e-3, max: 100e-3 },
-      { kind: 'number', key: 'h', symbol: 'h', label: 'Board thickness', units: U_LEN_PCB, unitKey: 'hUnit', min: 0.1e-3, max: 10e-3, help: 'Via length, from the top pad to the bottom copper.' },
+      { kind: 'number', key: 'padW', symbol: 'W', label: 'Pad width', units: U_LEN_PCB, unitKey: 'padWUnit', min: 0.1e-3, max: 100e-3, limitNote: WHY.pad, help: 'Exposed (thermal) pad size, e.g. the land under a QFN’s die paddle.' },
+      { kind: 'number', key: 'padL', symbol: 'L', label: 'Pad length', units: U_LEN_PCB, unitKey: 'padLUnit', min: 0.1e-3, max: 100e-3, limitNote: WHY.pad },
+      { kind: 'number', key: 'h', symbol: 'h', label: 'Board thickness', units: U_LEN_PCB, unitKey: 'hUnit', min: 0.1e-3, max: 10e-3, limitNote: WHY.h, help: 'Via length, from the top pad to the bottom copper.' },
       { kind: 'number', key: 'kLam', symbol: 'k_lam', label: 'Laminate k (through)', suffix: 'W/m·K', min: 0.05, max: 50, help: 'Through-plane thermal conductivity of the laminate. FR-4 ≈ 0.29 (0.81 in-plane); ceramic-filled RF laminates 0.6–0.7.' },
-      { kind: 'number', key: 'nCu', symbol: 'N_Cu', label: 'Copper layers', min: 0, max: 60, integer: true, help: 'Copper layers stacked under the pad (all of them, including the outer two). They add a little copper to the laminate path.' },
+      { kind: 'number', key: 'nCu', symbol: 'N_Cu', label: 'Copper layers', min: 0, max: 60, integer: true, limitNote: WHY.nCu, help: 'Copper layers stacked under the pad (all of them, including the outer two). They add a little copper to the laminate path.' },
       { kind: 'number', key: 'tCu', symbol: 't_Cu', label: 'Copper per layer', units: U_ROUGH, unitKey: 'tCuUnit', min: 0, max: 500e-6, help: '35 µm = 1 oz/ft².' },
       { kind: 'number', key: 'kCu', symbol: 'k_Cu', label: 'Copper conductivity', suffix: 'W/m·K', min: 50, max: 420, help: 'Pure copper ≈ 390–400 W/m·K; electroplated copper a little lower.' },
     ],
@@ -128,15 +141,20 @@ function setFill(s: ThermalViaState, v: Fill): void {
 const fLen = (m: number) => si(m, 'm', 4);
 const fTh = (x: number) => (Number.isFinite(x) ? `${x.toPrecision(4)} K/W` : '∞ (no path)');
 
-function num(name: string, v: unknown, min = 0, strict = true): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
-  if (strict ? !(v > min) : !(v >= min)) throw new Error(`${name} must be ${strict ? '>' : '≥'} ${min}.`);
+function num(name: string, v: unknown, why: string, strict = true): number {
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 0.3m, 25u or 385.`]);
+  if (strict ? !(v > 0) : !(v >= 0)) throw new InputError(strict ? `${name} must be more than 0.` : `${name} cannot be negative.`, [why]);
   return v;
 }
 
-function fail(msg: string, s: ThermalViaState): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
+function fail(msg: string, detail: ErrorDetailItem[], s: ThermalViaState, status?: 'OUT OF RANGE'): CalcReport {
+  return failReport(ID, msg, detail, { solveFor: s.solveFor, status });
 }
+
+const PARALLEL = 'Heat flows down through every via and through the laminate beside them at the same time, so their conductances add:';
+const THETA_EQ = { eq: '1/θ = N × (1/θ_barrel + 1/θ_fill) + 1/θ_laminate,   θ_barrel = h / (k_Cu × π × t × (d − t))' };
+const FILLS_HOLE = 'The plating grows inward from the hole wall on every side, so the hole left inside is the drill minus twice the plating. Plating of half the drill or more would close the hole completely.';
+const GRID = 'The vias sit on a square grid at the pitch, and every hole must lie inside the pad: the number that fits is (vias across the width) × (vias along the length).';
 
 const geom = (s: ThermalViaState): ThermalViaGeom => ({ n: s.n, d: s.d, t: s.t, h: s.h, padW: s.padW, padL: s.padL, kCu: s.kCu, kFill: s.kFill, fill: s.fill, kLam: s.kLam, nCu: s.nCu, tCu: s.tCu });
 
@@ -157,23 +175,27 @@ export function compute(st: ThermalViaState): CalcReport {
 function run(st: ThermalViaState): CalcReport {
   const s: ThermalViaState = { ...st };
   const k = s.solveFor;
-  if (!['theta', 'n', 'd'].includes(k)) throw new Error('solveFor must be theta, n or d.');
-  if (!FILLS.some((f) => f.value === s.fill)) throw new Error('Unknown via fill.');
-  if (k !== 'n' && !(Number.isInteger(num('Number of vias', s.n)) && s.n >= 1)) throw new Error('Number of vias must be a whole number ≥ 1.');
-  if (k !== 'd') num('Drill diameter', s.d);
-  num('Plating thickness', s.t);
-  num('Via pitch', s.pitch);
-  num('Fill conductivity', s.kFill);
-  num('Pad width', s.padW);
-  num('Pad length', s.padL);
-  num('Board thickness', s.h);
-  num('Laminate conductivity', s.kLam);
-  num('Copper layers', s.nCu, 0, false);
-  num('Copper per layer', s.tCu, 0, false);
-  num('Copper conductivity', s.kCu);
-  num('Power', s.p, 0, false);
-  if (k !== 'theta') num('Target θ', s.theta);
-  if (s.nCu * s.tCu >= s.h) throw new Error(`${s.nCu} copper layers of ${fLen(s.tCu)} are as thick as the ${fLen(s.h)} board.`);
+  if (!['theta', 'n', 'd'].includes(k)) throw new InputError(`Unknown solve-for choice "${String(k)}".`, ['Click ◎ beside the board thermal resistance, the number of vias or the drill to choose what to solve for.']);
+  if (!FILLS.some((f) => f.value === s.fill)) throw new InputError(`Unknown via fill "${String(s.fill)}".`, ['Choose one of the fills in the Via fill box.']);
+  if (k !== 'n' && !(Number.isInteger(num('Number of vias', s.n, WHY.n)) && s.n >= 1)) throw new InputError(`Number of vias must be a whole number of 1 or more (not ${s.n}).`, [WHY.n]);
+  if (k !== 'd') num('Drill diameter', s.d, WHY.d);
+  num('Plating thickness', s.t, WHY.t);
+  num('Via pitch', s.pitch, WHY.pitch);
+  num('Fill conductivity', s.kFill, WHY.k);
+  num('Pad width', s.padW, WHY.pad);
+  num('Pad length', s.padL, WHY.pad);
+  num('Board thickness', s.h, WHY.h);
+  num('Laminate k (through)', s.kLam, WHY.k);
+  num('Copper layers', s.nCu, WHY.nCu, false);
+  num('Copper per layer', s.tCu, WHY.nCu, false);
+  num('Copper conductivity', s.kCu, WHY.k);
+  num('Power through the pad', s.p, WHY.p, false);
+  if (k !== 'theta') num('Board thermal resistance', s.theta, 'The board thermal resistance is the target the vias are sized for. Every real board has some, so enter the largest you can accept.');
+  if (s.nCu * s.tCu >= s.h)
+    throw new InputError(`The copper layers (${s.nCu} × ${fLen(s.tCu)}) are as thick as the board (${fLen(s.h)}).`, [
+      'The copper layers are part of the board thickness, with laminate between them, so together they must be thinner than the board.',
+      `To fix it, check the number of copper layers and the copper per layer (35 µm is 1 oz), or the board thickness; ${s.nCu} layers fit in at most ${fLen(s.h / Math.max(s.nCu, 1))} each.`,
+    ]);
 
   let altNote = '';
   if (k === 'n') {
@@ -181,11 +203,11 @@ function run(st: ThermalViaState): CalcReport {
     // laminate conducts better per area than the vias that replace it, e.g. a ceramic-filled or metal-core dielectric).
     // Integer answer: θ achieved is at or just below the target. Mode-switch harness: from this state a solve for d or
     // an analysis returns θ(N), not the target, so it flags a "roundtrip" medium; that is the rounding, not a bug.
-    if (!(s.d > 2 * s.t)) throw new Error(`Plating ${fLen(s.t)} fills a ${fLen(s.d)} drill.`);
+    if (!(s.d > 2 * s.t)) throw new InputError(`The plating (${fLen(s.t)}) is too thick for the drill (${fLen(s.d)}): it would fill the hole.`, [FILLS_HOLE, `To fix it, use a plating below ${fLen(s.d / 2)} (20–25 µm is normal), or a larger drill.`]);
     const th = (n: number) => thermalVias({ ...geom(s), n }).theta;
     // the scan stops at the most vias of this drill that fit the pad at this pitch
     const fit = Math.min(N_MAX, maxFit(s.d, s.pitch, s.padW, s.padL));
-    if (fit < 1) return fail(`A ${fLen(s.d)} drill at ${fLen(s.pitch)} pitch does not fit the ${fLen(s.padW)} × ${fLen(s.padL)} pad.`, s);
+    if (fit < 1) return fail(`The drill (${fLen(s.d)}) is larger than the pad (${fLen(s.padW)} × ${fLen(s.padL)}), so no via fits.`, [GRID, 'To fix it, use a drill smaller than the pad: 0.3 mm or less is usual under an exposed pad.'], s);
     let n = 0;
     for (let i = 1; i <= fit; i++) {
       if (th(i) <= s.theta * (1 + 1e-9)) {
@@ -193,40 +215,71 @@ function run(st: ThermalViaState): CalcReport {
         break;
       }
     }
-    if (!n) return fail(`θ = ${fTh(s.theta)} is out of reach within this pad: at most ${fit} vias of ${fLen(s.d)} fit at ${fLen(s.pitch)} pitch, giving θ = ${fTh(th(fit))}. Fill the vias, use a larger pad, a thinner board or a tighter pitch.`, s);
+    if (!n)
+      return fail(`The board thermal resistance asked for (${fTh(s.theta)}) is out of reach: the most vias that fit the pad (${fit}) give ${fTh(th(fit))}.`, [
+        PARALLEL,
+        THETA_EQ,
+        `${GRID} At ${fLen(s.pitch)} pitch that is ${fit} vias of ${fLen(s.d)}, and even they leave ${fTh(th(fit))}.`,
+        'To fix it, fill the vias (copper or solder conducts far better than air or epoxy), use a larger pad, a tighter pitch, a thinner board, or accept a higher thermal resistance.',
+      ], s);
     if (n === 1) altNote = `One via already meets θ = ${fTh(s.theta)}: the laminate under the pad and a single via do it.`;
     s.n = n;
   } else if (k === 'd') {
     const lo = Math.max(2 * s.t * (1 + 1e-6), 50e-6);
     const hi = Math.min(6e-3, s.padW, s.padL, s.pitch);
-    if (!(hi > lo)) return fail(`No drill fits: it must exceed twice the plating (${fLen(2 * s.t)}) and stay within the ${fLen(Math.min(s.padW, s.padL, s.pitch))} pad / pitch.`, s);
+    if (!(hi > lo))
+      return fail(`No drill fits: it must be more than twice the plating (${fLen(2 * s.t)}) and less than the pitch and the pad (${fLen(Math.min(s.padW, s.padL, s.pitch))}).`, [
+        FILLS_HOLE,
+        'Neighbouring holes must not touch, so the drill must also be smaller than the pitch, and smaller than the pad it sits in.',
+        'To fix it, use thinner plating, a larger pitch, or a larger pad.',
+      ], s);
     const g = (d: number) => thermalVias({ ...geom(s), d }).theta - s.theta;
     const a = g(lo);
     const b = g(hi);
-    if (!(a * b <= 0)) return fail(`No drill between ${fLen(lo)} and ${fLen(hi)} (the pitch or pad limit) gives θ = ${fTh(s.theta)} with ${s.n} vias: the range is ${fTh(Math.min(a, b) + s.theta)} … ${fTh(Math.max(a, b) + s.theta)}. Add vias, fill them, or change the target.`, s);
+    if (!(a * b <= 0)) {
+      const [tMin, tMax] = [Math.min(a, b) + s.theta, Math.max(a, b) + s.theta];
+      const easy = tMax < s.theta; // both ends below the target: any drill meets it
+      return fail(
+        easy
+          ? `Every drill from ${fLen(lo)} to ${fLen(hi)} already gives less than the board thermal resistance asked for (${fTh(s.theta)}).`
+          : `No drill from ${fLen(lo)} to ${fLen(hi)} brings ${s.n} vias down to the board thermal resistance asked for (${fTh(s.theta)}).`,
+        [
+          PARALLEL,
+          THETA_EQ,
+          `With ${s.n} vias the drill can only move θ between ${fTh(tMin)} and ${fTh(tMax)}; the drill cannot be smaller than twice the plating nor larger than the pitch or the pad.`,
+          easy
+            ? 'So the drill is not what limits this design: use the smallest drill your fabricator offers (0.2–0.3 mm), or solve for the number of vias instead.'
+            : 'To fix it, add vias, fill them with copper or solder, use a thinner board, or accept a higher thermal resistance.',
+        ],
+        s,
+      );
+    }
     s.d = brent(g, lo, hi, 1e-15);
   }
-  if (!(s.d > 2 * s.t)) throw new Error(`Plating ${fLen(s.t)} fills a ${fLen(s.d)} drill: it must be thinner than half the drill.`);
+  if (!(s.d > 2 * s.t)) throw new InputError(`The plating (${fLen(s.t)}) is too thick for the drill (${fLen(s.d)}): it would fill the hole.`, [FILLS_HOLE, `To fix it, use a plating below ${fLen(s.d / 2)} (20–25 µm is normal), or a larger drill.`]);
   // The array must fit the pad on its square grid: the N solve is limited to the vias that fit, so analysis holds the
   // same rule (an array the solve could never return is an input error, not a warning).
   if (!(s.pitch > s.d)) {
-    const msg = `Pitch ${fLen(s.pitch)} is not larger than the ${fLen(s.d)} drill: neighbouring holes would overlap.`;
-    if (k === 'd') return fail(`${msg} No drill below the pitch meets θ = ${fTh(s.theta)}.`, s);
-    throw new Error(msg);
+    const detail = ['The pitch is the distance between the centres of neighbouring vias, so a pitch no larger than the drill makes the holes overlap: the drill would break through from one hole into the next.', `To fix it, use a pitch of at least ${fLen(s.d + 0.2e-3)}; 1.0–1.2 mm is usual under an exposed pad, and at least 1.5 × the drill is advised.`];
+    if (k === 'd') return fail(`The drill this target needs (${fLen(s.d)}) is not smaller than the pitch (${fLen(s.pitch)}).`, detail, s);
+    throw new InputError(`The pitch (${fLen(s.pitch)}) must be larger than the drill (${fLen(s.d)}), or neighbouring holes overlap.`, detail);
   }
   const fitN = maxFit(s.d, s.pitch, s.padW, s.padL);
   if (fitN < s.n) {
-    const msg = `${s.n} vias of ${fLen(s.d)} at ${fLen(s.pitch)} pitch do not fit the ${fLen(s.padW)} × ${fLen(s.padL)} pad: at most ${fitN} do on a square grid. Reduce the pitch, the drill or the via count.`;
-    if (k === 'd') return fail(`The ${fLen(s.d)} drill that meets θ = ${fTh(s.theta)} is too large: ${msg}`, s);
-    throw new Error(msg);
+    const detail = [GRID, `At ${fLen(s.pitch)} pitch a ${fLen(s.padW)} × ${fLen(s.padL)} pad holds at most ${fitN} vias of ${fLen(s.d)}.`, 'To fix it, use fewer vias, a tighter pitch, a smaller drill or a larger pad.'];
+    if (k === 'd') return fail(`The drill this target needs (${fLen(s.d)}) is too large for ${s.n} vias to fit the pad (at most ${fitN}).`, detail, s);
+    throw new InputError(`${s.n} vias do not fit the pad at this pitch: at most ${fitN} do.`, detail);
   }
   const r = thermalVias(geom(s));
   if (!(r.lamArea > 0)) {
-    if (k !== 'theta') return fail(`${s.n} holes of ${fLen(s.d)} cover more than the whole ${fLen(s.padW)} × ${fLen(s.padL)} pad.`, s);
-    throw new Error(`${s.n} holes of ${fLen(s.d)} cover more than the whole ${fLen(s.padW)} × ${fLen(s.padL)} pad.`);
+    const msg = `The holes (${s.n} × ${fLen(s.d)}) cover the whole pad (${fLen(s.padW)} × ${fLen(s.padL)}).`;
+    const detail = [GRID, 'Here the holes would take up the whole pad area, leaving no laminate between them. To fix it, use fewer or smaller vias, or a larger pad.'];
+    if (k !== 'theta') return fail(msg, detail, s);
+    throw new InputError(msg, detail);
   }
   if (k === 'theta') {
-    if (!(r.theta >= 1e-4 && r.theta <= 1e7)) return fail(`θ = ${fTh(r.theta)} is outside the field range.`, s);
+    if (!(r.theta >= 1e-4 && r.theta <= 1e7))
+      return fail(`The board thermal resistance (${fTh(r.theta)}) is outside the 0.0001 to 10 million K/W this calculator accepts.`, [PARALLEL, THETA_EQ, 'A value this far outside the range is usually a typing slip in a conductivity, the board thickness or the pad size (a missing m or k). Check those inputs.'], s, 'OUT OF RANGE');
     s.theta = r.theta;
   }
   const rep = report(s, r);
@@ -319,7 +372,7 @@ function graphs(s: ThermalViaState, r: ReturnType<typeof thermalVias>): GraphSpe
 
 export const def: CalcDef<ThermalViaState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'One-dimensional conduction through the board under a pad: each via is its plating annulus h/(k_Cu·π·t·(d − t)) in parallel with its fill h/(k_fill·π·(d/2 − t)²); N vias in parallel with the remaining laminate (copper layers in series with the laminate through the thickness). Shen, Wang, Blaabjerg, Zhao, Long, IEEE Trans. Power Electron. 35(1) 2020, eqs. (2)–(4), with Fourier’s law (Incropera §3.1). The via count is the smallest whole number meeting the target θ; the drill is found by Brent root finding.',
   fields,

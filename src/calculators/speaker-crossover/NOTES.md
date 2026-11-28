@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `audio/speaker-crossover` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-speaker-crossover.test.ts`
+**Id:** `audio/speaker-crossover` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-speaker-crossover.test.ts`
 
 ## Purpose and scope
 Two-way passive crossover L and C values for 1st to 4th order Butterworth and Linkwitz–Riley alignments, with tweeter polarity, optional tweeter L-pad, E6/E12/E24 rounding with the as-built crossing frequency, the summed response and the load seen by the amplifier. Drivers are treated as resistors; real driver impedance, Zobel networks and acoustic offsets are theory notes only.
@@ -40,3 +40,4 @@ Two-way passive crossover L and C values for 1st to 4th order Butterworth and Li
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-22, reviewed and fixed 2026-11-22 (theory text, phase wrap, E6 from core), circuit diagram 2026-11-22, mode-switch harness text fixes 2026-11-23.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).

@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `rf/skin-depth` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-skin-depth.test.ts`
+**Id:** `rf/skin-depth` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-skin-depth.test.ts`
 
 ## Purpose and scope
 Skin depth δ, surface resistance R_s, plating guide (3δ and 5δ), and the exact AC/DC resistance ratio of an isolated round wire (with internal inductance), for common metals and AWG sizes. Solve for δ (from f), f (for a target δ) or f (for a target R_ac/R_dc).
@@ -41,3 +41,4 @@ Not covered: proximity effect, litz or stranded wire, rectangular conductors and
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-22, reviewed and fixed 2026-11-22, cross-section diagram 2026-11-22 (copper tone unified 2026-11-24), mode-switch fixes 2026-11-23.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation), limit notes on permeability and AC/DC resistance.

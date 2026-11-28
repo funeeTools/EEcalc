@@ -1,7 +1,7 @@
 /** Critical trace length — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { type ErrorDetailItem, InputError, emptyReport, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_LEN, U_LEN_PCB, U_THICK, withDefault } from '@/core/unitsets';
@@ -80,9 +80,11 @@ export const defaults = (): CtlState => ({
 /**
  * Field limits (also the range every solved value must stay in). L_crit = t_r/(k·t_pd) spans many decades, so the
  * length range is wide enough for every edge in the t_r range at k ≥ 1 (up to 3 km for a 10 µs edge); combining
- * extreme typed values (1 ps edge with L/L_crit = 10⁵, …) can still leave the range, and that is reported.
+ * extreme typed values (1 ps edge with L/L_crit = 10⁵, …) can still leave the range, and that is reported. The ratio
+ * range covers every length / rise-time pair the other two fields allow (≈ 3e-10 … 4e10), so an analysis never fails
+ * on its own result.
  */
-const LIM = { tr: [1e-13, 1e-5], len: [1e-7, 1e5], ratio: [1e-4, 1e5], k: [1, 100] } as const;
+const LIM = { tr: [1e-13, 1e-5], len: [1e-7, 1e5], ratio: [1e-12, 1e12], k: [1, 100] } as const;
 
 const isMs = (s: Record<string, any>) => s.topo === 'microstrip';
 
@@ -158,15 +160,20 @@ const fields: FieldSpec[] = [
   },
 ];
 
-const LABEL: Record<CtlState['solveFor'], string> = { len: 'Critical length', tr: 'Critical rise time', ratio: 'Length / critical length' };
 const fLen = (m: number) => si(m, 'm', 4);
 const fT = (s: number) => si(s, 's', 4);
 const inch = (m: number) => `${(m / 0.0254).toPrecision(3)} in`;
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 1 or 0.5 (in the box’s unit).`]);
   return v;
 }
+
+const need = (ok: boolean, msg: string, ...detail: ErrorDetailItem[]) => {
+  if (!ok) throw new InputError(msg, detail);
+};
+const CRIT = 'A trace stops behaving like a plain wire once the signal edge takes less time to rise than a few trips along it: the far end then sees the edge before the near end has finished switching, and reflections show. The critical length is the rising edge spread out along the trace, divided by the criterion k:';
+const CRIT_EQ = { eq: 'L_crit = t_r / (k × t_pd),  t_pd = √ε_eff / c₀' };
 
 export function compute(st: CtlState): CalcReport {
   try {
@@ -176,36 +183,45 @@ export function compute(st: CtlState): CalcReport {
   }
 }
 
-function fail(msg: string, s: CtlState): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
+function fail(msg: string, detail: ErrorDetailItem[], s: CtlState): CalcReport {
+  return failReport(ID, msg, detail, { solveFor: s.solveFor, status: 'OUT OF RANGE' });
 }
 
 function run(st: CtlState): CalcReport {
   const s: CtlState = { ...st };
-  const k = finite('Criterion k', s.k);
-  if (!(k > 0)) throw new Error('Criterion k must be > 0.');
-  if (s.topo === 'custom') {
-    if (!(finite('εeff', s.eeff) >= 1)) throw new Error('εeff must be ≥ 1.');
-  } else if (!(finite('εr', s.er) >= 1)) throw new Error('εr must be ≥ 1.');
+  const k = finite('Criterion', s.k);
+  need(k > 0, 'Criterion must be more than 0.', 'The criterion k says how many times shorter than the rising edge a trace must be to count as a plain wire: 6 in Johnson & Graham, 4 to 10 in other texts. A value of 0 or less has no meaning.');
+  const ER = 'Relative permittivity compares the insulation with vacuum, which is exactly 1, so every real material is higher: about 4.2 for FR-4. It sets how fast the signal travels.';
+  if (s.topo === 'custom') need(finite('Effective permittivity', s.eeff) >= 1, `Effective permittivity (${+s.eeff.toPrecision(4)}) must be at least 1.`, ER, 'The effective value of a line partly in air lies between 1 and the laminate’s permittivity.');
+  else need(finite('Permittivity', s.er) >= 1, `Permittivity (${+s.er.toPrecision(4)}) must be at least 1.`, ER);
   if (s.topo === 'microstrip') {
-    if (!(finite('Trace width', s.w) > 0)) throw new Error('Trace width must be > 0.');
-    if (!(finite('Height', s.h) > 0)) throw new Error('Height to plane must be > 0.');
-    if (!(finite('Copper thickness', s.t) >= 0)) throw new Error('Copper thickness must be ≥ 0.');
+    need(finite('Trace width', s.w) > 0, 'Trace width must be more than 0.', 'The trace width sets how much of the field runs in air, and so the signal speed. Enter the drawn width.');
+    need(finite('Height to plane', s.h) > 0, 'Height to plane must be more than 0.', 'The height is the dielectric between the trace and its reference plane. With none, the trace would touch the plane.');
+    need(finite('Copper thickness', s.t) >= 0, 'Copper thickness cannot be negative.', 'About 35 µm for 1 oz copper; use 0 to ignore it.');
   }
   const eeff = effPermittivity(s);
   const tpd = tpdOf(eeff);
   const solved = s.solveFor;
-  for (const key of ['tr', 'len', 'ratio'] as const) if (key !== solved && !(finite(LABEL[key], s[key]) > 0)) throw new Error(`${key === 'tr' ? 'Rise time' : key === 'len' ? 'Trace length' : 'Length / critical'} must be > 0.`);
+  if (solved !== 'tr') need(finite('Rise time', s.tr) > 0, 'Rise time must be more than 0.', 'The rise time is how long the signal edge takes to go from 10 % to 90 % of its swing, from the driver’s datasheet: about 0.1–1 ns for fast logic. An edge of zero time does not exist, and every trace would be a transmission line.');
+  if (solved !== 'len') need(finite('Trace length', s.len) > 0, 'Trace length must be more than 0.', 'Enter the routed length of the trace from driver to receiver.');
+  if (solved !== 'ratio') need(finite('Length / critical length', s.ratio) > 0, 'Length / critical length must be more than 0.', 'This is the trace length divided by the critical length: 1 is a trace exactly at the limit, below 1 a plain wire, above 1 a transmission line.');
 
   // L/L_crit = len·k·t_pd/t_r: one equation, solved in closed form for whichever term is unknown.
   if (solved === 'len') s.len = (s.ratio * s.tr) / (k * tpd);
   else if (solved === 'tr') s.tr = (s.len * k * tpd) / s.ratio;
   else s.ratio = (s.len * k * tpd) / s.tr;
   const lim = LIM[solved];
-  if (!(s[solved] >= lim[0] && s[solved] <= lim[1])) {
+  if (!(s[solved] >= lim[0] * (1 - 1e-9) && s[solved] <= lim[1] * (1 + 1e-9))) {
     const v = s[solved];
-    const shown = solved === 'len' ? fLen(v) : solved === 'tr' ? fT(v) : v.toPrecision(4);
-    return fail(`${LABEL[solved]} = ${shown} is outside the field range (${solved === 'len' ? `${fLen(lim[0])} … ${fLen(lim[1])}` : solved === 'tr' ? `${fT(lim[0])} … ${fT(lim[1])}` : `${lim[0]} … ${lim[1]}`}). Check the units of the other inputs.`, s);
+    const high = v > lim[1];
+    const edge = high ? lim[1] : lim[0];
+    const fix = 'An answer this far out usually means an input in the wrong unit: a rise time in ns instead of ps, say, or a length in m instead of mm. Check the rise time and the length.';
+    const lc = criticalLength(s.tr, k, tpd);
+    if (solved === 'len')
+      return fail(`The trace length would have to be ${fLen(v)}, ${high ? 'more' : 'less'} than this page accepts (${fLen(edge)}).`, [CRIT, CRIT_EQ, `Here the critical length is ${fLen(lc)}, and you asked for ${+s.ratio.toPrecision(4)} times that.`, fix], s);
+    if (solved === 'tr')
+      return fail(`The rise time would have to be ${fT(v)}, ${high ? 'more' : 'less'} than this page accepts (${fT(edge)}).`, [CRIT, CRIT_EQ, `For the ${fLen(s.len)} trace to be ${+s.ratio.toPrecision(4)} times its critical length, the edge would have to rise in ${fT(v)}.`, fix], s);
+    return fail(`The trace is ${v.toPrecision(3)} times its critical length, ${high ? 'more' : 'less'} than this page shows (${edge}×).`, [CRIT, CRIT_EQ, `Here the critical length is ${fLen(lc)}, against a trace of ${fLen(s.len)}.`, fix], s);
   }
   return report(s, eeff, tpd);
 }
@@ -331,7 +347,7 @@ function graphs(s: CtlState, tpd: number, lc: number): GraphSpec[] {
 
 export const def: CalcDef<CtlState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'L_crit = t_r/(k·t_pd) with t_pd = √εeff/c; εeff from Hammerstad–Jensen (microstrip) or εr (stripline). Criteria: k = 2 round trip (Montrose 1999), k = 5 (Bogatin 2009, TD < 20 % t_r), k = 6 (Johnson & Graham 1993). Knee frequency 0.5/t_r (Johnson & Graham), bandwidth 0.35/t_r (single pole). Solved in closed form.',
   fields,

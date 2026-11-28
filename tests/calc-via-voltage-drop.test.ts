@@ -96,9 +96,9 @@ describe('via voltage drop — solve round trips', () => {
   it('impossible limits say what limits them; copper fill has no plating unknown', () => {
     const r = run({ solveFor: 'n', v: 1e-9, i: 100 });
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/Even 1000 vias/);
-    expect(run({ solveFor: 'd', v: 1e-6, i: 10, n: 1 }).error).toMatch(/does not fit|No drill/);
-    expect(run({ solveFor: 't', fill: 'cu' }).error).toMatch(/copper-filled/);
+    expect(r.error).toMatch(/^Even 1000 vias drop more \(.*\) than the voltage drop limit \(1 nV\)\.$/);
+    expect(run({ solveFor: 'd', v: 1e-6, i: 10, n: 1 }).error).toMatch(/^The drill this drop limit needs \(.*\) is larger than the pad|^No drill up to 6 mm/);
+    expect(run({ solveFor: 't', fill: 'cu' }).error).toBe('The plating does not matter in a copper-filled via, so it cannot be solved for.');
   });
 });
 
@@ -118,7 +118,7 @@ describe('via voltage drop — physics', () => {
     const iRun = runawayCurrent(input({ ...def.defaults(), n: 1 }));
     expect(Number.isFinite(iRun)).toBe(true);
     const small = runawayCurrent(input({ ...def.defaults(), n: 1, d: 0.1e-3, t: 5e-6, h: 10e-3 }));
-    expect(run({ n: 1, d: 0.1e-3, t: 5e-6, h: 10e-3, pad: 0.3e-3, i: small * 1.01 }).error).toMatch(/no steady state/);
+    expect(run({ n: 1, d: 0.1e-3, t: 5e-6, h: 10e-3, pad: 0.3e-3, i: small * 1.01 }).error).toMatch(/^The total current \(.*\) is above the thermal runaway current of these vias \(.*\)\.$/);
   });
   it('areas: annulus π·t·(d − t), solid π·d²/4; pads add 2·R_pad', () => {
     expect(condArea(0.3e-3, 25e-6, 'none')).toBeCloseTo(Math.PI * ((0.15e-3) ** 2 - (0.125e-3) ** 2), 18);
@@ -150,8 +150,8 @@ describe('via voltage drop — validity warnings', () => {
     expect(run(s).ok).toBe(true);
   });
   it('geometry errors are typed-input errors', () => {
-    expect(run({ t: 0.16e-3, d: 0.3e-3 }).error).toMatch(/thinner than half the drill/);
-    expect(run({ pad: 0.25e-3 }).error).toMatch(/Pad .* must be larger than the drill/);
+    expect(run({ t: 0.16e-3, d: 0.3e-3 }).error).toBe('The plating (160 µm) is too thick for the drill (300 µm): it would fill the hole.');
+    expect(run({ pad: 0.25e-3 }).error).toBe('The pad (250 µm) must be larger than the drill (300 µm).');
     expect(run({ pad: 0.25e-3, pads: false }).ok).toBe(true);
   });
 });
@@ -222,5 +222,41 @@ describe('via voltage drop — examples', () => {
     }
     expect(run(def.examples!.find((e) => e.id === 'hot')!.state).status?.tone).toBe('fail');
     expect(res(run({}), 'v')).toBeCloseTo(def.defaults().v, 7);
+  });
+});
+
+describe('via voltage drop — errors (style guide §5b)', () => {
+  const cases: [Partial<DropState>, string | RegExp][] = [
+    [{ solveFor: 'n', i: 1000, d: 50e-6, t: 1e-6, h: 10e-3 }, 'Even 1000 vias cannot carry the total current (1 kA) without thermal runaway.'],
+    [{ solveFor: 'i', v: 1e-9 }, /^Even the smallest current \(0.1 mA\) drops more \(.*\) than the voltage drop limit \(1 nV\)\.$/],
+    [{ solveFor: 'd', t: 4e-3 }, 'The plating (4 mm) is too thick for any drill up to 6 mm.'],
+    [{ solveFor: 'd', v: 1e-9, pads: false }, 'No drill up to 6 mm keeps the drop within the voltage drop limit (1 nV).'],
+    [{ solveFor: 't', d: 1e-6 }, 'The drill (1 µm) is too small to hold any plating.'],
+    [{ solveFor: 't', v: 1e-9 }, 'No plating up to 150 µm keeps the drop within the voltage drop limit (1 nV).'],
+    [{ solveFor: 'd', v: 3e-3, i: 10, n: 1, pads: true, pad: 0.6e-3 }, /^The drill this drop limit needs \(.*\) is larger than the pad \(600 µm\)\.$/],
+    [{ tOp: -250 }, 'Board temperature (-250 °C) must be above −200 °C.'],
+    [{ i: 0 }, 'Total current must be more than 0.'],
+    [{ solveFor: 'n', v: 0 }, 'Voltage drop must be more than 0.'],
+    [{ kCu: NaN }, 'Copper conductivity is not a number.'],
+    [{ i: 1e-4, n: 1000, fill: 'cu', d: 6e-3, h: 25e-6, pads: false }, /^The voltage drop \(.*\) is outside the 1 nV to 100 V this calculator accepts\.$/],
+  ];
+  for (const [p, msg] of cases)
+    it(String(msg), () => {
+      const r = run(p);
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      if (typeof msg === 'string') expect(r.error).toBe(msg);
+      else expect(r.error).toMatch(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    });
+});
+
+describe('via voltage drop — review regressions', () => {
+  it('a runaway array is named as runaway, not as the internal 1e30 V sentinel (was "Even 1000 vias drop 1.000e+18 TV")', () => {
+    for (const p of [{ solveFor: 'n' as const, i: 1000, d: 50e-6, t: 1e-6, h: 10e-3 }, { solveFor: 'd' as const, i: 1000, n: 1, t: 1e-6, h: 10e-3, pads: false }]) {
+      const r = run(p);
+      expect(r.ok).toBe(false);
+      expect([r.error, ...(r.errorDetail ?? [])].join(' ')).not.toMatch(/e\+\d|TV/);
+      expect(r.errorDetail?.join(' ')).toMatch(/thermal runaway/);
+    }
   });
 });

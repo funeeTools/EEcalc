@@ -1,7 +1,7 @@
 /** Audio SNR / dynamic range — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport, type ErrorDetailItem } from '@/core/calc/types';
 import type { FieldSpec, NumberField } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_FREQ, U_OHM, withDefault } from '@/core/unitsets';
@@ -163,13 +163,17 @@ const fields: FieldSpec[] = [
 const fDb = (x: number, d = 1, u = 'dB') => (Number.isFinite(x) ? `${x < 0 ? '−' : ''}${Math.abs(x).toFixed(d)} ${u}` : `${x > 0 ? '∞' : '−∞'} ${u}`);
 const sgn = (x: number, d = 1, u = 'dB') => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(d)} ${u}`;
 const finite = (name: string, v: unknown): number => {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 4, −127 or 20k.`]);
   return v;
 };
+const BUDGET = 'The S/N ratio is the signal level minus the noise level, in decibels. The noise is the sum of the powers of the analog noise (amplifier plus source resistance, times the gain) and the converter\'s quantisation noise:';
+const BUDGET_EQ = { eq: 'SNR = L_sig − 10 log₁₀(N_analog + N_quant)' };
+const THERMAL = 'Every resistor hisses: its thermal (Johnson) noise is set only by its value, its temperature and the bandwidth, and no amplifier can remove it:';
+const THERMAL_EQ = { eq: 'e_th = √(4 k T R_s B)' };
 const W_LABEL: Record<Weighting, string> = { none: 'unweighted', A: 'A-weighted', C: 'C-weighted' };
 
-function fail(msg: string, s: SnrState): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
+function fail(msg: string, detail: ErrorDetailItem[], s: SnrState): CalcReport {
+  return failReport(ID, msg, detail, { solveFor: s.solveFor });
 }
 
 export function compute(st: SnrState): CalcReport {
@@ -182,7 +186,7 @@ export function compute(st: SnrState): CalcReport {
 
 function run(st: SnrState): CalcReport {
   const s: SnrState = { ...st };
-  if (!['snr', 'sig', 'noise', 'bits'].includes(s.solveFor)) throw new Error(`Unknown solve-for key "${String(s.solveFor)}".`);
+  if (!['snr', 'sig', 'noise', 'bits'].includes(s.solveFor)) throw new InputError(`Unknown solve-for choice "${String(s.solveFor)}".`, ['Click ◎ beside the S/N ratio, the signal level, the input noise or the resolution to choose what to solve for.']);
   const w: Weighting = s.weighting === 'A' || s.weighting === 'C' ? s.weighting : 'none';
   const flo = finite('Lower band edge', s.flo);
   const fhi = finite('Upper band edge', s.fhi);
@@ -193,14 +197,21 @@ function run(st: SnrState): CalcReport {
   const adc = !!s.adc;
   const fsamp = finite('Sample rate', s.fsamp);
   const dither = s.dither === 'tpdf' ? 'tpdf' : 'none';
-  if (!(flo > 0) || !(fhi > flo)) throw new Error('The band needs 0 < f_lo < f_hi.');
-  if (rs < 0) throw new Error('Source resistance must be ≥ 0.');
-  if (temp <= -273.15) throw new Error('Temperature must be above absolute zero.');
-  if (adc && !(fsamp > 0)) throw new Error('Sample rate must be > 0.');
-  if (adc && fhi > fsamp / 2 * (1 + 1e-12)) throw new Error(`The upper band edge ${si(fhi, 'Hz', 3)} is above fs/2 = ${si(fsamp / 2, 'Hz', 3)}: a sampled system has no content there. Lower f_hi or raise the sample rate.`);
-  if (s.solveFor === 'bits' && !adc) throw new Error('Solving for bits needs a converter in the chain: switch “Converter” on.');
+  const BAND = 'Noise is measured over a band of frequencies, usually 20 Hz to 20 kHz for audio. The noise power grows with the width of that band.';
+  if (!(flo > 0)) throw new InputError('Lower band edge must be more than 0.', [BAND, 'Audio measurements start at 20 Hz or 22 Hz.']);
+  if (!(fhi > flo)) throw new InputError(`The upper band edge (${si(fhi, 'Hz', 3)}) must be above the lower band edge (${si(flo, 'Hz', 3)}).`, [BAND, 'With the edges swapped or equal there is no band left to measure. Audio measurements use 20 Hz to 20 kHz.']);
+  if (rs < 0) throw new InputError('Source resistance cannot be negative.', ['The source resistance adds its thermal noise to the input. A passive source has a resistance of 0 Ω or more: 150 Ω for a dynamic microphone, 0 Ω to leave its noise out.']);
+  if (temp <= -273.15) throw new InputError(`Temperature (${temp} °C) must be above absolute zero (−273.15 °C).`, ['The temperature sets the thermal noise of the source resistance, which is proportional to the absolute temperature. Nothing is colder than absolute zero; room temperature is 20–25 °C.']);
+  if (adc && !(fsamp > 0)) throw new InputError('Sample rate must be more than 0.', ['The converter\'s quantisation noise spreads evenly from 0 Hz to half the sample rate. Audio uses 44.1 kHz, 48 kHz or 96 kHz.']);
+  if (adc && fhi > fsamp / 2 * (1 + 1e-12))
+    throw new InputError(`The upper band edge (${si(fhi, 'Hz', 3)}) is above half the sample rate (${si(fsamp / 2, 'Hz', 3)}).`, [
+      'A sampled system can only hold frequencies up to half its sample rate (the Nyquist frequency); there is no signal or noise above it to measure.',
+      { eq: `f_hi ≤ f_s / 2 = ${si(fsamp / 2, 'Hz', 3)}` },
+      `To fix it, lower the upper band edge to ${si(fsamp / 2, 'Hz', 3)} or less, or raise the sample rate above ${si(2 * fhi, 'Hz', 3)}.`,
+    ]);
+  if (s.solveFor === 'bits' && !adc) throw new InputError('Solving for the resolution needs the converter switched on.', ['The resolution belongs to the converter. With the converter off, switch it on, or solve for the S/N ratio, the signal level or the input noise instead.']);
   let bits = adc ? Math.round(finite('Resolution', s.bits)) : 0;
-  if (adc && s.solveFor !== 'bits' && (bits < 1 || bits > 32)) throw new Error('Resolution must be 1 … 32 bits.');
+  if (adc && s.solveFor !== 'bits' && (bits < 1 || bits > 32)) throw new InputError(`Resolution (${bits} bits) must be between 1 and 32 bits.`, ['Audio converters have 16 to 24 bits; 32 bits is beyond any real converter\'s noise floor.']);
 
   const beff = noiseBandwidth(w, flo, fhi);
   const eth2 = johnson2(rs, temp);
@@ -211,13 +222,21 @@ function run(st: SnrState): CalcReport {
   const readNoise = (): { eTot2: number; en2: number } => {
     if (noiseAs === 'en') {
       const en = finite('Noise density', s.en);
-      if (en < 0) throw new Error('Noise density must be ≥ 0.');
+      if (en < 0) throw new InputError('Noise density cannot be negative.', ['The noise density is an rms voltage per root hertz, so it is 0 or more. Low-noise op-amps reach about 1 nV/√Hz; 0 means a noiseless amplifier.']);
       return { eTot2: en * en + eth2, en2: en * en };
     }
     const pIn = dbu2p(finite('EIN', s.ein));
     const eTot2 = pIn / beff;
     const en2 = eTot2 - eth2;
-    if (en2 < -1e-12 * eTot2) throw new Error(`EIN ${fDb(s.ein, 1, 'dBu')} is below the thermal noise of R_s = ${si(rs, 'Ω', 3)} alone (${fDb(p2dbu(eth2 * beff), 1, 'dBu')} ${W_LABEL[w]} in this band): no amplifier is that quiet. Check the EIN, its bandwidth and weighting, or R_s.`);
+    if (en2 < -1e-12 * eTot2) {
+      const th = fDb(p2dbu(eth2 * beff), 1, 'dBu');
+      throw new InputError(`The input noise (${fDb(s.ein, 1, 'dBu')}) is below the thermal noise of the source resistance alone (${th}).`, [
+        `${THERMAL}`,
+        THERMAL_EQ,
+        `The input noise (EIN) includes that hiss. For ${si(rs, 'Ω', 3)} at ${temp} °C it is ${th} ${W_LABEL[w]} over ${si(flo, 'Hz', 3)} – ${si(fhi, 'Hz', 3)}, so no amplifier can measure quieter than that.`,
+        `To fix it, enter an input noise of ${th} or more, check that it was measured over the same band and weighting as set here, or lower the source resistance.`,
+      ]);
+    }
     return { eTot2, en2: Math.max(en2, 0) };
   };
   const target = () => finite('SNR target', s.snr);
@@ -235,7 +254,7 @@ function run(st: SnrState): CalcReport {
     case 'sig': {
       nz = readNoise();
       const c0 = chain({ ...base, sigDbu: 0, eTot2: nz.eTot2 });
-      if (!(c0.pTot > 0)) return fail('There is no noise in the chain (no EIN, density, source resistance or converter), so every signal level has infinite SNR.', s);
+      if (!(c0.pTot > 0)) return fail('There is no noise in the chain, so every signal level gives an infinite S/N ratio.', [BUDGET, BUDGET_EQ, 'With a noiseless amplifier, no source resistance and no converter both noise terms are 0, so no signal level is needed for any target. To fix it, enter the amplifier\'s noise, a source resistance, or switch the converter on.'], s);
       sig = target() + c0.noiseDbu;
       break;
     }
@@ -245,12 +264,27 @@ function run(st: SnrState): CalcReport {
       const pAllowed = pSig / 10 ** (target() / 10);
       const pQ = chain({ ...base, sigDbu: sig, eTot2: 0 }).pQ;
       const pAnalogMax = pAllowed - pQ;
-      if (!(pAnalogMax > 0)) return fail(`The ${bits}-bit converter alone limits the SNR to ${fDb(sig - p2dbu(pQ), 1)}: no amount of analog quietness reaches ${fDb(target(), 1)}. Use more bits, raise the signal or narrow the band.`, s);
+      if (!(pAnalogMax > 0)) {
+        if (!(pQ > 0)) return fail(`The target S/N ratio (${fDb(target(), 1)}) is too high for any input noise at this signal level.`, [BUDGET, BUDGET_EQ, 'The noise this target allows is too small to represent. To fix it, lower the target S/N ratio.'], s);
+        const qSnr = fDb(sig - p2dbu(pQ), 1);
+        return fail(`The ${bits}-bit converter alone limits the S/N ratio to ${qSnr}, below the target (${fDb(target(), 1)}).`, [
+          BUDGET,
+          BUDGET_EQ,
+          `Even with a perfectly quiet amplifier the quantisation noise remains. An ideal ${bits}-bit converter gives about 6.02 × ${bits} + 1.76 = ${(6.02 * bits + 1.76).toFixed(1)} dB for a full-scale sine over 0 to half the sample rate; at this signal level and band that is ${qSnr}.`,
+          'To fix it, use more bits, raise the signal level, narrow the band, or lower the target.',
+        ], s);
+      }
       const eTot2 = pAnalogMax / 10 ** (g / 10) / beff;
       // a target equal to the thermal-noise limit (e.g. ◎ on e_n from the noiseless-amp example) lands
       // on e_n = 0 up to rounding: allow that sliver instead of a red NO SOLUTION
       const en2 = eTot2 - eth2;
-      if (en2 < -1e-9 * eth2) return fail(`The thermal noise of R_s = ${si(rs, 'Ω', 3)} alone (${fDb(p2dbu(eth2 * beff), 1, 'dBu')}) already exceeds the noise budget (EIN ≤ ${fDb(p2dbu(eTot2 * beff), 1, 'dBu')}). Raise the signal level or the gain before the noise, lower R_s, or relax the target.`, s);
+      if (en2 < -1e-9 * eth2)
+        return fail(`The thermal noise of the source resistance alone (${fDb(p2dbu(eth2 * beff), 1, 'dBu')}) is more than the target S/N ratio allows (${fDb(p2dbu(eTot2 * beff), 1, 'dBu')}).`, [
+          THERMAL,
+          THERMAL_EQ,
+          `For ${si(rs, 'Ω', 3)} at ${temp} °C over this band that is ${fDb(p2dbu(eth2 * beff), 1, 'dBu')} at the input. To meet ${fDb(target(), 1)} the whole input noise would have to stay below ${fDb(p2dbu(eTot2 * beff), 1, 'dBu')}, so even a noiseless amplifier cannot do it.`,
+          'To fix it, raise the signal level, lower the source resistance, narrow the band, or lower the target.',
+        ], s);
       nz = { eTot2: Math.max(eTot2, eth2), en2: Math.max(en2, 0) };
       break;
     }
@@ -263,7 +297,13 @@ function run(st: SnrState): CalcReport {
       nz = readNoise();
       const t = target();
       const analogOnly = chain({ ...base, adc: false, sigDbu: sig, eTot2: nz.eTot2 });
-      if (analogOnly.snr < t) return fail(`The analog noise alone limits the SNR to ${fDb(analogOnly.snr, 1)}: no converter reaches ${fDb(t, 1)}. Lower the input noise, raise the signal or narrow the band.`, s);
+      if (analogOnly.snr < t)
+        return fail(`The analog noise alone limits the S/N ratio to ${fDb(analogOnly.snr, 1)}, below the target (${fDb(t, 1)}).`, [
+          BUDGET,
+          BUDGET_EQ,
+          `More bits only shrink the quantisation noise; the analog noise stays. With a perfect converter the S/N ratio would be ${fDb(analogOnly.snr, 1)}, so no resolution reaches ${fDb(t, 1)}.`,
+          'To fix it, lower the input noise, raise the signal level, narrow the band, or lower the target.',
+        ], s);
       bits = 0;
       for (let n = 1; n <= 32; n++) {
         if (chain({ ...base, bits: n, sigDbu: sig, eTot2: nz.eTot2 }).snr >= t - 1e-9) {
@@ -271,13 +311,19 @@ function run(st: SnrState): CalcReport {
           break;
         }
       }
-      if (!bits) return fail(`Even 32 bits fall short of ${fDb(t, 1)} SNR at this signal level.`, s);
+      if (!bits)
+        return fail(`Even a 32-bit converter falls short of the target S/N ratio (${fDb(t, 1)}) at this signal level.`, [
+          BUDGET,
+          BUDGET_EQ,
+          `Each bit lowers the quantisation noise by about 6 dB; 32 bits is the most this calculator tries, at ${fDb(chain({ ...base, bits: 32, sigDbu: sig, eTot2: nz.eTot2 }).snr, 1)} here.`,
+          'To fix it, raise the signal level (closer to full scale), narrow the band, or lower the target.',
+        ], s);
       base.bits = bits;
       break;
     }
   }
   const c = chain({ ...base, sigDbu: sig, eTot2: nz.eTot2 });
-  if (!(c.pTot > 0)) throw new Error('There is no noise in the chain: give an EIN or noise density, a source resistance or a converter.');
+  if (!(c.pTot > 0)) throw new InputError('There is no noise in the chain, so the S/N ratio would be infinite.', [BUDGET, BUDGET_EQ, 'With a noiseless amplifier, no source resistance and no converter both noise terms are 0. To fix it, enter the amplifier\'s noise, a source resistance (150 Ω for a microphone), or switch the converter on.']);
   s.sigDbu = sig;
   s.sigDbv = sig - DBU_MINUS_DBV;
   s.sigDbfs = sig - lmax;
@@ -321,7 +367,7 @@ function run(st: SnrState): CalcReport {
   );
   for (const f of ['ein', 'en'] as NoiseAs[]) if (!(solved === 'noise' && f === noiseAs)) rest.push({ ...noiseForms[f], ...grp('Noise'), solved: solved === 'noise' || f !== noiseAs });
   rest.push(
-    item('johnson', 'Source thermal noise', p2dbu(eth2 * beff), 'dBu', rs > 0 ? `${fDb(p2dbu(eth2 * beff), 1, 'dBu')} (${si(Math.sqrt(eth2), 'V', 3)}/√Hz)` : 'none (R_s = 0)', { ...grp('Noise'), note: rs > 0 ? `√(4kTR), ${si(rs, 'Ω', 3)} at ${temp} °C` : undefined }),
+    item('johnson', 'Source thermal noise', rs > 0 ? p2dbu(eth2 * beff) : null, 'dBu', rs > 0 ? `${fDb(p2dbu(eth2 * beff), 1, 'dBu')} (${si(Math.sqrt(eth2), 'V', 3)}/√Hz)` : 'none (R_s = 0)', { ...grp('Noise'), note: rs > 0 ? `√(4kTR), ${si(rs, 'Ω', 3)} at ${temp} °C` : undefined }),
     item('nfAmp', 'Amplifier noise figure', rs > 0 ? 10 * Math.log10(nz.eTot2 / eth2) : null, 'dB', rs > 0 ? fDb(10 * Math.log10(nz.eTot2 / eth2), 2) : '—', { ...grp('Noise'), note: 'total vs source thermal noise' }),
     item('analogOut', 'Analog noise at output', p2dbu(c.pAnalog), 'dBu', fDb(p2dbu(c.pAnalog), 1, 'dBu'), { ...grp('Noise'), note: `EIN + G = ${fDb(einDbu, 1, 'dBu')} ${sgn(g, 1)}` }),
     item('beff', 'Noise bandwidth', beff, 'Hz', si(beff, 'Hz', 4), { symbol: 'B_eff', ...grp('Noise'), note: w === 'none' ? 'f_hi − f_lo' : `${sgn(10 * Math.log10(beff / (fhi - flo)), 2)} vs unweighted` }),
@@ -368,7 +414,7 @@ function run(st: SnrState): CalcReport {
   report.details = { ...c, beff, eTot2: nz.eTot2, en2: nz.en2, eth2, einDbu, sig, bits, limitedBy, share };
   report.graphs = graphs(s, w, flo, fhi, beff, nz.eTot2, g, lmax, sig, adc, bits, fsamp, dither, solved === 'snr' ? null : finite('SNR target', st.snr));
   const outside = solvedOutOfRange(fields, report.results);
-  if (outside) return { ...emptyReport(ID), ok: false, error: outside, solveFor: s.solveFor, status: { text: 'OUT OF RANGE', tone: 'fail' } };
+  if (outside) return failReport(ID, outside.msg, outside.detail, { solveFor: s.solveFor, status: 'OUT OF RANGE' });
   return report;
 }
 
@@ -448,7 +494,7 @@ function graphs(s: SnrState, w: Weighting, flo: number, fhi: number, beff: numbe
 
 const oneOf = <T extends string>(name: string, ok: readonly T[]) => (raw: unknown): T => {
   const v = String(raw) as T;
-  if (!ok.includes(v)) throw new Error(`${name} must be one of ${ok.map((o) => JSON.stringify(o)).join(', ')}`);
+  if (!ok.includes(v)) throw new InputError(`${name} must be one of ${ok.map((o) => JSON.stringify(o)).join(', ')}.`, [`${name} chooses how the value is entered; it accepts only ${ok.map((o) => JSON.stringify(o)).join(', ')}.`]);
   return v;
 };
 
@@ -456,7 +502,8 @@ const oneOf = <T extends string>(name: string, ok: readonly T[]) => (raw: unknow
  * A solved value is written back into its input box, so it must respect that field's min/max.
  * Returns a message naming the first solved result outside its field's range, or null.
  */
-function solvedOutOfRange(spec: FieldSpec[], results: ResultItem[]): string | null {
+const SOLVED_NAME: Record<string, string> = { snr: 'S/N ratio', sigDbu: 'signal level', sigDbv: 'signal level', sigDbfs: 'signal level', ein: 'input noise', en: 'noise density', bits: 'resolution' };
+function solvedOutOfRange(spec: FieldSpec[], results: ResultItem[]): { msg: string; detail: ErrorDetailItem[] } | null {
   const find = (fs: FieldSpec[], key: string): NumberField | null => {
     for (const f of fs) {
       if (f.kind === 'number' && f.key === key) return f;
@@ -475,14 +522,23 @@ function solvedOutOfRange(spec: FieldSpec[], results: ResultItem[]): string | nu
     const lo = f.min ?? -Infinity;
     const hi = f.max ?? Infinity;
     if (!Number.isFinite(r.value) || r.value < lo - tol(lo) || r.value > hi + tol(hi)) {
-      const shown = r.display.trim();
-      return `The computed ${f.symbol ?? f.label} = ${shown} is outside the range its input accepts (${fmtLim(f, lo)} … ${fmtLim(f, hi)}), so it is not a usable design. Change the target or the other inputs.`;
+      const shown = Number.isFinite(r.value) ? r.display.trim() : r.value > 0 ? 'infinite' : 'minus infinity';
+      const name = SOLVED_NAME[r.key] ?? f.label.toLowerCase();
+      const high = !(r.value < lo - tol(lo));
+      return {
+        msg: `The ${name} would have to be ${shown}, ${high ? 'more than the largest' : 'less than the smallest'} value this calculator accepts (${fmtLim(f, high ? hi : lo)}).`,
+        detail: [
+          `The other inputs ask for a ${name} of ${shown}, outside the ${fmtLim(f, lo)} to ${fmtLim(f, hi)} its box accepts, which covers every practical audio chain.`,
+          'An answer this far out usually means the target S/N ratio or a level is off by a large amount (dBu typed as dBFS, say). Check the target and the levels, or click ◎ on another input to solve for that instead.',
+        ],
+      };
     }
   }
   return null;
 }
 function fmtLim(f: NumberField, v: number): string {
   if (!Number.isFinite(v)) return v > 0 ? '∞' : '−∞';
+  if (f.key === 'en') return si(v, 'V/√Hz', 3);
   if (f.units) {
     const [u, k] = Object.entries(f.units)[0];
     return `${Number((v / k).toPrecision(3))} ${u}`;
@@ -493,7 +549,7 @@ function fmtLim(f: NumberField, v: number): string {
 
 export const def: CalcDef<SnrState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Noise power budget: white input noise e² = e_n² + 4kTR_s (Johnson/Nyquist 1928) over the equivalent bandwidth B_eff = ∫|W(f)|²df with the IEC 61672-1:2013 A/C weightings, times the gain; ideal quantisation noise q²/12 (6.02N + 1.76 dB, Bennett 1948), ×3 with TPDF dither (Lipshitz–Wannamaker–Vanderkooy 1992), scaled by B_eff/(fs/2); SNR = L_sig − L_noise, DR = L_max − L_noise; levels re 0.7746 V (dBu), 1 V (dBV), full-scale sine (dBFS, AES17).',
   fields,

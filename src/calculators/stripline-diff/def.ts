@@ -2,7 +2,7 @@
 
 import { invert } from '@/core/calc/solve';
 import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport, type ErrorDetailItem } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_FREQ, U_LEN_PCB, U_THICK } from '@/core/unitsets';
@@ -67,7 +67,7 @@ const fields: FieldSpec[] = [
       { kind: 'number', key: 'w', symbol: 'W', label: 'Trace width', units: U_LEN_PCB, unitKey: 'wUnit', solvable: true, min: 1e-6, max: 0.05 },
       { kind: 'number', key: 's', symbol: 'S', label: 'Edge gap', units: U_LEN_PCB, unitKey: 'sUnit', solvable: true, min: 1e-6, max: 0.05, help: 'Spacing between the facing edges of the two traces (not centre-to-centre pitch).' },
       { kind: 'number', key: 'b', symbol: 'b', label: 'Plane spacing', units: U_LEN_PCB, unitKey: 'bUnit', solvable: true, min: 1e-6, max: 0.05, help: 'Total dielectric between the two reference planes, including the copper layer of the traces. The traces sit half-way.' },
-      { kind: 'number', key: 't', symbol: 't', label: 'Thickness', units: U_THICK, unitKey: 'tUnit', min: 0, max: 1e-3, help: 'Copper thickness of the traces. ½ oz ≈ 17.5 µm, 1 oz ≈ 35 µm (choose "oz" to type ounces). 0 gives Cohn’s exact zero-thickness result.' },
+      { kind: 'number', key: 't', symbol: 't', label: 'Thickness', units: U_THICK, unitKey: 'tUnit', min: 0, max: 1e-3, limitNote: 'Board copper is 9–210 µm (¼ to 6 oz); the model also needs the copper to be at most a fifth of the plane spacing.', help: 'Copper thickness of the traces. ½ oz ≈ 17.5 µm, 1 oz ≈ 35 µm (choose "oz" to type ounces). 0 gives Cohn’s exact zero-thickness result.' },
     ],
   },
   {
@@ -85,7 +85,7 @@ const fields: FieldSpec[] = [
         },
         help: 'Fills εr with a typical design value. Use your fabricator’s stack-up Dk for the prepreg/core actually used; FR-4 glass styles range about 3.6–4.6.',
       },
-      { kind: 'number', key: 'er', symbol: 'εᵣ', label: 'Permittivity', min: 1, max: 100, help: 'Relative permittivity (Dk). Assumed the same above and below the traces (homogeneous), so the line is pure TEM and εeff = εr.' },
+      { kind: 'number', key: 'er', symbol: 'εᵣ', label: 'Permittivity', min: 1, max: 100, limitNote: 'Relative permittivity compares a material with vacuum (1); no dielectric is below 1, and laminates are 2–10.', help: 'Relative permittivity (Dk). Assumed the same above and below the traces (homogeneous), so the line is pure TEM and εeff = εr.' },
     ],
   },
   {
@@ -112,8 +112,26 @@ const fZ = (z: number) => si(z, 'Ω', 4);
 const mil = (m: number) => `${(m / 25.4e-6).toFixed(2)} mil`;
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 0.1 mm, 4 or 5 GHz.`]);
   return v;
+}
+
+/** Field labels, lower case, for messages (style guide §5b: names, not symbols). */
+const NAME: Record<StriplineDiffState['solveFor'], string> = { zdiff: 'differential impedance', w: 'trace width', s: 'edge gap', b: 'plane spacing' };
+const cap = (x: string) => x[0].toUpperCase() + x.slice(1);
+const HOW_Z = 'The differential impedance is twice the odd-mode impedance of one trace. It is set by how much capacitance each trace has to the two planes and to its partner: wider traces, a closer partner, planes nearer the traces or a higher permittivity all add capacitance and lower the impedance.';
+const ZDIFF_EQ = { eq: 'Z_diff = 2 × Z_0o' };
+const THICK_WHY = 'Cohn’s thickness correction treats the copper as a thin strip. It has been checked against a 2-D field solver only up to a copper thickness of 0.2 × the plane spacing; towards a copper thickness equal to the spacing it gives meaningless results.';
+/** What raises (up) or lowers the differential impedance, leaving out the unknown being solved. */
+function levers(k: StriplineDiffState['solveFor'], up: boolean): string {
+  const all: [StriplineDiffState['solveFor'] | 'er', string, string][] = [
+    ['w', 'narrower traces', 'wider traces'],
+    ['s', 'a wider edge gap', 'a narrower edge gap'],
+    ['b', 'a larger plane spacing', 'a smaller plane spacing'],
+    ['er', 'a lower-permittivity laminate', 'a higher-permittivity laminate'],
+  ];
+  const l = all.filter(([key]) => key !== k).map(([, u, d]) => (up ? u : d));
+  return `${l.slice(0, -1).join(', ')} or ${l[l.length - 1]}`;
 }
 
 export function compute(st: StriplineDiffState): CalcReport {
@@ -124,8 +142,9 @@ export function compute(st: StriplineDiffState): CalcReport {
   }
 }
 
-function fail(msg: string, s: StriplineDiffState): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
+/** No answer for these (valid) inputs: short message + Notes explanation (style guide §5b). */
+function fail(msg: string, detail: ErrorDetailItem[], s: StriplineDiffState): CalcReport {
+  return failReport(ID, msg, detail, { solveFor: s.solveFor });
 }
 
 /** Search range for the unknown, from the other dimensions (keeps W/b and S/b inside the model range). */
@@ -159,27 +178,38 @@ export function solveDim(s: StriplineDiffState, key: 'w' | 's' | 'b', target: nu
 function run(st: StriplineDiffState): CalcReport {
   const s: StriplineDiffState = { ...st };
   const k = s.solveFor;
-  const t = finite('Copper thickness', s.t);
-  const er = finite('εr', s.er);
+  const t = finite('Thickness', s.t);
+  const er = finite('Permittivity', s.er);
   const f = finite('Frequency', s.f);
-  if (t < 0) throw new Error('Copper thickness must be ≥ 0.');
-  if (!(er >= 1)) throw new Error('εr must be ≥ 1.');
-  if (!(f > 0)) throw new Error('Frequency must be > 0.');
+  if (t < 0) throw new InputError('Thickness cannot be negative.', ['The thickness is the copper thickness of the traces: 17.5 µm for ½ oz, 35 µm for 1 oz. 0 gives Cohn’s exact zero-thickness result.']);
+  if (!(er >= 1)) throw new InputError(`Permittivity (${+er.toPrecision(4)}) must be at least 1.`, ['Relative permittivity compares a material with vacuum, which is 1; every real dielectric is higher. FR-4 is about 4, PTFE about 2.1.']);
+  if (!(f > 0)) throw new InputError('Frequency must be more than 0.', ['The frequency sets only the wavelength results and the parallel-plate mode check; the impedances do not depend on it. Enter the highest frequency of interest, such as 5 GHz.']);
   for (const key of ['w', 's', 'b'] as const) {
     if (key === k) continue;
-    if (!(finite(LABEL[key], s[key]) > 0)) throw new Error(`${LABEL[key]} must be > 0.`);
+    if (!(finite(cap(NAME[key]), s[key]) > 0)) throw new InputError(`${cap(NAME[key])} must be more than 0.`, [key === 'b' ? 'The traces sit between two planes, so the plane spacing must be larger than the copper thickness.' : key === 'w' ? 'A trace of zero width carries nothing and has no impedance. Enter the trace width.' : 'An edge gap of 0 joins the two traces into one, so there is no pair. Enter the gap between their facing edges.']);
   }
-  if (k !== 'zdiff' && !(finite('Target Zdiff', s.zdiff) > 0)) throw new Error('Target Zdiff must be > 0.');
-  if (k !== 'b' && !(s.b > t)) throw new Error(`The copper (t = ${fLen(t)}) must be thinner than the plane spacing b = ${fLen(s.b)}.`);
-  if (k !== 'b' && t / s.b > TB_MAX)
-    throw new Error(`t/b = ${(t / s.b).toFixed(3)} is above ${TB_MAX}: Cohn’s thickness correction is a thin-strip approximation (stated for t/b ≲ 0.1) and has only been checked against a field solver up to t/b = ${TB_MAX}; towards t = b it gives meaningless results. Use a 2-D field solver for copper this thick.`);
+  if (k !== 'zdiff' && !(finite('Differential impedance', s.zdiff) > 0)) throw new InputError('Differential impedance must be more than 0.', ['When you solve for a dimension, the differential impedance is the target: 85, 90 or 100 Ω for most serial links.']);
+  const thickFix = (tt: number, b: number): ErrorDetailItem[] => [
+    'The traces sit half-way between the two planes, inside the dielectric. ' + THICK_WHY,
+    { eq: `T / b = ${fLen(tt)} / ${fLen(b)} = ${(tt / b).toPrecision(3)} (limit ${TB_MAX})` },
+    `To fix it, use a plane spacing of at least ${fLen(tt / TB_MAX)}, thinner copper (at most ${fLen(TB_MAX * b)}), or a 2-D field solver for copper this thick.`,
+  ];
+  if (k !== 'b' && !(s.b > t)) throw new InputError(`The copper thickness (${fLen(t)}) must be less than the plane spacing (${fLen(s.b)}).`, thickFix(t, s.b));
+  if (k !== 'b' && t / s.b > TB_MAX) throw new InputError(`The copper (${fLen(t)}) is too thick for this plane spacing (${fLen(s.b)}).`, thickFix(t, s.b));
   const ratioCheck = (key: 'w' | 's', v: number) => {
-    if (v / s.b > RATIO_MAX) throw new Error(`${LABEL[key]} is more than ${RATIO_MAX}× the plane spacing: outside the model range. Check the units.`);
-    if (v / s.b < RATIO_MIN) throw new Error(`${LABEL[key]} is less than ${RATIO_MIN}× the plane spacing: outside the model range. Check the units.`);
+    const big = v / s.b > RATIO_MAX;
+    if (big || v / s.b < RATIO_MIN)
+      throw new InputError(`The ${NAME[key]} (${fLen(v)}) is ${big ? `more than ${RATIO_MAX} times` : `less than ${RATIO_MIN} times`} the plane spacing (${fLen(s.b)}).`, [
+        `The model is used for ${NAME[key]}s from ${RATIO_MIN} to ${RATIO_MAX} times the plane spacing; beyond that its formulas lose precision, and no real board has such proportions.`,
+        'A ratio this extreme is usually a typing slip: a missing or extra prefix, or a value typed in the wrong unit (mm for mil).',
+      ]);
   };
   if (k !== 'b') for (const key of ['w', 's'] as const) if (key !== k) ratioCheck(key, s[key]);
   if (k === 'b') {
-    if (Math.max(s.w, s.s) / Math.min(s.w, s.s) > RATIO_MAX / RATIO_MIN) throw new Error('W and S differ by more than 10⁶×: outside the model range.');
+    if (Math.max(s.w, s.s) / Math.min(s.w, s.s) > RATIO_MAX / RATIO_MIN)
+      throw new InputError(`The trace width (${fLen(s.w)}) and the edge gap (${fLen(s.s)}) differ by more than a million times.`, [
+        `Each must lie between ${RATIO_MIN} and ${RATIO_MAX} times the plane spacing for the model to hold, so no plane spacing suits both. A ratio this extreme is usually a typing slip in one of the units.`,
+      ]);
   }
 
   // ── solve
@@ -203,24 +233,38 @@ function run(st: StriplineDiffState): CalcReport {
       // answer set above
     } else if (!r.ok) {
       if (k === 's' && Number.isFinite(r.closestZ) && Math.abs(r.closestZ / s.zdiff - 1) < 1e-6)
-        return fail(`Zdiff = ${fZ(s.zdiff)} is the uncoupled limit 2·Z₀ of these traces: beyond S ≈ ${fLen(r.closest)} the partner no longer changes Zdiff, so the gap is not determined. Any wide gap works; choose it for crosstalk instead.`, s);
-      const how =
-        Number.isFinite(r.closestZ) && r.closestZ > 0
-          ? ` The closest is ${fZ(r.closestZ)} at ${SYM[k]} = ${fLen(r.closest)}.`
-          : '';
-      const lever =
-        k === 'w'
-          ? 'Zdiff falls as W grows and is limited by S and b: change S or b.'
-          : k === 's'
-            ? 'Zdiff rises with S towards 2·Z₀ of a single trace and cannot exceed it: widen the plane spacing or narrow the traces.'
-            : 'Zdiff rises with b: change W or S.';
-      return fail(`No ${SYM[k]} between ${fLen(r.lo)} and ${fLen(r.hi)} gives Zdiff = ${fZ(s.zdiff)}.${how} ${lever}`, s);
+        return fail(`This differential impedance (${fZ(s.zdiff)}) is what the two traces give when they are too far apart to couple, so the gap is not determined.`, [
+          'Each trace has its own impedance to the planes. As the gap widens the partner’s field reaches it less and less, and the differential impedance rises towards twice that single-trace value, which it never exceeds:',
+          { eq: 'Z_diff → 2 × Z_0 as S grows' },
+          `Beyond a gap of about ${fLen(r.closest)} the partner no longer changes the result, so any gap wider than that gives ${fZ(s.zdiff)}. Choose the gap for crosstalk and routing space instead, or solve for the trace width.`,
+        ], s);
+      if (!(r.hi > r.lo))
+        return fail(`No ${NAME[k]} fits the other dimensions.`, [
+          'The search range for the unknown comes from the other dimensions: the copper may be at most 0.2 × the plane spacing, and the trace width and the gap must each lie between 0.0001 and 100 times it. For these inputs that range is empty.',
+          'Check the units of the trace width, the edge gap and the thickness.',
+        ], s);
+      const g = (x: number) => zdOf(s, k, x);
+      const zs = [g(r.lo), g(r.hi)].filter(Number.isFinite);
+      if (Number.isFinite(r.closestZ)) zs.push(r.closestZ);
+      const up = s.zdiff > Math.max(...zs);
+      const near = Number.isFinite(r.closestZ) && r.closestZ > 0 ? ` (the closest is ${fZ(r.closestZ)}, at ${fLen(r.closest)})` : '';
+      return fail(`No ${NAME[k]} between ${fLen(r.lo)} and ${fLen(r.hi)} gives a differential impedance of ${fZ(s.zdiff)}${near}.`, [
+        HOW_Z,
+        ZDIFF_EQ,
+        `${k === 'w' ? 'The impedance falls as the traces widen.' : k === 's' ? 'The impedance rises as the gap widens, towards twice the impedance of one trace alone, which it cannot exceed.' : 'The impedance rises as the planes move apart.'} Over the ${NAME[k]}s this page allows (${fLen(r.lo)} to ${fLen(r.hi)}, set by the field limits and the model range) it cannot reach ${fZ(s.zdiff)}.`,
+        `To fix it, ${up ? 'raise' : 'lower'} the impedance with ${levers(k, up)}${up ? '' : ', or thinner copper'}${Number.isFinite(r.closestZ) ? `, or choose a target closer to ${fZ(r.closestZ)}` : ''}.`,
+      ], s);
     } else s[k] = r.x;
   }
-  if (!(s.b > t)) return fail(`The solved plane spacing would not exceed the copper thickness t = ${fLen(t)}.`, s);
+  if (!(s.b > t)) return fail(`The plane spacing would have to be less than the copper thickness (${fLen(t)}).`, [`The traces sit inside the dielectric between the planes, so the spacing must be larger than the copper. ${THICK_WHY}`, 'To fix it, use thinner copper, narrower traces or a lower target impedance.'], s);
   const o = coupledStripline(s.w, s.s, s.b, t, er);
   if (k === 'zdiff') {
-    if (!(o.zdiff >= Z_MIN && o.zdiff <= Z_MAX)) return fail(`Zdiff = ${fZ(o.zdiff)} is outside ${Z_MIN}–${Z_MAX} Ω, the range of the impedance field: check the dimensions and units.`, s);
+    if (!(o.zdiff >= Z_MIN && o.zdiff <= Z_MAX))
+      return fail(`The differential impedance (${fZ(o.zdiff)}) is outside the ${fZ(Z_MIN)} to ${fZ(Z_MAX)} this page can show.`, [
+        HOW_Z,
+        'Real differential pairs are 50–150 Ω; a result this far outside usually means a dimension or the permittivity was typed in the wrong unit or with a wrong prefix.',
+        'Check the trace width, edge gap, plane spacing and permittivity.',
+      ], s);
     s.zdiff = o.zdiff;
   }
   const rep = report(s, o, step != null);
@@ -380,7 +424,7 @@ function targetsTable(s: StriplineDiffState): TableSpec {
 
 export const def: CalcDef<StriplineDiffState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Cohn (1955) exact zero-thickness even/odd impedances via complete elliptic integrals (AGM), with Cohn’s finite-thickness correction (eqs. 18, 20, 22; fringing capacitance from Cohn 1954) using Wheeler’s (1978) thick single stripline. Zdiff = 2Z₀ₒ, Zcm = Z₀ₑ/2. Solve-for uses bracketed Brent root finding on Zdiff(x).',
   fields,

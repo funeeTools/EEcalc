@@ -174,9 +174,25 @@ describe('schmitt trigger: round trips, physics, limits', () => {
     expect(run({ type: 'opamp', voh: 12, vol: -12, r: 100, r1: 100, r2: 100 }).warnings.some((w) => w.includes('output supplies'))).toBe(true);
   });
   it('errors: V_CC outside the part range, bad custom thresholds, V_ref outside the swing', () => {
-    expect(run({ vcc: 7 }).error).toMatch(/recommended range/);
-    expect(run({ part: 'custom', vtp: 1, vtm: 2 }).ok).toBe(false);
-    expect(run({ type: 'opamp', vref: 20 }).ok).toBe(false);
+    const cases: [Partial<SchmittState>, string][] = [
+      [{ vcc: 7 }, 'The supply voltage (7 V) is outside the 74HC14’s recommended range (2–6 V).'],
+      [{ part: 'custom', vtp: 1, vtm: 2 }, 'The negative-going threshold (2 V) must be below the positive-going threshold (1 V).'],
+      [{ part: 'custom', vtp: 1, vtm: 0 }, 'Negative-going threshold must be more than 0.'],
+      [{ part: 'custom', vcc: 3, vtp: 3, vtm: 1 }, 'The positive-going threshold (3 V) must be below the supply voltage (3 V).'],
+      [{ type: 'opamp', vref: 20 }, 'The divider reference (20 V) must lie between output low (−10.5 V) and output high (10.5 V).'],
+      [{ type: 'opamp', voh: -11 }, 'Output high (−11 V) must be above output low (−10.5 V).'],
+      [{ type: 'opamp', r1: 0 }, 'R₁ must be more than 0.'],
+      [{ solveFor: 'f', r: 0 }, 'Timing resistor must be more than 0.'],
+      [{ solveFor: 'r', c: 0 }, 'Timing capacitor must be more than 0.'],
+      [{ solveFor: 'c', f: 0 }, 'Frequency must be more than 0.'],
+      [{ solveFor: 'c', r: NaN }, 'Timing resistor is not a number.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.ok).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    }
   });
   it('switching the gate clamps V_CC into the new part’s range (no red error after a setting switch)', () => {
     const st = { ...def.defaults(), part: 'LVC1G14', vcc: 1.8 } as SchmittState;

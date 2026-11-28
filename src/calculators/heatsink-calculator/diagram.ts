@@ -2,14 +2,13 @@
 
 import type { CalcReport } from '@/core/calc/types';
 import { Schematic } from '@/core/schematic/schematic';
+import { type ThermalNode, type ThermalStep, thermalLadder } from '@/core/schematic/thermal';
 import { si } from '@/core/units';
 import type { HeatsinkState } from './def';
 import type { StackOutputs } from './model';
 
 const W = 400;
 const COL = 150;
-/** Top of the ladder; the drawing starts 14 px down to leave the thermal-circuit caption clear */
-const Y0 = 80;
 /** Up to this many extra layers are drawn one by one; more are summed into one resistor. */
 const MAX_LAYERS = 4;
 
@@ -71,53 +70,31 @@ export function heatsinkDiagram(st: HeatsinkState, r: CalcReport): SVGSVGElement
   };
 
   const R = rows.length;
-  const pitch = R <= 4 ? 58 : 48;
-  const yA = Y0 + R * pitch;
-  const s = new Schematic(W, yA + 34);
-  s.thermalBox(4, 4, W - 8, yA + 26);
+  const pitch = R <= 4 ? 62 : 50;
+  const H = 44 + R * pitch + 16 + 26 + 18;
+  const s = new Schematic(W, H);
 
-  // heat source at the junction
+  // heat source (bottom) → resistors upward → ambient air (top), in the shared thermal-circuit frame
   const pTone = solved === 'p' ? 'solved' : '';
   const pText = solved === 'p' ? (Number.isFinite(p) ? si(p, 'W', 3) : (res?.display ?? '—')) : si(st.p, 'W', 3);
-  s.block(COL - 62, 24, 124, 28, { label: `P ${pText}${n > 1 ? ` × ${n}` : ''}`, tone: pTone });
-  s.arrow([COL, 52], [COL, Y0 - 4], { tone: pTone });
-
-  // the ladder
-  rows.forEach((row, k) => {
-    const y1 = Y0 + k * pitch;
-    const y2 = y1 + pitch;
-    const dT = dTof(k);
-    const label = row.text ?? `${row.sym} ${row.theta != null ? cw(row.theta) : '—'}`;
-    const value = [dT != null ? `ΔT ${degC(dT)}` : '', row.note].filter(Boolean).join(' · ');
-    s.resistor([COL, y1], [COL, y2], { label, value, tone: row.tone, body: Math.min(36, pitch - 16) });
-  });
-
-  // node temperatures on the left
   const tjTone = solved === 'tj' ? 'solved' : over ? 'hl' : '';
-  const nodeText = (k: number): [string, string, string] => {
-    const t = (i: number) => (d ? degC(temps[i]) : '—');
-    if (k === 0) return ['T_J', solved === 'tj' ? t(0) : degC(st.tj), tjTone];
-    if (k === 1) return ['T_C', t(1), ''];
-    if (k === R) {
-      const ta = solved === 'ta' ? (Number.isFinite(solvedNum) ? degC(solvedNum) : (res?.display ?? '—')) : degC(st.ta);
-      return ['T_A', ta, solved === 'ta' ? 'solved' : ''];
-    }
-    if (k === R - 1) return ['T_S', d ? degC(temps[last - 1]) : '—', ''];
-    return ['', d ? degC(temps[nodeIdx[k]]) : '—', ''];
-  };
+  const t = (i: number) => (d ? degC(temps[i]) : '—');
+  const nodes: ThermalNode[] = [];
   for (let k = 0; k <= R; k++) {
-    const y = Y0 + k * pitch;
-    const [name, t, tone] = nodeText(k);
-    if (k < R) s.dot(COL, y);
-    s.text(COL - 14, y + 4, name ? `${name} ${t}` : t, `${name ? 'sch-label' : 'sch-value'} ${tone}`.trim(), 'end');
+    if (k === 0) nodes.push({ name: 'T_J', temp: solved === 'tj' ? t(0) : degC(st.tj), tone: tjTone, note: over ? `> T_J,max ${st.tjMax.toFixed(0)} °C` : solved !== 'tj' ? 'target' : undefined, noteTone: over ? 'hl' : undefined });
+    else if (k === R) nodes.push({ name: 'T_A', temp: solved === 'ta' ? (Number.isFinite(solvedNum) ? degC(solvedNum) : (res?.display ?? '—')) : degC(st.ta), tone: solved === 'ta' ? 'solved' : '' });
+    else if (k === R - 1) nodes.push({ name: 'T_S', temp: d ? degC(temps[last - 1]) : '—' });
+    else if (k === 1) nodes.push({ name: 'T_C', temp: t(1) });
+    else nodes.push({ temp: d ? degC(temps[nodeIdx[k]]) : '—' });
   }
-  s.wire([[COL, yA], [COL, yA + 8]]).ground(COL, yA + 8);
-  if (over) s.text(COL - 14, Y0 + 19, `> T_J,max ${st.tjMax.toFixed(0)} °C`, 'sch-value hl', 'end');
-  else if (solved !== 'tj') s.text(COL - 14, Y0 + 19, 'target', 'sch-hint', 'end');
-
-  // heat flow
-  const xh = W - 26;
-  s.arrow([xh, Y0], [xh, yA], { dashed: true });
-  s.text(xh, Y0 - 10, 'heat', 'sch-hint');
+  const steps: ThermalStep[] = rows.map((row, k) => {
+    const dT = dTof(k);
+    return {
+      label: row.text ?? `${row.sym} ${row.theta != null ? cw(row.theta) : '—'}`,
+      value: [dT != null ? `ΔT ${degC(dT)}` : '', row.note ?? ''].filter(Boolean).join(' · '),
+      tone: row.tone,
+    };
+  });
+  thermalLadder(s, { x: 4, y: 4, w: W - 8, h: H - 8, source: { label: 'P', value: `${pText}${n > 1 ? ` × ${n}` : ''}`, tone: pTone }, steps, nodes, column: COL / W, heatArrow: true });
   return s.svg();
 }

@@ -2,6 +2,7 @@
 
 import { invert } from '@/core/calc/solve';
 import type { CalcDef, CalcReport, GraphSpec, ResultItem } from '@/core/calc/types';
+import { InputError, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { type LdoInputs, ldoPower, maxIout, maxTa, maxVin, voutActual } from './model';
@@ -91,10 +92,10 @@ const fields: FieldSpec[] = [
         },
         help: 'Fills θJA with a rounded typical value measured on the JEDEC JESD51-7 high-K (4-layer) test board in still air. A real board with little copper can be 1.5–3× worse; a large ground plane or thermal vias can be better. Use the number from your regulator’s datasheet whenever you can.',
       },
-      { kind: 'number', key: 'thetaJA', symbol: 'θ_JA', label: 'Junction–ambient', suffix: '°C/W', solvable: true, min: 0.1, max: 2000 },
-      { kind: 'number', key: 'ta', symbol: 'T_A', label: 'Ambient temperature', suffix: '°C', solvable: true, min: -273, max: 500, help: 'Air temperature around the board (inside the enclosure), not the room.' },
+      { kind: 'number', key: 'thetaJA', symbol: 'θ_JA', label: 'Junction–ambient', suffix: '°C/W', solvable: true, min: 0.1, max: 2000, limitNote: 'Every real package and board has some thermal resistance: 0 °C/W would be a perfect heatsink. Typical values are 30–250 °C/W.' },
+      { kind: 'number', key: 'ta', symbol: 'T_A', label: 'Ambient temperature', suffix: '°C', solvable: true, min: -273, max: 500, limitNote: '−273 °C is absolute zero, the coldest temperature there is.', help: 'Air temperature around the board (inside the enclosure), not the room.' },
       { kind: 'number', key: 'tj', symbol: 'T_J', label: 'Junction temperature', suffix: '°C', solvable: true, min: -273, max: 1e9 /* covers every analysed Tj (up to 1 kV × 100 A × 2000 °C/W) */, help: 'Calculated in analysis. When solving for another quantity this is the target junction temperature to design to (a derated value below the maximum rating, SLVA118 §7.3).' },
-      { kind: 'number', key: 'tjMax', symbol: 'T_J,max', label: 'Max junction rating', suffix: '°C', min: -273, max: 500, help: 'Absolute-maximum or recommended operating junction temperature from the datasheet (often 125 °C or 150 °C). Thermal shutdown is typically near 150–165 °C.' },
+      { kind: 'number', key: 'tjMax', symbol: 'T_J,max', label: 'Max junction rating', suffix: '°C', min: -273, max: 500, limitNote: '−273 °C is absolute zero, the coldest temperature there is.', help: 'Absolute-maximum or recommended operating junction temperature from the datasheet (often 125 °C or 150 °C). Thermal shutdown is typically near 150–165 °C.' },
     ],
   },
 ];
@@ -118,22 +119,44 @@ const SOLVE: Record<Exclude<LdoSolve, 'tj'>, { lo: (s: LdoState) => number; hi: 
 const degC = (t: number, d = 1) => `${t.toFixed(d)} °C`;
 const pct = (x: number) => `${(x * 100).toFixed(1)} %`;
 
+const ID = 'power/ldo-thermal';
+const NUM_LABEL: Record<string, string> = Object.fromEntries(fields.flatMap((f) => (f.kind === 'section' ? f.fields : [f])).flatMap((f) => (f.kind === 'number' ? [[f.key, f.label]] : [])));
+const HEATS = 'A linear regulator drops the difference between input and output across its pass transistor, which turns it into heat along with the ground current. The junction then sits above the ambient by that power times the thermal resistance:';
+const TJ_EQ = { eq: 'T_J = T_A + ((V_in − V_out) × I_out + V_in × I_GND) × θ_JA' };
+
 export function compute(st: LdoState): CalcReport {
+  try {
+    return run(st);
+  } catch (err) {
+    return errorReport(ID, err);
+  }
+}
+
+function run(st: LdoState): CalcReport {
   for (const k of ['vin', 'vout', 'iout', 'ignd', 'vdo', 'iRated', 'thetaJA', 'ta', 'tj', 'tjMax'] as const) {
-    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new Error(`${k} must be a finite number.`);
+    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new InputError(`${NUM_LABEL[k]} is not a number.`, [`${NUM_LABEL[k]} needs a finite number, such as 5, 0.5 or 60.`]);
   }
   const s: LdoState = { ...st };
-  if (s.solveFor !== 'vin' && !(s.vin > s.vout)) throw new Error(`Vin (${si(s.vin, 'V', 3)}) must be above Vout (${si(s.vout, 'V', 3)}) for a linear regulator.`);
-  if (!(s.vout >= 0)) throw new Error('Vout must be ≥ 0.');
-  if (s.solveFor !== 'iout' && !(s.iout >= 0)) throw new Error('Load current must be ≥ 0.');
-  if (s.solveFor !== 'thetaJA' && !(s.thetaJA > 0)) throw new Error('θJA must be > 0.');
-  if (s.ignd < 0 || s.vdo < 0 || s.iRated < 0) throw new Error('Ground current, dropout and rated current must be ≥ 0.');
+  if (!(s.vout >= 0)) throw new InputError('Output voltage cannot be negative.', ['For a negative regulator enter the size of the voltages (5 V in, 3.3 V out): the dissipation and temperatures are the same.']);
+  if (s.solveFor !== 'vin' && !(s.vin > s.vout))
+    throw new InputError(`Input voltage (${si(s.vin, 'V', 3)}) must be higher than the output voltage (${si(s.vout, 'V', 3)}).`, [
+      'A linear regulator works by dropping the extra voltage across a pass transistor, so it can only lower a voltage, never raise it. With the input at or below the output there is nothing to drop and it cannot regulate.',
+      `To fix it, raise the input voltage above ${si(s.vout + Math.max(s.vdo, 0), 'V', 3)} (the output plus the dropout voltage), or lower the output. To get more voltage out than in you need a boost converter.`,
+    ]);
+  if (s.solveFor !== 'iout' && !(s.iout >= 0)) throw new InputError('Load current cannot be negative.', ['A linear regulator only sources current into its load. Enter 0 for no load: the ground current alone then heats the part.']);
+  if (s.solveFor !== 'thetaJA' && !(s.thetaJA > 0)) throw new InputError('Junction–ambient thermal resistance must be more than 0.', ['θ_JA is how many degrees the junction rises above the air per watt dissipated. Every real package and board has some; 0 would mean a perfect heatsink. Typical values are 30–250 °C/W.']);
+  for (const k of ['ignd', 'vdo', 'iRated'] as const)
+    if (s[k] < 0) throw new InputError(`${NUM_LABEL[k]} cannot be negative.`, [`Take ${NUM_LABEL[k].toLowerCase()} from the datasheet; 0 means ${k === 'ignd' ? 'no ground-pin loss' : 'skip this check'}.`]);
   // Tj = Ta is reachable from analysis (no load, no ground current), so only a target below the ambient is an input error.
-  if (s.solveFor !== 'tj' && s.solveFor !== 'ta' && s.tj < s.ta - 1e-9 * Math.max(1, Math.abs(s.ta))) throw new Error(`The target Tj (${degC(s.tj)}) must be above the ambient (${degC(s.ta)}) — a regulator that dissipates power runs hotter than its surroundings.`);
+  if (s.solveFor !== 'tj' && s.solveFor !== 'ta' && s.tj < s.ta - 1e-9 * Math.max(1, Math.abs(s.ta)))
+    throw new InputError(`The target junction temperature (${degC(s.tj)}) is below the ambient temperature (${degC(s.ta)}).`, [
+      'A regulator that dissipates any power runs hotter than the air around it; with no dissipation it sits exactly at the ambient. It can never be cooler than its surroundings without active cooling.',
+      `To fix it, set the target junction temperature above ${degC(s.ta)}: usually 10–25 °C below the maximum rating.`,
+    ]);
 
   const warnings: string[] = [];
   const notes: string[] = [];
-  const report: CalcReport = { calc: 'power/ldo-thermal', ok: true, solveFor: s.solveFor, results: [], graphs: [], tables: [], warnings, notes };
+  const report: CalcReport = { calc: ID, ok: true, solveFor: s.solveFor, results: [], graphs: [], tables: [], warnings, notes };
 
   // ── solve (one forward model Tj(x), numeric inversion)
   if (s.solveFor !== 'tj') {
@@ -155,12 +178,36 @@ export function compute(st: LdoState): CalcReport {
     if ((key === 'vin' && !(s.iout + s.ignd > 0)) || (key === 'thetaJA' && !(pd > 0)))
       return stop(`With ${key === 'vin' ? 'no load or ground current' : 'zero dissipation'} the regulator dissipates nothing, so Tj stays at the ambient for any ${key === 'vin' ? 'input voltage' : 'θJA'}: it is not limiting (∞).`, '∞', { text: 'NOT LIMITING', tone: 'pass' });
     // Tj rises with every unknown, so check both ends of the range before root finding.
+    const fail = (msg: string, detail: Parameters<typeof failReport>[2]) => failReport(ID, msg, detail, { solveFor: key });
     if (gLo > s.tj + 1e-12 * Math.max(1, Math.abs(s.tj))) {
       const atZero = ldoPower(toInputs({ ...s, iout: 0 }));
-      if (key === 'iout') return stop(`With no load the ground current alone (Vin·I_GND = ${si(atZero.pGnd, 'W', 3)}) already gives Tj = ${degC(atZero.tj)}, above the ${degC(s.tj)} target. Lower Vin, θJA or the ambient.`, '—', { text: 'NO SOLUTION', tone: 'fail' });
-      if (key === 'vin') return stop(`Even at Vin = ${si(lo, 'V', 3)} the regulator dissipates enough for Tj = ${degC(gLo)}, above the ${degC(s.tj)} target; no input voltage works. Lower the load, θJA or the ambient.`, '—', { text: 'NO SOLUTION', tone: 'fail' });
-      if (key === 'thetaJA') return stop(`Even θJA = ${o.fmt(lo)} gives Tj = ${degC(gLo)}: Pd = ${si(ldoPower(toInputs(s)).pd, 'W', 3)} needs a heatsink or a lower dissipation.`, '< 0.1 °C/W', { text: 'NO SOLUTION', tone: 'fail' });
-      return stop(`No ambient in the input range meets Tj = ${degC(s.tj)}.`, '—', { text: 'NO SOLUTION', tone: 'fail' });
+      if (key === 'iout')
+        return fail(`The ground current alone heats the junction to ${degC(atZero.tj)}, above the target junction temperature (${degC(s.tj)}).`, [
+          HEATS,
+          TJ_EQ,
+          `With no load at all the ground current still dissipates ${si(atZero.pGnd, 'W', 3)}, which already takes the junction past the target, so no load current is small enough.`,
+          'To fix it, lower the input voltage, the ground current (another part), the thermal resistance or the ambient, or raise the target.',
+        ]);
+      if (key === 'vin')
+        return fail(`Even at the lowest input voltage (${si(lo, 'V', 3)}) the junction reaches ${degC(gLo)}, above the target (${degC(s.tj)}).`, [
+          HEATS,
+          TJ_EQ,
+          'Lowering the input reduces the voltage across the pass transistor, but even at the output voltage itself the load and ground current dissipate too much for this package, so no input voltage works.',
+          'To fix it, lower the load current, the thermal resistance (more copper, a better package) or the ambient, or raise the target.',
+        ]);
+      if (key === 'thetaJA') {
+        const pd = ldoPower(toInputs(s)).pd;
+        return fail(`The regulator dissipates too much (${si(pd, 'W', 3)}): even 0.1 °C/W gives a junction temperature of ${degC(gLo)}, above the target (${degC(s.tj)}).`, [
+          HEATS,
+          { eq: `θ_JA,max = (T_J − T_A) / P_D = (${degC(s.tj)} − ${degC(s.ta)}) / ${si(pd, 'W', 3)}` },
+          'That is below 0.1 °C/W, far beyond any heatsink. To fix it, reduce the dissipation: lower the input voltage (pre-regulate, or drop voltage in a series resistor), the load current, or use a switching regulator.',
+        ]);
+      }
+      return fail(`No ambient temperature down to −273 °C gives the target junction temperature (${degC(s.tj)}).`, [
+        HEATS,
+        TJ_EQ,
+        `The junction always sits ${degC(gLo + 273)} above the ambient here, so the target would need an ambient below absolute zero. To fix it, raise the target or reduce the dissipation or the thermal resistance.`,
+      ]);
     }
     let limitNote = '';
     if (gHi < s.tj) {
@@ -177,7 +224,7 @@ export function compute(st: LdoState): CalcReport {
       if (key === 'iout') limitNote = 'thermal limit';
     } else {
       const r = invert(g, s.tj, { lo, hi, log: o.log, samples: 40 });
-      if (!r.ok) return stop(`No ${key === 'thetaJA' ? 'θJA' : o.label.toLowerCase()} meets Tj = ${degC(s.tj)} (closest Tj ${degC(r.closestValue)}).`, '—', { text: 'NO SOLUTION', tone: 'fail' });
+      if (!r.ok) return fail(`No ${key === 'thetaJA' ? 'junction–ambient thermal resistance' : o.label.toLowerCase()} gives the target junction temperature (${degC(s.tj)}); the closest is ${degC(r.closestValue)}.`, [HEATS, TJ_EQ, 'The junction temperature rises steadily with this quantity, so a solution should exist inside the input range; change the target slightly or solve for another quantity.']);
       s[key] = r.roots[0];
       if (key === 'iout') {
         if (s.iRated > 0 && s.iout > s.iRated) {
@@ -338,7 +385,7 @@ function graphs(s: LdoState, inp: LdoInputs, tj: number): GraphSpec[] {
 
 export const def: CalcDef<LdoState> = {
   id: 'power/ldo-thermal',
-  version: '0.1.1',
+  version: '0.1.3',
   method:
     'Pd = (Vin − Vout)·Iout + Vin·I_GND and Tj = Ta + Pd·θJA (TI SLVA118A eq. 3–7, 16; θJA per JESD51-2A, TI SPRA953). Max load, max ambient, max Vin or max θJA for a target Tj are found by root finding on the same forward model.',
   fields,

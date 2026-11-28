@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `general/current-divider` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-current-divider.test.ts` (drawing: `series-parallel/diagram.ts`)
+**Id:** `general/current-divider` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-current-divider.test.ts` (drawing: `series-parallel/diagram.ts`)
 
 ## Purpose and scope
 1–8 resistive branches in parallel, fed by an ideal current source or by a voltage source through R_s. The page gives branch currents, shares and powers, and solves one branch R for a target share or a target current. It is kept distinct from the voltage-divider page: N branches, current drive, source loading. AC/complex branches are left out.
@@ -48,3 +48,4 @@
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: N-branch current division with current or voltage(+R_s) drive, solve a branch R for a share or current.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).

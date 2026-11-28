@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/controlled-impedance` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `xs.ts` (shared drawing frame), `tests/calc-controlled-impedance.test.ts`
+**Id:** `pcb/controlled-impedance` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `xs.ts` (shared drawing frame), `errors.ts` (shared error text), `tests/calc-controlled-impedance.test.ts`
 
 ## Purpose and scope
 Single-ended Z₀ of five PCB structures from one stack-up: bare surface microstrip, solder-mask-coated microstrip, embedded microstrip, centred stripline and grounded coplanar waveguide (CPWG). Solves for W, H, εr or the CPWG gap G (or analyses Z₀). Graphs: Z₀ vs W (all five types), vs H, vs mask/cover thickness; a table of the same stack-up across all five types.
@@ -44,6 +44,8 @@ Not covered: coupled pairs (other pages), offset stripline (`asymmetric-striplin
 - Mask caveat said 40–80 % captured, +0.5…+2.1 % → 34–84 %, +0.35…+2.1 %.
 - Diagram: arrows crossed W labels, G and T collided on CPWG, mask label hit the W label, "T" straddled the mask step → moved.
 - Harness: roundtrip when solving H with T at its maximum (copper 2.5× the dielectric) is non-monotonic and far outside the model (warned); "solve g" on a non-CPWG state is unreachable by design.
+- 2026-11-28 (error rewrite): a width solved for Z₀ = 1 Ω (the field minimum) failed when analysed again, 0.99999999 Ω being "outside 1–500 Ω". The analysed range check now has the core’s 1e-9 slack.
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-24, reviewed 2026-11-24 (W = H step, stripline copper limit, text and arrows), fixed 2026-11-24.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation; shared text in `errors.ts`, also used by the other PCB line pages); `geometryProblem` added beside `geometryError`; bug: a target at the 1 Ω field limit did not round-trip.

@@ -35,3 +35,19 @@ describe('smith chart — cross-check and mode-switch regressions', () => {
     expect(st.x).toBeCloseTo(-30, 9);
   });
 });
+
+describe('smith chart — errors (§5b)', () => {
+  const err = (p: Record<string, unknown>, msg: string) => {
+    const r = runCompute(def, { ...def.defaults(), ...p });
+    expect(r.ok).toBe(false);
+    expect(r.error).toBe(msg);
+    expect(r.errorDetail?.length).toBeGreaterThan(0);
+  };
+  it('active loads, a zero reference and non-numbers are explained', () => {
+    err({ r: -5 }, 'Resistance (−5 Ω) cannot be negative.');
+    err({ specBy: 'gamma', gMag: 1.2 }, 'Reflection magnitude (1.2) cannot be more than 1.');
+    err({ specBy: 'rl', rl: -3 }, 'Return loss (−3 dB) cannot be negative.');
+    err({ z0: 0 }, 'Reference impedance must be more than 0.');
+    err({ x: NaN }, 'Reactance is not a number.');
+  });
+});

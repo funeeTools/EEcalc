@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/decoupling-capacitor` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-decoupling-cap.test.ts`
+**Id:** `pcb/decoupling-capacitor` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-decoupling-cap.test.ts`
 
 ## Purpose and scope
 A capacitor bank against a target impedance Z_t = V·ripple/ΔI over a band: groups of N capacitors (package, C, ESR, ESL), mounting inductance from pad traces and vias, a spreading inductance L_sp and a plane capacitance C_p at the load. Shows |Z| of the bank and each group, anti-resonance peaks judged against Z_t, and the capacitor count. Solve for the check Z_t (analysis, default 1.8 V, 5 %, 1 A → 90 mΩ), the largest load step ΔI, or the fewest N in one group (list ◎).
@@ -45,3 +45,4 @@ Not covered: the regulator output impedance, bulk electrolytics' frequency-depen
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-24, reviewed 2026-11-24 (missed peak, nits), fixed 2026-11-24.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); a count or transient current with no answer is now an error (ok: false) instead of an empty result with a warning; the count failure still shows the mounting inductance.

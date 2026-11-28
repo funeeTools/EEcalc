@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/critical-trace-length` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-critical-trace-length.test.ts`
+**Id:** `pcb/critical-trace-length` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-critical-trace-length.test.ts`
 
 ## Purpose and scope
 When a trace must be treated as a transmission line: L_crit = t_r/(k·t_pd) with t_pd = √εeff/c. Solve options: L/L_crit (the verdict, analysis), the critical length for a rise time, or the fastest rise time a trace tolerates. Gives the knee frequency 0.5/t_r and the single-pole bandwidth 0.35/t_r, a table of L_crit for each k with row tones, and two graphs; the drawing is a board top view with L and L_crit, a strip showing the edge, and a cross-section inset.
@@ -43,6 +43,8 @@ Not covered: termination design, reflections or ringing amplitude (the page only
 - Voltage strip near-flat at k = 6 with unclear "– V" → full-edge ramp with 100 % line.
 - Stripline drawn as `maskCu` on top with pads and no vias → `cuHidden` with vias; microstrip inset mask a floating cap over the trace only → covers laminate.
 - Harness: only typed-value errors and imperial-unit readability remain (documented in def.ts).
+- Analysis with t_r = 10 µs on the default 25 mm trace: L/L_crit = 8.8e-5 was refused as "outside the field range" although it is a real answer (lumped). Ratio field widened to 1e-12…1e12, 2026-11-28.
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-24, reviewed 2026-11-24 (citation, voltage strip, stripline drawing), fixed 2026-11-24.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: the Length / critical field range (1e-4…1e5) was narrower than the answers the other inputs give, so a valid analysis failed; it is now 1e-12…1e12.

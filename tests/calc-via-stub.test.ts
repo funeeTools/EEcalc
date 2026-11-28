@@ -96,7 +96,30 @@ describe('via stub — physics', () => {
   it('exit on the bottom layer: no stub, reported', () => {
     const r = run({ solveFor: 'kAch', exit: 8, nL: 8 });
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/no stub/);
+    expect(r.error).toBe('The signal leaves on the bottom layer (L8 of 8), so the via has no stub.');
+    expect(r.errorDetail?.length).toBeGreaterThan(1);
+  });
+  it('every failure path has a short message and a Notes explanation (§5b)', () => {
+    const cases: [Partial<StubState>, string | RegExp][] = [
+      [{ solveFor: 'stub', cEnd: 10e-12, rate: 100e9, k: 10 }, /^The end capacitance \(10 pF\) is too large: even the shortest stub resonates below .*\.$/],
+      [{ solveFor: 'stub', rate: 1e15 }, /^The data rate \(1000 Tb\/s\) needs a stub shorter than .*, below the 10 µm this calculator accepts\.$/],
+      [{ solveFor: 'rate', stub: 1e-9, k: 1 }, /^The fastest data rate for this stub \(.*\) is outside the 1 Mb\/s to 1000 Tb\/s this calculator accepts\.$/],
+      [{ solveFor: 'kAch', rate: 1e15, stub: 10e-3, exit: 1 }, /^The stub resonance \(.*\) is .* times the Nyquist frequency \(.*\), outside what this calculator accepts\.$/],
+      [{ exit: 9 }, 'The exit layer (L9) does not exist on a 8-layer board.'],
+      [{ nL: 1 }, 'Copper layers must be a whole number of 2 or more (not 1).'],
+      [{ exit: 2.5 }, 'Exit layer must be a whole number of 1 or more (not 2.5).'],
+      [{ er: 0.5 }, 'Effective εr must be at least 1.'],
+      [{ tanD: -0.01 }, 'Loss tangent cannot be negative.'],
+      [{ zVia: 0 }, 'Via impedance must be more than 0.'],
+      [{ h: NaN }, 'Board thickness is not a number.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      if (typeof msg === 'string') expect(r.error).toBe(msg);
+      else expect(r.error).toMatch(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    }
   });
 });
 
@@ -196,5 +219,24 @@ describe('via stub — examples', () => {
     const t0 = performance.now();
     for (let i = 0; i < 20; i++) for (const ex of def.examples!) run(ex.state);
     expect((performance.now() - t0) / (20 * def.examples!.length)).toBeLessThan(20);
+  });
+});
+
+describe('via stub — review regressions', () => {
+  it('a rate too fast for any stub with an open end does not blame the end capacitance (was "end capacitance … reduce C_end" at C_end = 0)', () => {
+    const r = run({ solveFor: 'stub', rate: 1e15, cEnd: null });
+    expect(r.ok).toBe(false);
+    expect(r.error).not.toMatch(/capacitance/);
+    expect(r.error).toMatch(/^The data rate \(1000 Tb\/s\) needs a stub shorter than/);
+  });
+});
+
+describe('via stub — model regressions', () => {
+  it('a vanishingly small end capacitance gives the open-stub resonance (was "brent: root not bracketed")', () => {
+    const f0 = quarterWave(1e-3, 3.6);
+    expect(stubResonances(1e-3, 3.6, 40, 3e-25, 2)[0] / f0).toBeCloseTo(1, 9);
+    const ex = def.examples!.find((e) => e.id === 'max-rate')!;
+    const r = run({ ...ex.state, cEnd: 3e-25 });
+    expect(r.ok, r.error).toBe(true);
   });
 });

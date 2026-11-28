@@ -2,7 +2,7 @@
 
 import { brent } from '@/core/calc/solve';
 import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport, type ErrorDetailItem } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_LEN, withDefault } from '@/core/unitsets';
@@ -135,7 +135,7 @@ const fields: FieldSpec[] = [
       },
       { kind: 'number', key: 'kf', symbol: 'k', label: 'Conductivity', suffix: 'W/m·K', min: 1, max: 2000 },
       { kind: 'number', key: 'src', symbol: 'A_s', label: 'Source area', units: U_AREA, unitKey: 'srcUnit', optional: true, zeroHint: 'whole base', min: 1e-8, max: 1, help: 'Footprint of the device on the base (a TO-247 case is roughly 300 mm², a TO-220 tab about 100 mm²). Adds Lee’s spreading resistance for a source centred on the base. Leave blank if the heat is spread over the whole base.' },
-      { kind: 'number', key: 'eps', symbol: 'ε', label: 'Emissivity', min: 0, max: 1, help: 'Surface emissivity for radiation from the outer envelope: black anodised ≈ 0.8–0.9, bare or polished aluminium 0.05–0.1. 0 turns radiation off.' },
+      { kind: 'number', key: 'eps', symbol: 'ε', label: 'Emissivity', min: 0, max: 1, limitNote: 'Emissivity is the fraction of a perfect black body’s radiation a surface gives off, so it lies between 0 and 1.', help: 'Surface emissivity for radiation from the outer envelope: black anodised ≈ 0.8–0.9, bare or polished aluminium 0.05–0.1. 0 turns radiation off.' },
     ],
   },
 ];
@@ -146,9 +146,16 @@ const mm = (x: number) => si(x, 'm', 3);
 const cm3 = (v: number) => `${(v / 1e-6).toPrecision(3)} cm³`;
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${LABEL[name] ?? name} is not a number.`, [`${LABEL[name] ?? name} needs a finite number, such as 20, 1.5m or 0.85.`]);
   return v;
 }
+
+const LABEL: Record<string, string> = { tjMax: 'Rating', ta: 'Ambient', thetaJC: 'Junction–case', thetaCS: 'Interface', w: 'Base width', h: 'Fin height', t: 'Fin thickness', tb: 'Base thickness', kf: 'Conductivity', eps: 'Emissivity', v: 'Air velocity', sMin: 'Min. gap' };
+/** °C with a true minus sign, for error messages */
+const mC = (t: number) => degC(t).replace('-', '−');
+const BUDGET = 'The junction heat crosses the package (θ_JC), the interface (θ_CS) and the heatsink (θ_SA) in series, and the temperature budget from ambient to the junction must cover all three:';
+const BUDGET_EQ = { eq: 'θ_SA,req = (T_J − T_A) / P − θ_JC − θ_CS' };
+const FINS = 'The fins and the gaps between them share the base width: N × t + (N − 1) × gap = W.';
 
 export function compute(st: HeatsinkSelState): CalcReport {
   try {
@@ -197,43 +204,58 @@ function finsFor(s: HeatsinkSelState, fl: Flow, len: number, p: number, dTguess:
 function run(st: HeatsinkSelState): CalcReport {
   const s: HeatsinkSelState = { ...st };
   for (const k of ['tjMax', 'ta', 'thetaJC', 'thetaCS', 'w', 'h', 't', 'tb', 'kf', 'eps', 'v', 'sMin'] as const) finite(k, s[k]);
-  if (!(s.sMin > 0)) throw new Error('Smallest fin gap must be > 0.');
-  if (s.thetaJC < 0 || s.thetaCS < 0) throw new Error('θ_JC and θ_CS must be ≥ 0.');
-  if (!(s.w > 0 && s.h > 0 && s.t > 0 && s.tb > 0)) throw new Error('Heatsink dimensions must be > 0.');
-  if (!(s.kf > 0)) throw new Error('Thermal conductivity must be > 0.');
-  if (s.eps < 0 || s.eps > 1) throw new Error('Emissivity must be 0 … 1.');
-  if (s.mode === 'forced' && !(s.v > 0)) throw new Error('Air velocity must be > 0.');
-  if (s.src != null && !(finite('Source area', s.src) > 0)) throw new Error('Source area must be > 0 (or blank for heat spread over the whole base).');
-  if (s.maxVol != null && !(finite('Space available', s.maxVol) > 0)) throw new Error('Space available must be > 0 (or blank).');
+  if (!(s.sMin > 0)) throw new InputError('Min. gap must be more than 0.', ['Air has to flow between the fins, so they need a real gap. In natural convection the best gap is about 5–10 mm; forced air allows 1–2 mm.']);
+  for (const k of ['thetaJC', 'thetaCS'] as const) if (s[k] < 0) throw new InputError(`${LABEL[k]} cannot be negative.`, ['A thermal resistance can only slow the heat flow, so it is 0 °C/W or more. Take it from the datasheet.']);
+  for (const k of ['w', 'h', 't', 'tb'] as const) if (!(s[k] > 0)) throw new InputError(`${LABEL[k]} must be more than 0.`, ['Every dimension of the extrusion must be real for it to carry and shed heat.']);
+  if (!(s.kf > 0)) throw new InputError('Conductivity must be more than 0.', ['The conductivity of the heatsink metal carries the heat from the base out along the fins: about 200 W/m·K for aluminium, 390 W/m·K for copper.']);
+  if (s.eps < 0 || s.eps > 1) throw new InputError(`Emissivity (${s.eps}) must be from 0 to 1.`, ['Emissivity is the fraction of a perfect black body’s radiation a surface gives off: about 0.05 for bare aluminium, 0.85 for black anodised.']);
+  if (s.mode === 'forced' && !(s.v > 0)) throw new InputError('Air velocity must be more than 0 for forced air.', ['Forced-air cooling needs a flow speed between the fins (1–5 m/s from a typical fan). With no air flow, choose natural convection instead.']);
+  if (s.src != null && !(finite('Source area', s.src) > 0)) throw new InputError('Source area must be more than 0.', ['The source area is the footprint of the part on the base; it sets the spreading resistance. Leave the box blank if the heat is spread over the whole base.']);
+  if (s.maxVol != null && !(finite('Space', s.maxVol) > 0)) throw new InputError('Space must be more than 0.', ['The space available is the volume the heatsink may fill. Leave the box blank to skip the check.']);
   if (s.nMode === 'manual') {
-    finite('Number of fins', s.n);
+    finite('Fins', s.n);
     s.n = Math.round(s.n);
-    if (s.n < 2) throw new Error('At least 2 fins.');
-    if (!(s.w - s.n * s.t > 0)) throw new Error(`${s.n} fins of ${mm(s.t)} do not fit on a ${mm(s.w)} base. Reduce N or t, or widen the base.`);
-  } else if (!(s.w > 2 * s.t + s.sMin)) throw new Error(`The base is too narrow for two fins of ${mm(s.t)} with a ${mm(s.sMin)} gap.`);
+    if (s.n < 2) throw new InputError('Fins must be 2 or more.', ['A finned heatsink needs at least two fins to form a channel for the air.']);
+    if (!(s.w - s.n * s.t > 0))
+      throw new InputError(`${s.n} fins of ${mm(s.t)} do not fit on the base width (${mm(s.w)}).`, [FINS, `${s.n} × ${mm(s.t)} = ${mm(s.n * s.t)} of metal leaves no room for the gaps. To fix it, use at most ${Math.max(2, Math.ceil(s.w / s.t) - 1)} fins, thinner fins, or a wider base, or let the calculator choose the count.`]);
+  } else if (!(s.w > 2 * s.t + s.sMin))
+    throw new InputError(`The base width (${mm(s.w)}) is too narrow for two fins of ${mm(s.t)} with the minimum gap (${mm(s.sMin)}).`, [FINS, `Two fins and one gap need at least ${mm(2 * s.t + s.sMin)}. To fix it, widen the base, use thinner fins, or a smaller minimum gap.`]);
   if (s.solveFor !== 'len') {
     finite('Fin length', s.len);
-    if (!(s.len > 0)) throw new Error('Fin length must be > 0.');
+    if (!(s.len > 0)) throw new InputError('Fin length must be more than 0.', ['The fin length is the extrusion length along the air flow; with no length there is no surface to cool.']);
   }
   if (s.solveFor !== 'p') {
     finite('Power', s.p);
-    if (!(s.p > 0)) throw new Error('Power must be > 0.');
+    if (!(s.p > 0)) throw new InputError('Power must be more than 0.', [BUDGET, BUDGET_EQ, 'With no power there is no heat to remove, so no heatsink is needed.']);
   }
-  if (s.solveFor !== 'tj') finite('Junction temperature', s.tj);
+  if (s.solveFor !== 'tj') finite('Junction', s.tj);
   /** temperature limit: the design target when sizing, the rating when analysing */
   const tLim = s.solveFor === 'tj' ? s.tjMax : s.tj;
-  if (!(tLim > s.ta)) throw new Error(`${s.solveFor === 'tj' ? 'T_J,max' : 'The target T_J'} must be above the ambient temperature.`);
+  if (!(tLim > s.ta))
+    throw new InputError(
+      s.solveFor === 'tj' ? `The rating (${mC(s.tjMax)}) must be above the ambient temperature (${mC(s.ta)}).` : `The junction temperature (${mC(s.tj)}) must be above the ambient temperature (${mC(s.ta)}).`,
+      [
+        'Heat only flows from hot to cold, so the junction is always warmer than the air the heatsink sits in. A heatsink cannot bring it down to ambient, let alone below.',
+        BUDGET_EQ,
+        `To fix it, ${s.solveFor === 'tj' ? 'check the rating (often 125–175 °C)' : 'raise the junction target (the rating minus 10–25 °C)'} or lower the ambient temperature.`,
+      ],
+    );
   const fl: Flow = { mode: s.mode, v: s.v };
   const warnings: string[] = [];
   const notes: string[] = [];
   let status: CalcReport['status'];
-  const fail = (msg: string): CalcReport => ({ ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } });
+  const fail = (msg: string, detail: ErrorDetailItem[]): CalcReport => failReport(ID, msg, detail, { solveFor: s.solveFor });
 
   // ── solve
   let shortest = false;
   if (s.solveFor === 'len') {
     const req = thetaSaRequired(tLim, s.ta, s.p, s.thetaJC, s.thetaCS);
-    if (!(req > 0)) return fail(`θ_JC + θ_CS = ${cw(s.thetaJC + s.thetaCS)} already uses the whole budget (T_J − T_A)/P = ${cw((tLim - s.ta) / s.p)}: no heatsink can work. Lower P or θ_CS, or use a part with lower θ_JC.`);
+    if (!(req > 0))
+      return fail(`The package and interface (${cw(s.thetaJC + s.thetaCS)}) already use the whole temperature budget (${cw((tLim - s.ta) / s.p)}).`, [
+        BUDGET,
+        { eq: `θ_SA,req = (${degC(tLim)} − ${mC(s.ta)}) / ${si(s.p, 'W', 3)} − ${cw(s.thetaJC + s.thetaCS)} = ${cw(req).replace('-', '−')}` },
+        `Even a perfect heatsink (0 °C/W) would leave the junction at ${mC(s.ta + s.p * (s.thetaJC + s.thetaCS))}. To fix it, lower the power below ${si((tLim - s.ta) / (s.thetaJC + s.thetaCS), 'W', 3)}, use a better interface (grease instead of a pad) or a part with a lower junction–case resistance, or allow a hotter junction.`,
+      ]);
     const dTreq = s.p * req;
     const f = (len: number) => {
       const r = thetaAt(s, fl, len, dTreq);
@@ -281,9 +303,12 @@ function run(st: HeatsinkSelState): CalcReport {
     }
     if (!(fBest <= 0)) {
       const best = thetaAt(s, fl, lBest, dTreq);
-      return fail(
-        `No fin length works: the best is θ_SA = ${best ? cw(best.r.theta) : '—'} at L = ${mm(lBest)}, above the ${cw(req)} needed${lBest < 0.95 * hi ? ' (longer fins make it worse: the spreading resistance from the small source grows with the base)' : ''}. Use a wider base or taller fins, ${s.mode === 'natural' ? 'forced air' : 'more air flow'}, a thicker or copper base, or a heat pipe / liquid cold plate (see the class table).`,
-      );
+      return fail(`No fin length works: the best heatsink–ambient resistance (${best ? cw(best.r.theta) : '—'}, at ${mm(lBest)}) is above the one needed (${cw(req)}).`, [
+        BUDGET,
+        BUDGET_EQ,
+        `Longer fins add surface, but the air warms along them and the heat has to spread further from the source, so the resistance stops falling: this cross-section reaches at best ${best ? cw(best.r.theta) : '—'}${lBest < 0.95 * hi ? `, at ${mm(lBest)}; longer fins make it worse because the spreading resistance from the small source grows with the base` : ' within the 3 m this calculator tries'}.`,
+        `To fix it, use a wider base or taller fins, ${s.mode === 'natural' ? 'forced air' : 'more air flow'}, a thicker or copper base, or a heat pipe or liquid cold plate (see the class table).`,
+      ]);
     }
     if (lBest < 0.95 * hi && fs[NS] > fBest + 1e-6 * req)
       notes.push(`θ_SA has a minimum near L = ${mm(lBest)}: longer fins make it worse, because the spreading resistance from the small source grows with the base area faster than the cooling improves. Keep L at or below that.`);
@@ -334,14 +359,18 @@ function run(st: HeatsinkSelState): CalcReport {
       }
     }
     if (p > 1e5 * (1 + 1e-9) || p < 1e-3 * (1 - 1e-9))
-      return fail(`The heatsink allows ${si(p, 'W', 3)}, outside the ${si(1e-3, 'W')} … ${si(1e5, 'W')} this input accepts${p < 1e-3 ? ': θ_JC + θ_CS leave almost no temperature budget. Lower θ_JC + θ_CS or raise the target T_J' : '. Check θ_JC, θ_CS and the target T_J'}.`);
+      return fail(`The power this heatsink allows would be ${si(p, 'W', 3)}, ${p < 1e-3 ? 'less than the smallest' : 'more than the largest'} value this calculator accepts (${si(p < 1e-3 ? 1e-3 : 1e5, 'W')}).`, [
+        BUDGET,
+        { eq: 'P_max = (T_J − T_A) / (θ_JC + θ_CS + θ_SA)' },
+        p < 1e-3 ? 'The package and interface resistances leave almost no temperature budget. To fix it, lower them or raise the junction target.' : 'To fix it, check the package and interface resistances and the junction target for a typing slip.',
+      ]);
     s.p = p;
   } else {
     const req0 = thetaSaRequired(tLim, s.ta, s.p, s.thetaJC, s.thetaCS);
     n = finsFor(s, fl, s.len, s.p, s.p * Math.max(req0, 0.5));
   }
   rise = riseFor(sinkOf(s, s.len, n), fl, s.ta, s.p);
-  if (!rise) throw new Error('This geometry has no gap between the fins.');
+  if (!rise) throw new InputError('This geometry leaves no gap between the fins.', [FINS, 'To fix it, use fewer or thinner fins, or a wider base.']);
   const r = rise.r;
   s.n = n;
   const req = thetaSaRequired(tLim, s.ta, s.p, s.thetaJC, s.thetaCS);
@@ -349,7 +378,12 @@ function run(st: HeatsinkSelState): CalcReport {
   const tCase = tSink + s.p * s.thetaCS;
   const tjCalc = tCase + s.p * s.thetaJC;
   if (s.solveFor === 'tj') {
-    if (tjCalc > 1e4) return fail(`T_J would be ${degC(tjCalc)}, beyond the 10 000 °C this input accepts: the stack (θ_JC + θ_CS = ${cw(s.thetaJC + s.thetaCS)}) or the power is far too high. Lower P or the package and interface resistances.`);
+    if (tjCalc > 1e4)
+      return fail(`The junction temperature would be ${degC(tjCalc)}, more than the largest value this calculator accepts (10 000 °C).`, [
+        'The junction sits above ambient by the power times every resistance in the path:',
+        { eq: `T_J = T_A + P × (θ_JC + θ_CS + θ_SA) = ${mC(s.ta)} + ${si(s.p, 'W', 3)} × ${cw(s.thetaJC + s.thetaCS + rise.dT / s.p)}` },
+        'Long before that the part would be destroyed. The power, or the package and interface resistances, are far too high for any heatsink: check them for a typing slip.',
+      ]);
     s.tj = tjCalc;
   }
   const theta = rise.dT / s.p;
@@ -565,7 +599,7 @@ const oneOf = <T extends string>(name: string, ok: readonly T[]) => (raw: unknow
 
 export const def: CalcDef<HeatsinkSelState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.3',
   method:
     'Required θ_SA from the stack; cooling class and volume from Lee’s volumetric resistance table (Electronics Cooling 1995); plate-fin θ_SA from the Bar-Cohen–Rohsenow parallel-plate natural-convection correlation (Incropera §9.7) or the Teertstra–Yovanovich–Culham forced-convection model (Simons, Electronics Cooling 2003) with fin efficiency, ε-NTU air heating, envelope radiation and base conduction; air properties from Incropera Table A.4; Brent for length and power.',
   fields,

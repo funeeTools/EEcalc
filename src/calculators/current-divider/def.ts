@@ -2,7 +2,7 @@
 
 import { chipFor } from '@/calculators/voltage-divider/model';
 import type { CalcDef, CalcReport, GraphSpec, ResultItem } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport, type ErrorDetailItem } from '@/core/calc/types';
 import { E_SERIES, bracketE } from '@/core/eseries';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
@@ -102,7 +102,7 @@ const fields: FieldSpec[] = [
       },
       { kind: 'number', key: 'i', symbol: 'I', label: 'Source current', units: U_I, unitKey: 'iUnit', min: -1e5, max: 1e5, visible: (_s, r) => r.drive === 'i' },
       { kind: 'number', key: 'v', symbol: 'V', label: 'Source voltage', unit: 'V', min: -1e6, max: 1e6, visible: (_s, r) => r.drive === 'v' },
-      { kind: 'number', key: 'rs', symbol: 'R_s', label: 'Source resistance', units: withDefault(U_OHM, 'Ω'), unitKey: 'rsUnit', min: 0, max: 1e12, visible: (_s, r) => r.drive === 'v', help: 'Output resistance of the source plus wiring. 0 = ideal voltage source: every branch then simply draws V/R.' },
+      { kind: 'number', key: 'rs', symbol: 'R_s', label: 'Source resistance', units: withDefault(U_OHM, 'Ω'), unitKey: 'rsUnit', min: 0, max: 1e12, limitNote: 'The source resistance is a real resistance in series with the source, so it cannot be negative; 0 Ω is an ideal voltage source.', visible: (_s, r) => r.drive === 'v', help: 'Output resistance of the source plus wiring. 0 = ideal voltage source: every branch then simply draws V/R.' },
     ],
   },
   {
@@ -121,7 +121,7 @@ const fields: FieldSpec[] = [
         variant: 'sub',
         fields: [
           {
-            kind: 'number', key: 'r', symbol: 'R', label: 'Resistance', units: U_R, unitKey: 'rUnit', min: R_MIN, max: R_MAX,
+            kind: 'number', key: 'r', symbol: 'R', label: 'Resistance', units: U_R, unitKey: 'rUnit', min: R_MIN, max: R_MAX, limitNote: 'A 0 Ω branch is a short circuit that takes all the current; below 0.1 mΩ even the wiring is a larger resistance.',
             solvable: true, solvedWhen: isSolvedBranch,
             onSolve: (b, root) => {
               const mode = solvableMode(root as CdState, root.solveFor === 'rkCurrent' ? 'rkCurrent' : 'rkShare');
@@ -146,7 +146,7 @@ const fields: FieldSpec[] = [
     note: 'The watched (or solved) branch: the last one whose ◎ you clicked.',
     fields: [
       {
-        kind: 'number', key: 'share', symbol: 'I_k/I', label: 'Share of the current', suffix: '%', min: 0, max: 100,
+        kind: 'number', key: 'share', symbol: 'I_k/I', label: 'Share of the current', suffix: '%', min: 0, max: 100, limitNote: 'A share is a fraction of the total current, so it lies between 0 and 100 %.',
         solvable: true, solvedWhen: (_s, r) => r.solveFor !== 'rkShare',
         onSolve: (_s, r) => (r.solveFor = 'out'),
         onUnsolve: (_s, r) => { if (solvableMode(r as CdState, 'rkShare') === 'rkShare') r.solveFor = 'rkShare'; },
@@ -168,14 +168,19 @@ const fR = (r: number, d = 4) => si(r, 'Ω', d);
 const fI = (i: number, d = 4) => si(i, 'A', d);
 const pct = (x: number, d = 2) => `${x >= 0 ? '+' : '−'}${Math.abs(x * 100).toFixed(d)} %`;
 
-function fail(msg: string, s: CdState): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
+/** No answer for these (valid) inputs: short message + Notes explanation (style guide §5b). */
+function fail(msg: string, detail: ErrorDetailItem[], s: CdState): CalcReport {
+  return failReport(ID, msg, detail, { solveFor: s.solveFor });
 }
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 4.7k, 10m or 5.`]);
   return v;
 }
+
+const SHARES = 'Branches in parallel share the current in proportion to their conductance, 1/R: the lower a branch’s resistance, the larger its share.';
+const SHARE_EQ = { eq: 'I_k / I = (1/R_k) / (1/R₁ + 1/R₂ + …)' };
+const RANGE = 'This page accepts branch resistors from 0.1 mΩ to 10 TΩ.';
 
 export function compute(st: CdState): CalcReport {
   try {
@@ -186,21 +191,22 @@ export function compute(st: CdState): CalcReport {
 }
 
 function run(st: CdState): CalcReport {
-  if (!['out', 'rkShare', 'rkCurrent'].includes(st.solveFor)) throw new Error(`Unknown solve-for "${String(st.solveFor)}".`);
-  if (st.drive !== 'i' && st.drive !== 'v') throw new Error('Source must be a current (i) or voltage (v) source.');
-  if (!E_SERIES[st.eseries]) throw new Error(`Unknown series "${st.eseries}".`);
-  if (!Array.isArray(st.branches) || !st.branches.length) throw new Error('Add at least one branch.');
-  if (st.branches.length > N_MAX) throw new Error(`At most ${N_MAX} branches.`);
+  if (!['out', 'rkShare', 'rkCurrent'].includes(st.solveFor)) throw new InputError(`Unknown solve-for choice "${String(st.solveFor)}".`, ['Click ◎ on a branch resistance to solve it for the target share or current, or on a target box to return to the analysis.']);
+  if (st.drive !== 'i' && st.drive !== 'v') throw new InputError(`Unknown source type "${String(st.drive)}".`, ['Choose a current source or a voltage source with its source resistance under “Fed by”.']);
+  if (!E_SERIES[st.eseries]) throw new InputError(`Unknown preferred-value series "${String(st.eseries)}".`, [`Choose one of ${Object.keys(E_SERIES).join(', ')}.`]);
+  if (!Array.isArray(st.branches) || !st.branches.length) throw new InputError('There are no branches to divide the current.', ['A current divider needs at least one branch, and two to divide anything. Click “Add branch”.']);
+  if (st.branches.length > N_MAX) throw new InputError(`This page takes at most ${N_MAX} branches (not ${st.branches.length}).`, [`Combine some branches into their parallel equivalent, or remove branches until ${N_MAX} are left.`]);
   const n = st.branches.length;
   const k = Math.min(Math.max(st.solveIdx | 0, 0), n - 1);
   const solving = st.solveFor !== 'out';
-  const rs = st.branches.map((b, j) => (solving && j === k ? NaN : finite(sub(j), b.r)));
+  const rs = st.branches.map((b, j) => (solving && j === k ? NaN : finite(`${bname(j)} resistance`, b.r)));
   rs.forEach((r, j) => {
-    if (!(solving && j === k) && !(r > 0)) throw new Error(`${sub(j)} must be > 0.`);
+    if (!(solving && j === k) && !(r > 0))
+      throw new InputError(`${bname(j)} resistance must be more than 0.`, [`A 0 Ω branch is a short circuit: it takes all the current and leaves none for the other branches. Enter the resistor's real value, or remove the branch.`]);
   });
   const amount = st.drive === 'i' ? finite('Source current', st.i) : finite('Source voltage', st.v);
   const rsrc = st.drive === 'v' ? finite('Source resistance', st.rs) : 0;
-  if (rsrc < 0) throw new Error('Source resistance must be ≥ 0.');
+  if (rsrc < 0) throw new InputError('Source resistance cannot be negative.', ['The source resistance is the output resistance of the source plus its wiring. Enter 0 for an ideal voltage source.']);
   const s: CdState = { ...st };
 
   // ── solve branch k (exact closed forms)
@@ -208,34 +214,70 @@ function run(st: CdState): CalcReport {
   // target or R_s (×10, min, max) that no positive R_k can meet; §5a wants typed numbers to report them.
   if (st.solveFor === 'rkShare') {
     const sh = finite('Target share', st.share) / 100;
-    if (n < 2) return fail('With a single branch it carries all the current. Add a second branch to divide it.', s);
-    if (!(sh > 0 && sh < 1)) return fail('A branch can take any share between 0 and 100 % (exclusive). Enter a share inside that range.', s);
+    if (n < 2) return fail('A single branch carries all the current, so its share cannot be set.', ['With only one branch there is nothing to divide: it takes 100 % of the current whatever its resistance. Add a second branch to divide the current.'], s);
+    if (!(sh > 0 && sh < 1))
+      return fail(`The share of the current (${+(sh * 100).toPrecision(4)} %) must be more than 0 % and less than 100 %.`, [
+        SHARES,
+        SHARE_EQ,
+        sh <= 0
+          ? 'A share of 0 % needs an infinitely large resistance (no branch at all), and a negative share is impossible with resistors.'
+          : 'A share of 100 % needs a 0 Ω branch, a short circuit that leaves nothing for the others; more than 100 % is impossible with resistors.',
+        'To fix it, enter a share between 0 and 100 %.',
+      ], s);
     const r = rForShare(rs, k, sh)!;
-    if (r < R_MIN || r > R_MAX) return fail(`${sub(k)} would have to be ${fR(r)}, outside 0.1 mΩ … 10 TΩ. Move the share away from ${sh < 0.5 ? '0' : '100'} % or change the other branches.`, s);
+    if (r < R_MIN || r > R_MAX)
+      return fail(`${bname(k)} resistance would have to be ${fR(r)}, ${r < R_MIN ? 'less than the smallest' : 'more than the largest'} value this page accepts (${fR(r < R_MIN ? R_MIN : R_MAX)}).`, [
+        SHARES,
+        SHARE_EQ,
+        `A share of ${+(sh * 100).toPrecision(4)} % is so close to ${sh < 0.5 ? '0' : '100'} % that the branch would have to be ${sh < 0.5 ? 'almost an open circuit' : 'almost a short circuit'}. ${RANGE}`,
+        `To fix it, move the share away from ${sh < 0.5 ? '0' : '100'} %, or change the other branches.`,
+      ], s);
     rs[k] = r;
   } else if (st.solveFor === 'rkCurrent') {
     const ik = finite('Target branch current', st.ik);
-    if (amount === 0) return fail(`With ${st.drive === 'i' ? 'I' : 'V'} = 0 no branch carries current. Enter a non-zero source.`, s);
-    if (ik === 0) return fail('A branch current of 0 needs an open branch (R → ∞). Enter a non-zero target.', s);
+    const src = st.drive === 'i' ? 'source current' : 'source voltage';
+    if (amount === 0) return fail(`The ${src} cannot be zero when solving for a branch current.`, [`With 0 ${st.drive === 'i' ? 'A' : 'V'} from the source no branch carries any current, so no resistor can give the ${fI(ik)} you asked for. Enter the actual source value.`], s);
+    if (ik === 0) return fail('Branch current cannot be zero when solving for its resistance.', ['Only an open branch, an infinitely large resistance, carries no current. Enter the current you need, or remove the branch.'], s);
     const r = rForCurrent(rs, k, ik, st.drive, amount, rsrc);
     if (r == null) {
+      const sameSign = ik * amount > 0;
       if (st.drive === 'i') {
+        if (n < 2)
+          return fail(`A single branch carries the whole source current (${fI(amount)}), so its current cannot be set.`, ['With only one branch on a current source, all the current flows through it whatever its resistance. Add a second branch to divide the current.'], s);
         return fail(
-          n < 2
-            ? 'With a single branch it carries the whole source current. Add a branch, or set I_k equal to I.'
-            : `A branch can only take part of the source current: I_k must lie between 0 and ${fI(amount)} (same sign).`,
+          !sameSign
+            ? `Branch current (${fI(ik)}) must have the same sign as the source current (${fI(amount)}).`
+            : Math.abs(ik) === Math.abs(amount)
+              ? `Branch current (${fI(ik)}) cannot equal the source current.`
+              : `Branch current (${fI(ik)}) cannot be more than the source current (${fI(amount)}).`,
+          [
+            SHARES,
+            SHARE_EQ,
+            `So each branch carries only part of the source current, in the same direction. All of it would need a 0 Ω branch, a short circuit that leaves nothing for the others.`,
+            `To fix it, enter a branch current between 0 and ${fI(amount)}, or raise the source current.`,
+          ],
           s,
         );
       }
       const iMax = rsrc > 0 ? amount / rsrc : Infinity;
-      return fail(`A branch fed through R_s = ${fR(rsrc, 3)} from ${si(amount, 'V', 4)} can carry at most ${Number.isFinite(iMax) ? fI(iMax) : 'any'} (R_k → 0), and the same sign as V. Lower the target or R_s.`, s);
+      if (!sameSign)
+        return fail(`Branch current (${fI(ik)}) must have the same sign as the source voltage (${si(amount, 'V', 4)}).`, ['Current flows out of the positive terminal of the source and through every branch in the same direction, so with resistors alone a branch current always has the sign of the source voltage. Enter the current with the sign of the source.'], s);
+      return fail(`Branch current (${fI(ik)}) is more than the source can drive through its source resistance (${fI(iMax)}).`, [
+        'The source resistance is in series with all the branches. Even a 0 Ω branch, a short across the output, only draws',
+        { eq: `I_max = V / R_s = ${si(amount, 'V', 4)} / ${fR(rsrc, 3)} = ${fI(iMax)}` },
+        `so no branch resistor can carry ${fI(ik)}. To fix it, lower the target below ${fI(iMax)}, lower the source resistance below ${fR(Math.abs(amount / ik), 3)}, or raise the source voltage above ${si(Math.abs(ik * rsrc), 'V', 3)}.`,
+      ], s);
     }
-    if (r < R_MIN || r > R_MAX) return fail(`${sub(k)} would have to be ${fR(r)}, outside 0.1 mΩ … 10 TΩ. Move the target current or change the other branches.`, s);
+    if (r < R_MIN || r > R_MAX)
+      return fail(`${bname(k)} resistance would have to be ${fR(r)}, ${r < R_MIN ? 'less than the smallest' : 'more than the largest'} value this page accepts (${fR(r < R_MIN ? R_MIN : R_MAX)}).`, [
+        `The target of ${fI(ik)} is so close to ${r < R_MIN ? 'the most this branch can carry' : 'zero'} that the branch would have to be ${r < R_MIN ? 'almost a short circuit' : 'almost an open circuit'}. ${RANGE}`,
+        'To fix it, move the target current away from that limit, or change the other branches or the source.',
+      ], s);
     rs[k] = r;
   }
   const op = divide(rs, st.drive, amount, rsrc);
   // The branch-current box accepts ±100 kA: a near-short branch on a stiff voltage source can exceed it.
-  if (st.solveFor !== 'rkCurrent' && !(Math.abs(op.i[k]) <= 1e5)) return fail(`Branch ${k + 1} would carry ${fI(op.i[k])}, beyond the 100 kA this page handles. Raise its resistance or R_s.`, s);
+  if (st.solveFor !== 'rkCurrent' && !(Math.abs(op.i[k]) <= 1e5)) return fail(`${bname(k)} would carry ${fI(op.i[k])}, more than this page handles (100 kA).`, [`A ${fR(rs[k], 3)} branch on this source is close to a short circuit: the current is limited only by the branch resistance${st.drive === 'v' ? ' and the source resistance' : ''}. Real sources and resistors cannot deliver anything like ${fI(op.i[k])}.`, `To fix it, raise the branch resistance${st.drive === 'v' ? ' or the source resistance' : ''}, or check the units: perhaps the resistance is in mΩ instead of kΩ.`], s);
   s.share = op.share[k] * 100;
   s.ik = op.i[k];
 
@@ -384,7 +426,7 @@ function followWatched(s: CdState): void {
 
 export const def: CalcDef<CdState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Current division I_k = I·G_k/ΣG over N parallel branches, fed by an ideal current source or by a voltage source through R_s (V_node = V/(1 + R_s·ΣG)); exact closed-form branch resistance for a target share or current (Alexander & Sadiku, Fundamentals of Electric Circuits 6e §2.6, §2.9; Horowitz & Hill 3e §1.2.2); IEC 60063 E-series; chip limits from Vishay CRCW e3 (doc. 20035).',
   fields,

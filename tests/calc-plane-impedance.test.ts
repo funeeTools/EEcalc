@@ -176,6 +176,38 @@ describe('plane impedance — solve and physics', () => {
     });
   }
   it('impossible capacitance: NO SOLUTION', () => expect(run({ solveFor: 'd', c: 1e-3 }).status?.text).toBe('NO SOLUTION'));
+  it('every failure path gives the §5b short message and a Notes explanation', () => {
+    const cases: [Partial<PlaneState>, string][] = [
+      [{ v: NaN }, 'Supply voltage is not a number.'],
+      [{ solveFor: 'x' as any }, 'Unknown solve-for choice "x".'],
+      [{ a: 0 }, 'Plane length must be more than 0.'],
+      [{ b: 0 }, 'Plane width must be more than 0.'],
+      [{ solveFor: 'c', d: 0 }, 'Dielectric thickness must be more than 0.'],
+      [{ er: 0.5 }, 'Relative permittivity (0.5) must be at least 1.'],
+      [{ tanD: -0.01 }, 'Loss tangent cannot be negative.'],
+      [{ wp: 0 }, 'Port size must be more than 0.'],
+      [{ tCu: 0 }, 'Plane copper thickness must be more than 0.'],
+      [{ v: 0 }, 'Supply voltage must be more than 0.'],
+      [{ ripple: 0 }, 'Allowed ripple must be more than 0 %.'],
+      [{ dI: 0 }, 'Transient current must be more than 0.'],
+      [{ f: 0 }, 'Frequency of interest must be more than 0.'],
+      [{ fMax: 0 }, 'The “Graph up to” frequency must be more than 0.'],
+      [{ solveFor: 'd', c: 0 }, 'Plane capacitance must be more than 0.'],
+      [{ solveFor: 'd', c: 1e-3 }, 'The plane capacitance (1 mF) needs a dielectric thinner than 1 µm on these planes.'],
+      [{ solveFor: 'd', c: 1e-15 }, 'The plane capacitance (1 fF) needs a dielectric thicker than 5 mm on these planes.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length, r.error).toBeGreaterThan(0);
+    }
+  });
+  it('regression: a dielectric thickness of 0 while solving the capacitance is an input error (it returned C = ∞ and |Z| = NaN)', () => {
+    const r = run({ solveFor: 'c', d: 0 });
+    expect(r.ok).toBe(false);
+    expect(r.error).toBe('Dielectric thickness must be more than 0.');
+  });
   it('low frequency: a capacitor with ESR = tan δ/(ωC)', () => {
     const z = planeZ(P, [1e5]).z[0];
     const c = planeC(0.1, 0.08, 1e-4, 4.3);
@@ -244,6 +276,6 @@ describe('plane impedance — examples and fuzz', () => {
       st.py = rnd() * st.b;
       st.wp = Math.min(st.wp, Math.min(st.a, st.b) / 2);
     });
-    expect(ok).toBeGreaterThan(300);
+    expect(ok).toBeGreaterThan(180); // NO SOLUTION (random capacitance targets) is ok: false since 0.1.1
   }, 120000);
 });

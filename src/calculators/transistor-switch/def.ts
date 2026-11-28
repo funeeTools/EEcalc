@@ -1,7 +1,7 @@
 /** Low-side transistor switch — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport, type ErrorDetailItem } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_OHM } from '@/core/unitsets';
@@ -121,7 +121,7 @@ const fields: FieldSpec[] = [
     fields: [
       { kind: 'select', key: 'load', label: 'Load', options: [{ value: 'relay', label: 'Relay / solenoid coil' }, { value: 'resistive', label: 'Resistive (heater, lamp)' }, { value: 'led', label: 'LED + series resistor' }], help: 'An inductive load (relay, solenoid, motor) needs a flyback diode across it; the drawing adds one.' },
       { kind: 'number', key: 'vcc', symbol: 'V_CC', label: 'Load supply', unit: 'V', min: 0.1, max: 1000 },
-      { kind: 'number', key: 'rl', symbol: 'R_L', label: 'Load resistance', units: U_OHM, unitKey: 'rlUnit', min: 1e-3, max: 1e8, help: 'Relay: the coil resistance from its datasheet (coil voltage² / coil power). LED: the series resistor.' },
+      { kind: 'number', key: 'rl', symbol: 'R_L', label: 'Load resistance', units: U_OHM, unitKey: 'rlUnit', min: 1e-3, max: 1e8, limitNote: 'A 0 Ω load is a short circuit straight across the supply.', help: 'Relay: the coil resistance from its datasheet (coil voltage² / coil power). LED: the series resistor.' },
       { kind: 'number', key: 'vf', symbol: 'V_F', label: 'LED forward voltage', unit: 'V', min: 0, max: 100, visible: (_s, r) => r.load === 'led', help: 'Total forward voltage of the LED string.' },
     ],
   },
@@ -174,9 +174,13 @@ const fP = (p: number) => si(p, 'W', 3);
 const fT = (t: number) => si(t, 's', 3);
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 5, 70 or 3.3.`]);
   return v;
 }
+
+type Fail = (msg: string, detail: ErrorDetailItem[]) => CalcReport;
+const DATASHEET = 'Take it from the transistor’s datasheet, or pick a preset part.';
+const mustBePositive = (name: string, why: string) => new InputError(`${name} must be more than 0.`, [why]);
 
 export interface BjtParams { vceSat: number; vbeSat: number; hfeMin: number; hfeAt: number | null; specBf: number | null; beyond: boolean; icMax: number; vceo: number; ptot: number }
 export interface FetParams { rds: number; rdsVgs: number | null; unspecified: boolean; vth: number; vthLo: number; gfs: number; qg: number; qgd: number; rgInt: number; vdsMax: number; vgsMax: number; idMax: number; ptot: number }
@@ -211,23 +215,30 @@ function run(st: SwitchState): CalcReport {
   const s: SwitchState = { ...st };
   const vcc = finite('Load supply', s.vcc);
   const rl = finite('Load resistance', s.rl);
-  const vdrv = finite('Drive voltage', s.vdrv);
+  const vdrv = finite('Drive high level', s.vdrv);
   const vf = s.load === 'led' ? finite('LED forward voltage', s.vf) : 0;
-  if (!(vcc > 0) || !(rl > 0) || !(vdrv > 0) || !(vf >= 0)) throw new Error('Supply, load resistance and drive voltage must be > 0.');
-  if (!['relay', 'resistive', 'led'].includes(s.load)) throw new Error(`Unknown load "${String(s.load)}".`);
+  if (!(vcc > 0)) throw mustBePositive('Load supply', 'The load supply is what drives current through the load when the transistor turns on. Enter the supply the load is connected to.');
+  if (!(rl > 0)) throw mustBePositive('Load resistance', 'A 0 Ω load is a short circuit straight across the supply: the transistor would carry whatever current the supply can give. Enter the coil resistance, the load’s resistance or the LED’s series resistor.');
+  if (!(vdrv > 0)) throw mustBePositive('Drive high level', 'The drive high level is the voltage the controlling pin puts out to turn the switch on (3.3 V, 5 V …). With 0 V the transistor never turns on.');
+  if (!(vf >= 0)) throw new InputError('LED forward voltage cannot be negative.', ['An LED needs a positive voltage across it before it conducts: about 2 V for red, 3 V for blue and white. Add them up for LEDs in series.']);
+  if (!['relay', 'resistive', 'led'].includes(s.load)) throw new InputError(`Unknown load "${String(s.load)}".`, ['Choose a relay coil, a resistive load or an LED from the load list.']);
   const fsw = s.fsw == null ? null : finite('PWM frequency', s.fsw);
   const report: CalcReport = { ...emptyReport(ID), solveFor: s.solveFor };
-  const fail = (msg: string): CalcReport => ({ ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } });
-  if (s.load === 'led' && !(vcc > vf)) return fail(`The supply ${fV(vcc, 3)} does not exceed the LED forward voltage ${fV(vf, 3)}: the LED cannot light. Raise V_CC or use fewer LEDs in series.`);
+  const fail: Fail = (msg, detail) => failReport(ID, msg, detail, { solveFor: s.solveFor });
+  if (s.load === 'led' && !(vcc > vf))
+    return fail(`The load supply (${fV(vcc, 3)}) is not more than the LED forward voltage (${fV(vf, 3)}).`, [
+      `An LED only conducts once the voltage across it reaches its forward voltage, here ${fV(vf, 3)}. The switch and the series resistor can only take voltage away from the supply, never add it, so the LED stays dark.`,
+      `To fix it, use a load supply of at least ${fV(vf + 1, 3)} (the forward voltage plus about 1 V for the resistor and the switch), or fewer LEDs in series.`,
+    ]);
   if (s.device === 'bjt') {
-    if (s.solveFor !== 'rb' && s.solveFor !== 'betaF') throw new Error('With a BJT, solve for R_B or β_F.');
+    if (s.solveFor !== 'rb' && s.solveFor !== 'betaF') throw new InputError('With a BJT, solve for the base resistor or the forced gain.', ['Click ◎ beside the base resistor or the forced gain to choose what to solve for.']);
     return runBjt(s, report, fail, vcc, rl, vdrv, vf);
   }
   if (s.device === 'mosfet') {
-    if (s.solveFor !== 'rg' && s.solveFor !== 'tsw') throw new Error('With a MOSFET, solve for R_G or the switching time.');
+    if (s.solveFor !== 'rg' && s.solveFor !== 'tsw') throw new InputError('With a MOSFET, solve for the gate resistor or the slower edge time.', ['Click ◎ beside the gate resistor or the slower edge time to choose what to solve for.']);
     return runFet(s, report, fail, vcc, rl, vdrv, vf, fsw);
   }
-  throw new Error(`Unknown device "${String(s.device)}".`);
+  throw new InputError(`Unknown device "${String(s.device)}".`, ['Choose a BJT or a MOSFET from the device list.']);
 }
 
 function loadNotes(s: SwitchState, report: CalcReport, vOff: number): void {
@@ -238,27 +249,58 @@ function loadNotes(s: SwitchState, report: CalcReport, vOff: number): void {
   if (s.load === 'led') report.notes.push('LED load: the series resistor sets the current; the switch’s saturation voltage or I·R_DS(on) is subtracted from the resistor’s headroom.');
 }
 
-function runBjt(s: SwitchState, report: CalcReport, fail: (m: string) => CalcReport, vcc: number, rl: number, vdrv: number, vf: number): CalcReport {
+function runBjt(s: SwitchState, report: CalcReport, fail: Fail, vcc: number, rl: number, vdrv: number, vf: number): CalcReport {
   const il0 = (vcc - vf) / rl;
   const p = bjtParams(s, il0);
-  for (const [n, v] of [['V_CE(sat)', p.vceSat], ['V_BE(sat)', p.vbeSat], ['h_FE,min', p.hfeMin]] as const) if (!(finite(n, v) > 0)) throw new Error(`${n} must be > 0.`);
+  for (const [n, v] of [['Saturation voltage', p.vceSat], ['Base voltage (sat)', p.vbeSat], ['Minimum current gain', p.hfeMin]] as const) if (!(finite(n, v) > 0)) throw mustBePositive(n, DATASHEET);
   const il = bjtLoadCurrent(vcc, vf, p.vceSat, rl);
-  if (!(il > 0)) return fail(`The supply ${fV(vcc, 3)} does not exceed ${s.load === 'led' ? 'V_F + ' : ''}V_CE(sat) = ${fV(vf + p.vceSat, 3)}: no load current.`);
-  if (!(vdrv > p.vbeSat)) return fail(`The drive ${fV(vdrv, 3)} is not above V_BE(sat) = ${fV(p.vbeSat, 3)}: it cannot push base current through a resistor. Use a MOSFET or a higher drive voltage.`);
+  const led = s.load === 'led';
+  if (!(il > 0))
+    return fail(`The load supply (${fV(vcc, 3)}) is not more than the transistor’s saturation voltage${led ? ' plus the LED forward voltage' : ''} (${fV(vf + p.vceSat, 3)}).`, [
+      'Even when fully on, a saturated BJT keeps a small voltage across it, its saturation voltage. The load gets only what is left of the supply:',
+      { eq: `I_L = (V_CC${led ? ' − V_F' : ''} − V_CE(sat)) / R_L = (${fV(vcc, 3)}${led ? ` − ${fV(vf, 3)}` : ''} − ${fV(p.vceSat, 3)}) / ${fR(rl, 3)}` },
+      `Nothing is left here, so no load current flows. To fix it, raise the load supply above ${fV(vf + p.vceSat, 3)}${led ? ', use fewer LEDs in series' : ''}, or use a MOSFET, which has no fixed saturation voltage, only its small on-resistance.`,
+    ]);
+  if (!(vdrv > p.vbeSat))
+    return fail(`The drive high level (${fV(vdrv, 3)}) is not above the transistor’s base voltage when saturated (${fV(p.vbeSat, 3)}).`, [
+      'The base–emitter junction is a diode: base current only flows once the drive is above about 0.7–1 V. The base resistor sets that current from the voltage left over:',
+      { eq: 'I_B = (V_drive − V_BE(sat)) / R_B' },
+      `With ${fV(vdrv, 3)} of drive there is nothing left over, so no base resistor can turn the transistor on. To fix it, use a higher drive level (a level shifter or a 5 V gate), or a logic-level MOSFET, whose gate needs voltage but no steady current.`,
+    ]);
   let rbExact: number;
   let rUse: number;
   if (s.solveFor === 'rb') {
     const bf = finite('Forced gain', s.betaF);
-    if (!(bf > 0)) throw new Error('Forced gain must be > 0.');
+    if (!(bf > 0)) throw mustBePositive('Forced gain', 'The forced gain is the load current divided by the base current you design for. 10 is the usual choice for hard saturation; it can never be 0, which would mean an infinite base current.');
     rbExact = baseResistor(vdrv, p.vbeSat, il, bf);
-    if (!(rbExact >= 1 && rbExact <= 1e9)) return fail(`R_B would be ${fR(rbExact, 3)}, outside 1 Ω … 1 GΩ. Check the drive voltage and forced gain.`);
+    if (!(rbExact >= 1 && rbExact <= 1e9)) {
+      const small = rbExact < 1;
+      return fail(`The base resistor would have to be ${fR(rbExact, 3)}, ${small ? 'less than the smallest' : 'more than the largest'} value this page uses (${small ? '1 Ω' : '1 GΩ'}).`, [
+        'The base resistor sets the base current, which must be the load current divided by the forced gain:',
+        { eq: `R_B = (V_drive − V_BE(sat)) × β_F / I_L = (${fV(vdrv, 3)} − ${fV(p.vbeSat, 3)}) × ${+bf.toPrecision(4)} / ${fI(il)}` },
+        small
+          ? `That is a base current of ${fI(il / bf)}, for a load current of ${fI(il)}. A logic pin gives a few milliamps. Check the load resistance (a missing k?); for a load this heavy use a higher forced gain, a Darlington or a MOSFET.`
+          : `That is a base current of only ${fI(il / bf)}, because the load current (${fI(il)}) is tiny. Check the load resistance (an extra M?), or use a lower forced gain.`,
+      ]);
+    }
     s.rb = rbExact;
     rUse = bracketE(s.eseries, rbExact)[0];
   } else {
     rbExact = rUse = finite('Base resistor', s.rb);
-    if (!(rUse > 0)) throw new Error('Base resistor must be > 0.');
+    if (!(rUse > 0)) throw mustBePositive('Base resistor', 'Without a base resistor the drive pin is connected straight to the base–emitter diode, and the current is limited only by the pin and the junction: it can destroy both. Enter the base resistor value.');
     const bf = forcedBeta(vdrv, p.vbeSat, il, rUse);
-    if (!(bf >= 0.1 && bf <= 1e5)) return fail(`The forced gain would be ${bf.toPrecision(3)}, outside 0.1 … 100 000. Check R_B.`);
+    if (!(bf >= 0.1 && bf <= 1e5)) {
+      const low = bf < 0.1;
+      const r10 = baseResistor(vdrv, p.vbeSat, il, 10);
+      return fail(`With this base resistor (${fR(rUse, 3)}) the forced gain would be ${+bf.toPrecision(3)}, ${low ? 'below 0.1' : 'above 100 000'}.`, [
+        'The forced gain is the load current divided by the base current that the base resistor lets through:',
+        { eq: `β_F = I_L × R_B / (V_drive − V_BE(sat)) = ${fI(il)} × ${fR(rUse, 3)} / (${fV(vdrv, 3)} − ${fV(p.vbeSat, 3)})` },
+        low
+          ? `Here the base current (${fI((vdrv - p.vbeSat) / rUse)}) would be more than ten times the load current (${fI(il)}): far more than a logic pin can give, and it does nothing useful. Check the base resistor (a missing k?) and the load resistance for a wrong prefix.`
+          : `Here the base current (${fI((vdrv - p.vbeSat) / rUse)}) is far too small to saturate the transistor at a load current of ${fI(il)}. Check the base resistor and the load resistance for a wrong prefix.`,
+        `For hard saturation (a forced gain of 10) use about ${fR(r10, 3)}.`,
+      ]);
+    }
     s.betaF = bf;
   }
   const ib = (vdrv - p.vbeSat) / rUse;
@@ -392,38 +434,67 @@ function bjtGraphs(s: SwitchState, p: BjtParams, il: number, vdrv: number, vf: n
   return [g1, g2];
 }
 
-function runFet(s: SwitchState, report: CalcReport, fail: (m: string) => CalcReport, vcc: number, rl: number, vdrv: number, vf: number, fsw: number | null): CalcReport {
+function runFet(s: SwitchState, report: CalcReport, fail: Fail, vcc: number, rl: number, vdrv: number, vf: number, fsw: number | null): CalcReport {
   const p = fetParams(s);
-  for (const [n, v] of [['R_DS(on)', p.rds], ['V_th', p.vth], ['g_fs', p.gfs], ['Q_g', p.qg], ['Q_gd', p.qgd]] as const) if (!(finite(n, v) > 0)) throw new Error(`${n} must be > 0.`);
-  const rdrv = finite('Driver resistance', s.rdrv);
-  if (!(rdrv >= 0) || !(p.rgInt >= 0)) throw new Error('Driver and internal gate resistance must be ≥ 0.');
+  for (const [n, v] of [['On-resistance', p.rds], ['Threshold (max)', p.vth], ['Transconductance', p.gfs], ['Total gate charge', p.qg], ['Gate–drain charge', p.qgd]] as const) if (!(finite(n, v) > 0)) throw mustBePositive(n, DATASHEET);
+  const rdrv = finite('Driver output resistance', s.rdrv);
+  if (!(rdrv >= 0)) throw new InputError('Driver output resistance cannot be negative.', ['The driver’s output resistance is 0 Ω or more: about 25–50 Ω for a microcontroller pin, 1–5 Ω for a gate-driver IC.']);
+  if (!(p.rgInt >= 0)) throw new InputError('Internal gate resistance cannot be negative.', ['The MOSFET’s internal gate resistance is 0 Ω or more, typically 1–5 Ω. ' + DATASHEET]);
   const il = fetLoadCurrent(vcc, vf, rl, p.rds);
   // each edge at the threshold that makes it slow: turn-on at the highest plateau, turn-off at the lowest
   const vpl = plateau(p.vth, il, p.gfs);
   const vplLo = plateau(p.vthLo, il, p.gfs);
-  if (!(vdrv > vpl)) return fail(`The drive ${fV(vdrv, 3)} does not reach the Miller plateau (V_th,max + I_L/g_fs ≈ ${fV(vpl, 3)}): the MOSFET would not switch fully on. Use a logic-level part with a lower threshold or a higher gate drive.`);
+  if (!(vdrv > vpl))
+    return fail(`The drive high level (${fV(vdrv, 3)}) does not reach the gate voltage this MOSFET needs to carry the load current (${fV(vpl, 3)}).`, [
+      'A MOSFET starts to conduct once its gate passes the threshold voltage, but to carry the full load current the gate must rise further, to the Miller plateau:',
+      { eq: `V_plateau = V_th,max + I_L / g_fs = ${fV(p.vth, 3)} + ${fI(il)} / ${+p.gfs.toPrecision(3)} S = ${fV(vpl, 3)}` },
+      'Below the plateau the MOSFET is only partly on: it acts as a resistor that drops much of the supply and heats up.',
+      'To fix it, use a logic-level MOSFET whose maximum threshold is well below the drive (under about half of it), or a higher gate drive (a gate-driver IC or level shifter).',
+    ]);
   const vmin = Math.min(vdrv - vpl, vplLo);
   let rgExact: number;
   let rgUse: number;
   if (s.solveFor === 'rg') {
     const t = finite('Target edge time', s.tsw);
-    if (!(t > 0)) throw new Error('Target edge time must be > 0.');
+    if (!(t > 0)) throw mustBePositive('Slower edge time', 'The edge time is how long the drain voltage takes to switch. Moving the gate charge always takes some time, so enter the edge time you want, such as 100 ns.');
     rgExact = (t * vmin) / p.qgd - rdrv - p.rgInt;
-    if (!(rgExact >= 0)) return fail(`Even with no gate resistor the slower edge takes ${fT(Math.max(tOff(p.qgd, rdrv + p.rgInt, vplLo), tOn(p.qgd, rdrv + p.rgInt, vdrv, vpl)))} through the driver’s ${fR(rdrv + p.rgInt, 3)}. A faster edge needs a stronger driver (a gate-driver IC).`);
-    if (rgExact > 1e6) return fail(`R_G would be ${fR(rgExact, 3)}: over 1 MΩ. Choose a shorter edge time.`);
+    const EDGE = ['Each edge lasts as long as it takes to move the gate–drain (Miller) charge through the total gate resistance:', { eq: 't_sw = Q_gd × (R_G + R_drv + R_G,int) / V' }];
+    if (!(rgExact >= 0)) {
+      const tMin = Math.max(tOff(p.qgd, rdrv + p.rgInt, vplLo), tOn(p.qgd, rdrv + p.rgInt, vdrv, vpl));
+      return fail(`Even with no gate resistor the slower edge takes ${fT(tMin)}, longer than the target (${fT(t)}).`, [
+        ...EDGE,
+        `The driver’s output resistance and the MOSFET’s internal gate resistance (${fR(rdrv + p.rgInt, 3)} together) already make the edge ${fT(tMin)}, and a gate resistor can only add to that.`,
+        `To fix it, set the target to ${fT(tMin)} or more, or use a stronger driver: a gate-driver IC (1–5 Ω) switches much faster than a logic pin.`,
+      ]);
+    }
+    if (rgExact > 1e6)
+      return fail(`The gate resistor would have to be ${fR(rgExact, 3)}, more than 1 MΩ.`, [
+        ...EDGE,
+        `An edge of ${fT(t)} needs a very large gate resistor. Edges that slow keep the MOSFET half-on for a long time, so it heats up at every switch, and gate leakage starts to matter.`,
+        'To fix it, choose a shorter edge time. To soften a large load, a small capacitor from gate to drain slows the edge more predictably than a huge resistor.',
+      ]);
     s.rg = rgExact;
     rgUse = rgExact > 0 ? bracketE(s.eseries, rgExact)[0] : 0; // next value down: the edge is at most the target
   } else {
     rgExact = rgUse = finite('Gate resistor', s.rg);
-    if (!(rgUse >= 0)) throw new Error('Gate resistor must be ≥ 0.');
+    if (!(rgUse >= 0)) throw new InputError('Gate resistor cannot be negative.', ['Enter 0 Ω when the gate is driven directly, or the value of the series gate resistor.']);
   }
   const rTot = rgUse + rdrv + p.rgInt;
   const ton = tOn(p.qgd, rTot, vdrv, vpl);
   const toff = tOff(p.qgd, rTot, vplLo);
   if (s.solveFor === 'tsw') {
     const t = Math.max(ton, toff);
-    if (!(t > 0)) return fail('With no gate resistance at all the edges are instantaneous in this model: enter the driver’s output resistance.');
-    if (t > 1) return fail(`The edges would take ${fT(t)}: check the gate resistor.`);
+    if (!(t > 0))
+      return fail('The gate resistor, the driver output resistance and the internal gate resistance are all 0, so the edges would be instant.', [
+        'The edge time is set by how fast the gate charge can flow, and in this model only the resistances limit it. A real driver always has some output resistance.',
+        'To fix it, enter the driver’s output resistance: about 25–50 Ω for a microcontroller pin, 1–5 Ω for a gate-driver IC.',
+      ]);
+    if (t > 1)
+      return fail(`The slower edge would take ${fT(t)}, more than 1 s.`, [
+        'Each edge lasts as long as it takes to move the gate–drain (Miller) charge through the total gate resistance:',
+        { eq: `t_sw = Q_gd × R_total / V = ${si(p.qgd, 'C', 3)} × ${fR(rTot, 3)} / ${fV(vmin, 3)}` },
+        `The gate resistance (${fR(rTot, 3)}) is far too large: the MOSFET would sit half-on and overheat at every switch. Check the gate resistor for a wrong prefix (M for k?); a few ohms to a few hundred ohms is usual.`,
+      ]);
     s.tsw = t;
   }
   const vds = il * p.rds;
@@ -546,7 +617,7 @@ function fetGraphs(s: SwitchState, p: FetParams, il: number, vdrv: number, vpl: 
 
 export const def: CalcDef<SwitchState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Low-side switch. BJT: hard saturation with forced gain β_F, R_B = (V_drive − V_BE(sat))·β_F/I_L, checked against the datasheet minimum h_FE (Horowitz & Hill, AoE 3e §2.2.1). MOSFET: I_L·R_DS(on) at the drive voltage from the datasheet table, Miller-plateau edge times t = Q_gd·R_G,tot/I_G with V_pl ≈ V_th + I_L/g_fs, and switching loss ½·V·I·(t_on+t_off)·f (Balogh, TI SLUA618). Datasheet presets (onsemi 2N3904, P2N2222A; AOS AO3400A; Infineon IRLML2502, IRLZ44N); IEC 60063 values.',
   fields,

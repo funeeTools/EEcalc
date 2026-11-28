@@ -1,12 +1,12 @@
 /** Ohm's law — calculator definition (any two of V, I, R, P give the rest; part rating and E-series check). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport, type ErrorDetailItem } from '@/core/calc/types';
 import { E_SERIES, bracketE, nearestE } from '@/core/eseries';
 import type { FieldSpec, NumberField } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_OHM, withDefault } from '@/core/unitsets';
-import { DERATE, NoSolution, PAIRS, PARTS, type Pair, type PartRating, type Q, QS, type VIRP, autoPart, criticalResistance, pairOf, ratedVoltage, solve } from './model';
+import { DERATE, PAIRS, PARTS, type Pair, type PartRating, type Q, QS, type VIRP, autoPart, criticalResistance, pairOf, ratedVoltage, solve } from './model';
 
 export const ID = 'general/ohms-law';
 
@@ -76,6 +76,11 @@ function makeComputed(root: OhmState, q: Q): void {
   root.keep = bring;
 }
 
+const LIMIT_NOTE: Partial<Record<Q, string>> = {
+  r: 'A 0 Ω resistor is a short circuit; below 0.1 mΩ even the leads and solder joints are a larger resistance.',
+  p: 'A resistor only takes power, turning it into heat, so the power cannot be negative.',
+};
+
 const qField = (q: Q, units: Record<string, number>, help: string): NumberField => ({
   kind: 'number',
   key: q,
@@ -85,6 +90,7 @@ const qField = (q: Q, units: Record<string, number>, help: string): NumberField 
   unitKey: `${q}Unit`,
   min: LIM[q][0],
   max: LIM[q][1],
+  limitNote: LIMIT_NOTE[q],
   solvable: true,
   solvedWhen: (_s, root) => !known(root as OhmState, q),
   onSolve: (_s, root) => makeComputed(root as OhmState, q),
@@ -119,12 +125,13 @@ const fields: FieldSpec[] = [
 const fmt = (q: Q, x: number, d = 4) => si(x, UNIT[q], d);
 const pct = (x: number, d = 2) => `${x >= 0 ? '+' : '−'}${Math.abs(x * 100).toFixed(d)} %`;
 
-function fail(msg: string, s: OhmState): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, status: { text: 'NO SOLUTION', tone: 'fail' }, details: { given: s.given } };
+/** No answer for these (valid) inputs: short message + Notes explanation (style guide §5b). */
+function fail(msg: string, detail: ErrorDetailItem[], s: OhmState): CalcReport {
+  return { ...failReport(ID, msg, detail), details: { given: s.given } };
 }
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 5, 4.7k or 10m.`]);
   return v;
 }
 
@@ -136,7 +143,7 @@ export function heldOf(given: Pair): 'v' | 'i' {
 export function partFor(s: OhmState, x: VIRP): { part: PartRating | null; auto: boolean } {
   if (s.part === 'auto') return { part: autoPart(x.p, x.v), auto: true };
   const part = PARTS.find((p) => p.id === s.part);
-  if (!part) throw new Error(`Unknown resistor rating "${s.part}".`);
+  if (!part) throw new InputError(`Unknown resistor rating "${s.part}".`, ['Choose a package or power class under “Resistor rating”, or “Smallest that fits”.']);
   return { part, auto: false };
 }
 
@@ -144,20 +151,25 @@ export function compute(st: OhmState): CalcReport {
   try {
     return run(st);
   } catch (e) {
-    if (e instanceof NoSolution) return fail(e.message, st);
-    return errorReport(ID, e);
+    return { ...errorReport(ID, e), details: { given: st?.given } };
   }
 }
 
 function run(s: OhmState): CalcReport {
-  if (!PAIRS.includes(s.given)) throw new Error(`Known values must be one of ${PAIRS.join(', ')}.`);
-  if (!E_SERIES[s.eseries]) throw new Error(`Unknown series "${s.eseries}".`);
-  const tol = finite('Tolerance', s.tol) / 100;
-  if (tol < 0 || tol >= 1) throw new Error('Tolerance must be between 0 and 100 %.');
+  if (!PAIRS.includes(s.given)) throw new InputError(`Unknown pair of known values "${String(s.given)}".`, ['Choose which two of voltage, current, resistance and power you know under “Known values”.']);
+  if (!E_SERIES[s.eseries]) throw new InputError(`Unknown preferred-value series "${String(s.eseries)}".`, [`Choose one of ${Object.keys(E_SERIES).join(', ')}.`]);
+  const tol = finite('Resistor tolerance', s.tol) / 100;
+  if (tol < 0 || tol >= 1) throw new InputError(`Resistor tolerance (${+(tol * 100).toPrecision(4)} %) must be at least 0 % and below 100 %.`, ['Tolerance is how far a real resistor may be from its marked value: 1 % and 5 % are the usual grades. 100 % would allow a resistor of 0 Ω.']);
   const inp: Partial<VIRP> = {};
   for (const q of s.given.split('') as Q[]) {
     inp[q] = finite(NAME[q], s[q]);
-    if (inp[q]! < LIM[q][0] || inp[q]! > LIM[q][1]) throw new Error(`${NAME[q]} must be between ${fmt(q, LIM[q][0], 3)} and ${fmt(q, LIM[q][1], 3)}.`);
+    const [lo, hi] = LIM[q];
+    const range = `This input accepts ${fmt(q, lo, 3)} to ${fmt(q, hi, 3)}.`;
+    if (inp[q]! < lo)
+      throw new InputError(q === 'r' && inp[q]! <= 0 ? 'Resistance must be more than 0.' : q === 'p' ? 'Power cannot be negative.' : `${NAME[q]} (${fmt(q, inp[q]!)}) is below the smallest value this page accepts (${fmt(q, lo, 3)}).`, [
+        q === 'r' ? 'A resistor is more than 0 Ω: 0 Ω is a short circuit, and below 0.1 mΩ even the leads are a larger resistance.' : q === 'p' ? 'A resistor only takes power, turning it into heat, so the power is 0 W or more.' : range,
+      ]);
+    if (inp[q]! > hi) throw new InputError(`${NAME[q]} (${fmt(q, inp[q]!)}) is above the largest value this page accepts (${fmt(q, hi, 3)}).`, [range, 'A value this large is usually a typing slip: a missing or extra prefix (k, m, µ).']);
   }
   const x = solve(s.given, inp, typeof s.v === 'number' && s.v < 0 ? -1 : 1);
   // A computed value must stay inside its input's range (style guide §4): say what limits it.
@@ -170,8 +182,18 @@ function run(s: OhmState): CalcReport {
     const [lo, hi] = LIM[q];
     if (!(x[q] >= lo - 1e-12 * Math.abs(lo) && x[q] <= hi + 1e-12 * Math.abs(hi))) {
       const r = x[q];
-      if (q === 'r') return fail(`These values need R = ${si(r, 'Ω', 4)}, outside 0.1 mΩ … 10 TΩ: ${r < 1 ? 'the current is too large for the voltage' : 'the current is too small for the voltage'}.`, s);
-      return fail(`These values need ${SYM[q]} = ${fmt(q, r)}, beyond the ${fmt(q, hi, 3)} this page handles.`, s);
+      const low = r < lo;
+      const eqs: Record<Q, string> = { v: 'V = I × R = P / I = √(P × R)', i: 'I = V / R = P / V = √(P / R)', r: 'R = V / I = V² / P = P / I²', p: 'P = V × I = I² × R = V² / R' };
+      return fail(`The ${NAME[q].toLowerCase()} would be ${fmt(q, r)}, ${low ? 'less than the smallest' : 'more than the largest'} value this page handles (${fmt(q, low ? lo : hi, 3)}).`, [
+        `The ${NAME[q].toLowerCase()} follows from the two known values:`,
+        { eq: eqs[q] },
+        q === 'r'
+          ? r < lo
+            ? 'Here the current is far too large for the voltage: the part would have to be almost a short circuit.'
+            : 'Here the current is far too small for the voltage: the part would have to be almost an open circuit.'
+          : `No resistor circuit on a bench reaches ${fmt(q, r)}.`,
+        'To fix it, check the two known values for a unit slip (mA typed as A, or kΩ as Ω).',
+      ], s);
     }
   }
 
@@ -328,7 +350,7 @@ function graphs(x: VIRP, held: 'v' | 'i', part: PartRating | null): GraphSpec[] 
 
 export const def: CalcDef<OhmState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Ohm’s law V = I·R and Joule heating P = V·I = I²R = V²/R, solved in closed form from any two of V, I, R, P (Horowitz & Hill, Art of Electronics 3e §1.2); rated voltage √(P_r·R) capped by the limiting element voltage per IEC 60115-1; chip ratings from Vishay CRCW e3 (doc. 20035); IEC 60063 E-series.',
   fields,

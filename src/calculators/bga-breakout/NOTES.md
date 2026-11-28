@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/bga-breakout-width` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-bga-breakout.test.ts`
+**Id:** `pcb/bga-breakout-width` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-bga-breakout.test.ts`
 
 ## Purpose and scope
 Escape routing from a BGA: how many traces fit between neighbouring lands or via pads (N), the widest trace, or the largest land or via pad for N traces; dog-bone and via-in-pad checks; and an estimate of signal layers for the rows to escape. Solve options: N (analysis), W, land, via pad (and the pitch/preset).
@@ -40,6 +40,8 @@ Not covered: land sizing from the ball (`pcb/bga-land-pad`), pad diameter limits
 ## Review history
 - Reviewer 2026-11-24: the BGA channel arithmetic matched their own code; no bug recorded for this page.
 - Harness 2026-11-24: one high flag (◎ on the via pad after typing a 1.5 mm W), documented as intended; the rest were integer round trips, typed extremes and the new overlap errors.
+- Solve W with N = 1 on a 3 mm pitch (default land, s): W = 2.45 mm was refused as outside the 2 mm field. Field max raised to 3 mm, 2026-11-28.
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-24, reviewed 2026-11-24 (no calculation bugs recorded).
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: the trace-width field stopped at 2 mm, below the widths a 3 mm pitch allows, so a real W answer was refused; it now goes to 3 mm.

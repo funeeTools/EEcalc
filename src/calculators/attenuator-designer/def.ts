@@ -1,6 +1,6 @@
 /** Resistive attenuator designer — calculator definition (inputs, solve-for, report). DOM-free. */
 
-import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, type TableSpec, emptyReport } from '@/core/calc/types';
+import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, type TableSpec, InputError, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { nearestE } from '@/core/eseries';
 import { si } from '@/core/units';
@@ -143,46 +143,70 @@ const fmtP = (w: number) => si(w, 'W', 3);
 const dbm = (w: number) => 10 * Math.log10(w / 1e-3);
 const fmtRL = (rl: number) => (Number.isFinite(rl) ? `${rl.toFixed(1)} dB` : '∞ (perfect)');
 
+const ID = 'rf/attenuator-designer';
+const NAME: Record<string, string> = { z1: 'Source impedance', z2: 'Load impedance', atten: 'Attenuation', r1: 'Resistor 1', r2: 'Resistor 2', r3: 'Resistor 3', pin: 'Input power' };
+const TOP_NAME: Record<Topology, string> = { pi: 'Pi', t: 'T', bridgedT: 'bridged-T', minloss: 'minimum-loss L' };
+const R_MIN = 1e-7;
+const R_MAX = 1e12;
+
 function validate(st: AttenuatorState): void {
   for (const k of ['z1', 'z2', 'atten', 'r1', 'r2', 'r3', 'pin'] as const) {
-    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new Error(`${k} must be a finite number.`);
+    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new InputError(`${NAME[k]} is not a number.`, [`${NAME[k]} needs a finite number, such as 50, 10 or 30.`]);
   }
-  if (!(st.z1 > 0) || !(st.z2 > 0)) throw new Error('Both port impedances must be > 0.');
+  for (const k of ['z1', 'z2'] as const)
+    if (!(st[k] > 0)) throw new InputError(`${NAME[k]} must be more than 0.`, ['A pad is designed to match the impedances at its two ports (50 Ω or 75 Ω in most RF systems). A 0 Ω port is a short circuit that absorbs no power.']);
 }
 
 export function compute(st: AttenuatorState): CalcReport {
+  try {
+    return run(st);
+  } catch (err) {
+    return errorReport(ID, err);
+  }
+}
+
+function run(st: AttenuatorState): CalcReport {
   validate(st);
   const s: AttenuatorState = { ...st };
   const top = s.topology;
   if (top === 'bridgedT') s.z2 = s.z1;
   const warnings: string[] = [];
   const notes: string[] = [];
-  const report: CalcReport = { calc: 'rf/attenuator-designer', ok: true, solveFor: s.solveFor, results: [], graphs: [], tables: [], warnings, notes };
+  const report: CalcReport = { calc: ID, ok: true, solveFor: s.solveFor, results: [], graphs: [], tables: [], warnings, notes };
   const amin = minLossDb(s.z1, s.z2);
   const unequal = Math.abs(s.z1 - s.z2) > 1e-9 * s.z1;
   const design = s.solveFor === 'res';
 
-  if (top === 'minloss' && !unequal) throw new Error('The minimum-loss L pad matches two different impedances — set Z₂ ≠ Z₁ (for equal impedances use a Pi or T pad).');
+  if (top === 'minloss' && !unequal)
+    throw new InputError(`The minimum-loss L pad needs two different impedances (both are ${si(s.z1, 'Ω', 4)}).`, [
+      'An L pad of two resistors can match two different impedances with the least possible loss, which is set by their ratio alone. With equal impedances that loss is 0 dB and the pad shrinks to a plain wire.',
+      'To fix it, set the load impedance to the other system’s impedance, or use a Pi or T pad for a chosen attenuation between equal impedances.',
+    ]);
 
   // ── the resistor set: designed (ideal + rounded) or as given
   let ideal: PadValues;
   if (design) {
-    if (top !== 'minloss' && !(s.atten > 0)) throw new Error('Attenuation must be > 0 dB to design a pad.');
+    if (top !== 'minloss' && !(s.atten > 0))
+      throw new InputError('Attenuation must be more than 0 dB to design a pad.', ['At 0 dB the series resistors shrink to 0 Ω and the shunt resistors grow to an open circuit, so there is no pad left: just a wire. Enter the loss you want, such as 3, 6 or 10 dB.']);
     const v = designPad(top, s.atten, s.z1, s.z2);
     // No answer is an error (style guide §5): the core then blanks every solved resistor box instead
     // of leaving R2 and R3 from the last design, and nothing reads the stale values as a result.
     if (!v)
-      return {
-        ...emptyReport('rf/attenuator-designer'),
-        ok: false,
-        solveFor: s.solveFor,
-        status: { text: 'NO SOLUTION', tone: 'fail' },
-        error: `Matching ${si(s.z1, 'Ω', 4)} to ${si(s.z2, 'Ω', 4)} with a resistive ${top === 'pi' ? 'Pi' : 'T'} pad needs more than ${amin.toFixed(3)} dB (the minimum-loss pad). Raise A above that, or choose the minimum-loss L pad.`,
-      };
+      return failReport(ID, `The attenuation (${+s.atten.toPrecision(4)} dB) is below the least loss that can match ${si(s.z1, 'Ω', 4)} to ${si(s.z2, 'Ω', 4)} (${amin.toFixed(3)} dB).`, [
+        'A resistive pad that matches two different impedances must waste some power doing it. The least possible loss is set by the impedance ratio, and the minimum-loss L pad reaches it:',
+        { eq: `A_min = 20 log₁₀(√q + √(q − 1)),  q = Z_high / Z_low = ${(Math.max(s.z1, s.z2) / Math.min(s.z1, s.z2)).toPrecision(4)}` },
+        `Below ${amin.toFixed(3)} dB a ${TOP_NAME[top]} pad would need a negative resistor. To fix it, ask for more than ${amin.toFixed(3)} dB, or choose the minimum-loss L pad.`,
+      ], { solveFor: s.solveFor });
+    const out = [v.r1, v.r2, v.r3].filter((r) => !Number.isNaN(r)).find((r) => !(r >= R_MIN && r <= R_MAX));
+    if (out != null)
+      return failReport(ID, `The pad would need a resistor of ${fmtR(out)}, outside the range this calculator accepts (100 nΩ to 1 TΩ).`, [
+        'As the attenuation falls toward 0 dB the series resistors shrink toward a short and the shunt resistors grow toward an open circuit; at very high attenuation the opposite happens. Far out at either end the values are far beyond any real resistor.',
+        `At ${+s.atten.toPrecision(4)} dB between ${si(s.z1, 'Ω', 4)} and ${si(s.z2, 'Ω', 4)} one resistor would be ${fmtR(out)}. To fix it, choose an attenuation that gives practical parts (roughly 0.1 to 60 dB), or leave the pad out.`,
+      ], { solveFor: s.solveFor });
     ideal = v;
   } else {
-    if (top !== 'minloss' && !(s.r3 > 0)) throw new Error('R3 must be > 0.');
-    if (!(s.r1 > 0) || !(s.r2 > 0)) throw new Error('R1 and R2 must be > 0.');
+    for (const k of top === 'minloss' ? (['r1', 'r2'] as const) : (['r1', 'r2', 'r3'] as const))
+      if (!(s[k] > 0)) throw new InputError(`${NAME[k]} must be more than 0.`, ['Enter the value of each resistor in the pad you want to analyse. A 0 Ω resistor is a plain wire: a 0 Ω shunt shorts the signal to ground.']);
     ideal = { r1: s.r1, r2: s.r2, r3: top === 'minloss' ? NaN : s.r3 };
   }
   const round = design && s.eseries !== 'ideal';
@@ -367,7 +391,7 @@ function graphs(s: AttenuatorState, aNow: number | null): GraphSpec[] {
 
 export const def: CalcDef<AttenuatorState> = {
   id: 'rf/attenuator-designer',
-  version: '0.1.0',
+  version: '0.1.1',
   method: 'Matched Pi, T and bridged-T pads for equal or unequal terminations and the minimum-loss L pad (Reference Data for Engineers, 9th ed., ch. 11 "Attenuators"); every pad, ideal or E-series-rounded, is then solved by nodal analysis between Z₁ and Z₂ for transducer loss, return loss and resistor dissipation.',
   fields,
   defaults,

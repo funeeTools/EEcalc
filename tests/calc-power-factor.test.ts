@@ -137,6 +137,27 @@ describe('power factor — warnings and edge cases', () => {
   it('a capacitance above 1 F is NO SOLUTION, not an out-of-range write', () => {
     const r = run({ v: 1, f: 1, loadBy: 'p', p: 1e9, pfd: 0.1 });
     expect(r.status?.text).toBe('NO SOLUTION');
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/^This correction needs \S+ \S?F per capacitor, more than the largest value this calculator accepts \(1 F\)\.$/);
+    expect(r.errorDetail?.length).toBeGreaterThan(1);
+  });
+  it('input checks give a short message and an explanation', () => {
+    const cases: [Partial<PfState>, string][] = [
+      [{ v: 0 }, 'Voltage must be more than 0.'],
+      [{ f: 0 }, 'Frequency must be more than 0.'],
+      [{ loadBy: 's', s: 0 }, 'Apparent power must be more than 0.'],
+      [{ pfd: 1.2 }, 'Displacement PF (1.2) must be more than 0 and at most 1.'],
+      [{ thdPct: -1 }, 'Current THD cannot be negative.'],
+      [{ solveFor: 'c', pfTarget: 0 }, 'Target PF (0) must be more than 0 and at most 1.'],
+      [{ solveFor: 'pfTarget', c: -1 }, 'Capacitance cannot be negative.'],
+      [{ ssc: -1 }, 'Supply fault level cannot be negative.'],
+      [{ v: NaN }, 'Voltage is not a number.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    }
   });
 });
 
@@ -181,7 +202,9 @@ describe('power factor — fuzz through runCompute', () => {
       const r = runCompute(def, st);
       const text = JSON.stringify([r.results.map((x) => x.display + (x.note ?? '')), r.warnings, r.notes, r.summary ?? '']);
       expect(text).not.toMatch(/NaN|undefined|Infinity|\[object/);
-      expect(r.ok, `${r.error} ${JSON.stringify(st)}`).toBe(true); // valid inputs are never refused
+      // valid inputs are never refused; only a capacitance above the 1 F field limit has no answer
+      if (!r.ok && /^This correction needs .* \(1 F\)\.$/.test(r.error ?? '')) continue;
+      expect(r.ok, `${r.error} ${JSON.stringify(st)}`).toBe(true);
       for (const x of r.results) if (typeof x.value === 'number') expect(Number.isFinite(x.value), x.key).toBe(true);
       for (const g of r.graphs) for (const s of g.series ?? []) for (const y of [...s.x, ...s.y]) expect(Number.isFinite(y)).toBe(true);
       if (r.status?.text) continue;

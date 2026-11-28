@@ -1,6 +1,7 @@
 /** LC Resonance — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem } from '@/core/calc/types';
+import { InputError, errorReport } from '@/core/calc/types';
 import { nearestE } from '@/core/eseries';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
@@ -67,9 +68,9 @@ const fields: FieldSpec[] = [
         ],
         help: 'Series: L, C and R in one loop — impedance is minimum (R) at resonance. Parallel: L ‖ C — impedance is maximum.',
       },
-      { kind: 'number', key: 'rs', symbol: 'R', label: 'Series resistance', unit: 'Ω', min: 0, max: 1e9, visible: (s) => s.topology === 'series', help: 'Total loop resistance: coil ESR + capacitor ESR + source and load resistance. 0 = lossless.' },
-      { kind: 'number', key: 'rl', symbol: 'r_L', label: 'Inductor ESR', unit: 'Ω', min: 0, max: 1e9, visible: (s) => s.topology === 'parallel', help: 'Series loss resistance of the coil at f₀ (r_L = ω₀L/Q_L from the coil’s Q). 0 = ideal inductor.' },
-      { kind: 'number', key: 'rp', symbol: 'R_p', label: 'Parallel resistance', unit: 'Ω', min: 1e-3, max: 1e15, optional: true, zeroHint: 'none', visible: (s) => s.topology === 'parallel', help: 'Resistance across the tank: load, source resistance of a current drive, or core loss. Blank = none.' },
+      { kind: 'number', key: 'rs', symbol: 'R', label: 'Series resistance', unit: 'Ω', min: 0, max: 1e9, limitNote: 'A loss resistance cannot be negative; 0 Ω is a lossless circuit.', visible: (s) => s.topology === 'series', help: 'Total loop resistance: coil ESR + capacitor ESR + source and load resistance. 0 = lossless.' },
+      { kind: 'number', key: 'rl', symbol: 'r_L', label: 'Inductor ESR', unit: 'Ω', min: 0, max: 1e9, limitNote: 'A loss resistance cannot be negative; 0 Ω is an ideal inductor.', visible: (s) => s.topology === 'parallel', help: 'Series loss resistance of the coil at f₀ (r_L = ω₀L/Q_L from the coil’s Q). 0 = ideal inductor.' },
+      { kind: 'number', key: 'rp', symbol: 'R_p', label: 'Parallel resistance', unit: 'Ω', min: 1e-3, max: 1e15, limitNote: 'A 0 Ω resistor across the tank would short it out; leave the box blank for none.', optional: true, zeroHint: 'none', visible: (s) => s.topology === 'parallel', help: 'Resistance across the tank: load, source resistance of a current drive, or core loss. Blank = none.' },
       {
         kind: 'select', key: 'eseries', label: 'Standard values',
         options: [{ value: 'E12', label: 'E12' }, { value: 'E24', label: 'E24' }, { value: 'E96', label: 'E96' }, { value: 'none', label: 'Off' }],
@@ -83,17 +84,30 @@ const finite = (x: unknown) => typeof x === 'number' && Number.isFinite(x);
 const fmtF = (f: number) => si(f, 'Hz', 5);
 const fmtQ = (q: number | null) => (q == null ? '—' : Number.isFinite(q) ? q.toPrecision(4) : '∞');
 
+const ID = 'general/lc-resonance';
+const LABEL = { f0: 'Resonant frequency', l: 'Inductance', c: 'Capacitance', rs: 'Series resistance', rl: 'Inductor ESR', rp: 'Parallel resistance' } as const;
+const F0_EQ = { eq: 'f₀ = 1 / (2π √(L × C))' };
+
 export function compute(st: LcState): CalcReport {
+  try {
+    return run(st);
+  } catch (e) {
+    return { ...errorReport(ID, e), solveFor: st.solveFor };
+  }
+}
+
+function run(st: LcState): CalcReport {
   const s: LcState = { ...st };
-  for (const k of ['f0', 'l', 'c', 'rs', 'rl'] as const) if (!finite(s[k])) throw new Error(`${k} must be a finite number.`);
-  if (s.rp != null && !(s.rp > 0)) throw new Error('Parallel resistance must be > 0 (leave it blank for none).');
-  if (s.rs < 0 || s.rl < 0) throw new Error('Resistances must be ≥ 0.');
-  const need = (k: 'f0' | 'l' | 'c', what: string) => {
-    if (s.solveFor !== k && !(s[k] > 0)) throw new Error(`${what} must be > 0.`);
+  for (const k of ['f0', 'l', 'c', 'rs', 'rl'] as const) if (!finite(s[k])) throw new InputError(`${LABEL[k]} is not a number.`, [`${LABEL[k]} needs a finite number, such as 10u, 100p or 455k.`]);
+  if (s.rp != null && !(s.rp > 0)) throw new InputError('Parallel resistance must be more than 0.', ['A 0 Ω resistor across the tank shorts it out, so nothing resonates. Leave the box blank for no parallel resistance.']);
+  if (s.rs < 0) throw new InputError('Series resistance cannot be negative.', ['The series resistance is the loss in the loop (coil and capacitor ESR, source and load), 0 Ω or more. Enter 0 for a lossless circuit.']);
+  if (s.rl < 0) throw new InputError('Inductor ESR cannot be negative.', ['The inductor ESR is the coil’s loss resistance at f₀, 0 Ω or more. Enter 0 for an ideal inductor.']);
+  const WHY = {
+    f0: 'A resonator at 0 Hz would need an infinitely large inductor or capacitor:',
+    l: 'Resonance is the inductor and the capacitor trading energy back and forth; without inductance there is no resonance:',
+    c: 'Resonance is the inductor and the capacitor trading energy back and forth; without capacitance there is no resonance:',
   };
-  need('f0', 'Frequency');
-  need('l', 'Inductance');
-  need('c', 'Capacitance');
+  for (const k of ['f0', 'l', 'c'] as const) if (s.solveFor !== k && !(s[k] > 0)) throw new InputError(`${LABEL[k]} must be more than 0.`, [WHY[k], F0_EQ, 'Enter a value above 0.']);
 
   // ── solve (closed-form exact inverses of f₀ = 1/2π√LC)
   if (s.solveFor === 'f0') s.f0 = f0Of(s.l, s.c);
@@ -187,7 +201,7 @@ export function compute(st: LcState): CalcReport {
   notes.push('Ideal L and C (no self-resonance, no frequency-dependent loss). Coil ESR rises with frequency (skin effect), so enter r_L or R at f₀.');
 
   return {
-    calc: 'general/lc-resonance',
+    calc: ID,
     ok: true,
     solveFor: s.solveFor,
     results,
@@ -271,8 +285,8 @@ function graphs(k: LcCircuit, f0: number, z0: number, b: ReturnType<typeof band>
 }
 
 export const def: CalcDef<LcState> = {
-  id: 'general/lc-resonance',
-  version: '0.1.0',
+  id: ID,
+  version: '0.1.1',
   method: 'f₀ = 1/(2π√LC) and Z₀ = √(L/C); series RLC Q = Z₀/R with exact half-power frequencies (Pozar, Microwave Engineering 4e §6.1; Alexander & Sadiku ch. 14); parallel tank with coil ESR and shunt R from its exact admittance, zero-phase frequency f₀√(1 − r²C/L) (Boylestad). Q and −3 dB bandwidth are found numerically on |Z(f)|; f₀/L/C solve by exact closed-form inversion.',
   fields,
   defaults,

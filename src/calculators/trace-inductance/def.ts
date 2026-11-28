@@ -1,7 +1,7 @@
 /** PCB trace inductance — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import { invert } from '@/core/calc/solve';
-import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, emptyReport } from '@/core/calc/types';
+import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, InputError, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_FREQ, U_IND, U_LEN_PCB, U_THICK, withDefault } from '@/core/unitsets';
@@ -88,12 +88,25 @@ export function inductance(topo: Topo, w: number, t: number, len: number, h: num
 const fL = (x: number) => si(x, 'H', 4);
 const fm = (x: number) => si(x, 'm', 4);
 
+const NAME = { L: 'Inductance', len: 'Trace length', w: 'Trace width', t: 'Copper thickness', h: 'Height above plane', f: 'Frequency' } as const;
+const HOW_L = 'A trace’s inductance grows with its length, a little faster than in proportion, and falls slowly as it gets wider or thicker, because the current spreads over more copper. Over a plane, the return current runs right under the trace and cancels most of the field, so the loop inductance is much lower and grows with the height above the plane.';
+
 export function compute(st: TraceLState): CalcReport {
-  for (const k of ['L', 'len', 'w', 't', 'h', 'f'] as const) if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new Error(`${k} must be a finite number.`);
-  if (st.solveFor !== 'len' && !(st.len > 0)) throw new Error('Length must be > 0.');
-  if (st.solveFor !== 'w' && !(st.w > 0)) throw new Error('Width must be > 0.');
-  if (!(st.t > 0) || !(st.h > 0) || !(st.f > 0)) throw new Error('Thickness, height and frequency must be > 0.');
-  if (st.solveFor !== 'L' && !(st.L > 0)) throw new Error('Target inductance must be > 0.');
+  try {
+    return run(st);
+  } catch (e) {
+    return { ...errorReport(ID, e), solveFor: st.solveFor };
+  }
+}
+
+function run(st: TraceLState): CalcReport {
+  for (const k of ['L', 'len', 'w', 't', 'h', 'f'] as const) if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new InputError(`${NAME[k]} is not a number.`, [`${NAME[k]} needs a finite number, such as 20 mm, 35 µm or 10 nH.`]);
+  if (st.solveFor !== 'len' && !(st.len > 0)) throw new InputError('Trace length must be more than 0.', ['A trace with no length has no inductance. Enter its length.']);
+  if (st.solveFor !== 'w' && !(st.w > 0)) throw new InputError('Trace width must be more than 0.', ['A trace of zero width has no copper to carry the current. Enter its width.']);
+  if (!(st.t > 0)) throw new InputError('Copper thickness must be more than 0.', ['Enter the copper thickness: 35 µm for 1 oz, 17.5 µm for ½ oz.']);
+  if (!(st.h > 0)) throw new InputError('Height above plane must be more than 0.', ['With no dielectric the trace would sit on the plane. Enter the dielectric thickness between the trace and the plane that carries the return current.']);
+  if (!(st.f > 0)) throw new InputError('Frequency must be more than 0.', ['The frequency only sets the reactance 2πfL. Enter the frequency of interest, such as 100 MHz.']);
+  if (st.solveFor !== 'L' && !(st.L > 0)) throw new InputError('Inductance must be more than 0.', ['When you solve for the length or the width, the inductance is the target: the largest the trace may have. Every real trace has some, so it must be more than 0.']);
   const s: TraceLState = { ...st };
   const plane = s.topo === 'plane';
   const g = (key: 'len' | 'w', x: number) => inductance(s.topo, key === 'w' ? x : s.w, s.t, key === 'len' ? x : s.len, s.h);
@@ -106,11 +119,24 @@ export function compute(st: TraceLState): CalcReport {
       const a = g(key, lo);
       const b = g(key, hi);
       const [mn, mx] = [Math.min(a, b), Math.max(a, b)];
-      const name = key === 'len' ? 'length ℓ' : 'width W';
-      const why = s.L < mn
-        ? key === 'len' ? `even ℓ = ${fm(lo)} has ${fL(mn)}` : `even W = ${fm(hi)} has ${fL(mn)}`
-        : key === 'len' ? `even ℓ = ${fm(hi)} has only ${fL(mx)}` : `even W = ${fm(lo)} has only ${fL(mx)}`;
-      return { ...emptyReport(ID), ok: false, solveFor: key, status: { text: 'NO SOLUTION', tone: 'fail' }, error: `No ${name} gives L = ${fL(s.L)}: ${why} with the other inputs. Change the target or the other dimensions.` };
+      const name = key === 'len' ? 'trace length' : 'trace width';
+      const low = s.L < mn;
+      // the extreme of the unknown that comes closest: shortest / widest for a low target, longest / narrowest for a high one
+      const at = low ? (key === 'len' ? lo : hi) : key === 'len' ? hi : lo;
+      const edge = low ? (key === 'len' ? 'shortest' : 'widest') : key === 'len' ? 'longest' : 'narrowest';
+      const fix = low
+        ? key === 'len'
+          ? `a wider or thicker trace${plane ? ', a thinner dielectric to the plane' : ', or a plane under it for the return current'}, or a higher target`
+          : `a shorter trace${plane ? ', a thinner dielectric to the plane' : ', or a plane under it'}, or a higher target`
+        : key === 'len'
+          ? `a narrower trace${plane ? ', a thicker dielectric to the plane' : ''}, or a lower target`
+          : `a longer trace${plane ? ', a thicker dielectric to the plane' : ''}, or a lower target`;
+      return failReport(ID, `No ${name} gives an inductance of ${fL(s.L)}: even the ${edge} this page accepts (${fm(at)}) gives ${fL(low ? mn : mx)}.`, [
+        HOW_L,
+        plane ? { eq: 'L = L′(W, H, T) × ℓ' } : { eq: 'L ≈ (μ₀ℓ / 2π) × (ln(2ℓ / (W + T)) + 0.5 + 0.2235 (W + T) / ℓ)' },
+        `Over the ${name}s this page accepts (${fm(lo)} to ${fm(hi)}) the inductance only spans ${fL(mn)} to ${fL(mx)}, so ${fL(s.L)} is out of reach.`,
+        `To fix it, use ${fix}.`,
+      ], { solveFor: key });
     }
     s[key] = r.roots[0];
   }
@@ -211,7 +237,7 @@ function graphs(s: TraceLState, L: number): GraphSpec[] {
 
 export const def: CalcDef<TraceLState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method: 'Isolated trace: exact partial self-inductance of a rectangular bar with uniform current (Ruehli 1972; Hoer & Love 1965), evaluated as the filament mutual inductance (Grover 1946) averaged over the cross-section with Maxwell’s exact GMD, the exact mean distance and Gauss–Legendre quadrature; Grover’s long-bar formula for comparison. Over a plane: loop inductance L′·ℓ with L′ = Z₀,air/c from Hammerstad–Jensen (1980) incl. thickness correction; Hammerstad (1975) and the parallel-plate limit for comparison. Solve-for uses bracketed Brent root finding.',
   fields,
   defaults,

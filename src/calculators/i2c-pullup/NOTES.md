@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `protocol/i2c-pullup` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-i2c-pullup.test.ts`
+**Id:** `protocol/i2c-pullup` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-i2c-pullup.test.ts`
 
 ## Purpose and scope
 Pull-up resistor window for an I²C line in Standard, Fast or Fast-mode Plus: R_p(min) from the sink condition, R_p(max) from the rise time and from input leakage, a recommended standard value with a rise-time margin, the maximum bus capacitance, and a bus waveform. Solve options: R_p (recommend, default), C_b (maximum capacitance for a given R_p), t_r (analyse a given R_p and C_b).
@@ -44,3 +44,4 @@ Not covered: High-speed mode and Ultra Fast-mode, current-source pull-ups and bu
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-22, reviewed and fixed 2026-11-22 (leakage limit, 6 mA sink, standard-value honesty), diagram 2026-11-22, row tones 2026-11-23, bus-waveform graph 2026-11-23, harness 2026-11-23.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).

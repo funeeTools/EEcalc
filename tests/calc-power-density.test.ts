@@ -255,3 +255,30 @@ describe('power density — readable solved density (review regression)', () => 
     }
   });
 });
+
+describe('power density — errors (§5b)', () => {
+  const err = (p: Partial<PdState>, msg: string) => {
+    const r = run(p);
+    expect(r.ok).toBe(false);
+    expect(r.error).toBe(msg);
+    expect(r.errorDetail?.length).toBeGreaterThan(0);
+  };
+  it('a target too high, too low or a power out of range says which and by how much', () => {
+    err({ solveFor: 'r', p: 1e-9 }, 'The density (500 mW/m²) is higher than this transmitter gives even 1 mm from the antenna (502.1 µW/m²).');
+    err({ solveFor: 'r', s: 1e-40 }, 'The density (1.000e−40 W/m²) is so low that this transmitter reaches it only beyond 10000 km.');
+    err({ solveFor: 'p', r: 1e7 }, 'The Tx power for this density (500 mW/m²) at 10000 km would be 99.6 TW, more than the largest power this calculator accepts (1 GW).');
+    expect(run({ solveFor: 'p', s: 1e-40 }).error).toMatch(/less than the smallest power this calculator accepts \(1 nW\)\.$/);
+  });
+  it('invalid inputs are input errors with an explanation', () => {
+    err({ p: 0 }, 'Tx power must be more than 0.');
+    err({ r: 0 }, 'Distance must be more than 0.');
+    err({ solveFor: 'r', s: 0 }, 'Density must be more than 0.');
+    err({ duty: 0 }, 'Duty factor (0 %) must be more than 0 and at most 100 %.');
+    err({ f: 0 }, 'Frequency must be more than 0.');
+    err({ d: -1 }, 'Antenna size cannot be negative.');
+    err({ ground: 'x' as never }, 'Unknown ground reflection choice "x".');
+    err({ std: 'x' as never }, 'Unknown standard or exposure class.');
+    err({ solveFor: 'x' as never }, 'Unknown solve-for choice "x".');
+    err({ g: NaN }, 'Antenna gain is not a number.');
+  });
+});

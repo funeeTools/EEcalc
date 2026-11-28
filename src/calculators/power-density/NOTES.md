@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `rf/power-density` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-power-density.test.ts`
+**Id:** `rf/power-density` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-power-density.test.ts`
 
 ## Purpose and scope
 Far-field power density of a transmitter, E and H field strength, and a comparison with human RF exposure limits (FCC 47 CFR §1.1310 and ICNIRP 2020, general public or occupational), with the compliance distance and maximum EIRP always shown. Solve for S (default), distance r or transmit power P. Default: 1 W into 8 dBi at 1 m, 2.45 GHz, FCC general population.
@@ -45,3 +45,4 @@ Not covered: SAR, local (limb or 4 cm²) limits, near-field E and H, body shadow
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed 2026-11-23 (display and range bugs), fixed and re-verified 2026-11-23, unit prefixes added at the mode-switch pass (briefed 2026-11-23 18:22; the report is undated).
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation), limit note on the duty factor.

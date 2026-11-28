@@ -1,6 +1,6 @@
 /** BGA breakout width — calculator definition (inputs, solve-for, report). DOM-free. */
 
-import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, type TableSpec, emptyReport } from '@/core/calc/types';
+import { type CalcDef, type CalcReport, type ErrorDetailItem, type GraphSpec, InputError, type ResultItem, type TableSpec, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_LEN_PCB } from '@/core/unitsets';
@@ -173,7 +173,7 @@ const fields: FieldSpec[] = [
         help: 'Which gap the traces-per-channel and width answers refer to. Both channels are always listed in the results.',
       },
       { kind: 'number', key: 'n', symbol: 'N', label: 'Traces per channel', integer: true, min: 0, max: 1000, solvable: true, help: 'Result by default (how many fit). Click ◎ on W or a diameter to make N the requirement instead.' },
-      len('w', 'W', 'Trace width', 0.005 * MM, 2 * MM, { solvable: true, help: 'Click ◎ for the widest trace that lets N traces through the channel.' }),
+      len('w', 'W', 'Trace width', 0.005 * MM, 3 * MM, { solvable: true, help: 'Click ◎ for the widest trace that lets N traces through the channel.' }),
       len('s', 's', 'Clearance', 0.005 * MM, 1 * MM, { help: 'Copper-to-copper spacing used for trace–trace and trace–land/via gaps.' }),
       { kind: 'number', key: 'rows', symbol: 'n_rows', label: 'Ball rows in the array', integer: true, min: 2, max: 80, help: 'Balls along one side of a full array (16 for a 16 × 16 BGA). Only used for the layer-count estimate.' },
     ],
@@ -183,28 +183,63 @@ const fields: FieldSpec[] = [
 const f = (m: number) => si(m, 'm', 3);
 const fmil = (m: number) => `${(m / 25.4e-6).toPrecision(3)} mil`;
 
+const LABEL: Record<string, string> = { p: 'Ball pitch', ball: 'Nominal ball diameter', dPad: 'Copper land diameter', dMask: 'Mask opening diameter', dVia: 'Via pad diameter', drill: 'Drill diameter', n: 'Traces per channel', w: 'Trace width', s: 'Clearance', rows: 'Ball rows in the array' };
+const WHY: Record<string, string> = {
+  p: 'The pitch is the centre-to-centre distance between balls, from the package drawing: 0.4–1.27 mm for most BGAs.',
+  ball: 'Enter the nominal ball diameter from the package drawing, such as 0.45 mm for a 0.8 mm pitch.',
+  dPad: 'The copper land is the pad each ball is soldered to, typically about 80 % of the ball diameter.',
+  dMask: 'The mask opening is the hole in the solder mask over each land: larger than the copper for NSMD lands, smaller for SMD.',
+  dVia: 'The via pad is the copper ring around each fan-out via, typically the drill plus 0.2–0.25 mm.',
+  drill: 'The drill is the finished hole of the fan-out vias, typically 0.2–0.25 mm (0.1 mm for laser microvias).',
+  w: 'This is the width of the traces routed between the lands or vias. Enter it from your design rules.',
+  s: 'This is the copper-to-copper clearance between a trace and a land, via pad or another trace. Enter it from your design rules.',
+};
+const need = (ok: boolean, msg: string, ...detail: ErrorDetailItem[]) => {
+  if (!ok) throw new InputError(msg, detail);
+};
+const CHANNEL = 'Traces escape between neighbouring lands (or via pads) through the gap the pitch leaves. N traces need room for themselves and a clearance on each side of each trace:';
+
 export function compute(st: BgaState): CalcReport {
-  for (const k of ['p', 'ball', 'dPad', 'dMask', 'dVia', 'drill', 'n', 'w', 's', 'rows'] as const) if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new Error(`${k} must be a finite number.`);
-  for (const k of ['p', 'ball', 'dMask', 'drill', 's'] as const) if (!(st[k] > 0)) throw new Error(`${k} must be > 0.`);
-  if (st.solveFor !== 'w' && !(st.w > 0)) throw new Error('Trace width must be > 0.');
-  if (st.solveFor !== 'dPad' && !(st.dPad > 0)) throw new Error('Land diameter must be > 0.');
-  if (st.solveFor !== 'dVia' && !(st.dVia > 0)) throw new Error('Via pad diameter must be > 0.');
-  if (st.solveFor !== 'dPad' && st.dPad >= st.p) throw new Error(`The lands overlap: a ${si(st.dPad, 'm', 3)} land on a ${si(st.p, 'm', 3)} pitch leaves no gap. Use a land smaller than the pitch.`);
-  if (st.solveFor !== 'dVia' && st.dVia >= st.p) throw new Error(`The via pads overlap: a ${si(st.dVia, 'm', 3)} pad on a ${si(st.p, 'm', 3)} pitch leaves no gap. Use a via pad smaller than the pitch.`);
+  for (const k of ['p', 'ball', 'dPad', 'dMask', 'dVia', 'drill', 'n', 'w', 's', 'rows'] as const) need(typeof st[k] === 'number' && Number.isFinite(st[k]), `${LABEL[k]} is not a number.`, `${LABEL[k]} needs a finite number, such as 0.4 (in the box’s unit).`);
+  for (const k of ['p', 'ball', 'dMask', 'drill', 's'] as const) need(st[k] > 0, `${LABEL[k]} must be more than 0.`, WHY[k]);
+  if (st.solveFor !== 'w') need(st.w > 0, 'Trace width must be more than 0.', WHY.w);
+  if (st.solveFor !== 'dPad') need(st.dPad > 0, 'Copper land diameter must be more than 0.', WHY.dPad);
+  if (st.solveFor !== 'dVia') need(st.dVia > 0, 'Via pad diameter must be more than 0.', WHY.dVia);
+  need(st.rows >= 1, 'Ball rows in the array must be 1 or more.', 'This is the number of ball rows across the package (a 20 × 20 array has 20). It sets how many rows deep the escape routing must reach.');
+  const overlap = (what: string, d: number) => [`Neighbouring ${what}s sit one pitch apart, centre to centre. A ${what} as wide as the pitch touches the next one, so there is no gap and the copper shorts.`, `To fix it, use a ${what} smaller than ${si(st.p, 'm', 3)} (for traces between them, smaller still: the gap must hold the traces and their clearances), or check the pitch. You entered ${si(d, 'm', 3)}.`];
+  if (st.solveFor !== 'dPad') need(st.dPad < st.p, `The copper lands (${si(st.dPad, 'm', 3)}) overlap: they must be smaller than the ball pitch (${si(st.p, 'm', 3)}).`, ...overlap('land', st.dPad));
+  if (st.solveFor !== 'dVia') need(st.dVia < st.p, `The via pads (${si(st.dVia, 'm', 3)}) overlap: they must be smaller than the ball pitch (${si(st.p, 'm', 3)}).`, ...overlap('via pad', st.dVia));
   const s: BgaState = { ...st };
   const n0 = Math.round(s.n);
   const chanName = s.channel === 'pads' ? 'between lands' : 'between vias';
 
   // ── solve
-  if (s.solveFor !== 'n' && n0 < 1) return noSol(s, `Enter at least N = 1 trace per channel to size ${s.solveFor === 'w' ? 'the width' : 'the diameter'} for.`);
+  const what = s.channel === 'pads' ? 'land' : 'via pad';
+  const solving = s.solveFor === 'w' ? 'the trace width' : s.solveFor === 'dPad' ? 'the land' : 'the via pad';
+  if (s.solveFor !== 'n' && n0 < 1)
+    return noSol(s, `Traces per channel must be at least 1 when solving for ${solving}.`, [`The page finds the largest ${s.solveFor === 'w' ? 'trace width' : what} that still lets N traces through each channel. With N = 0 nothing has to pass, so any size would do and there is no answer.`, 'Enter how many traces must pass between neighbouring lands or vias (1 or 2 is typical), or solve for the number of traces instead.']);
   if (s.solveFor === 'w') {
     const g = s.p - (s.channel === 'pads' ? s.dPad : s.dVia);
     const w = wMaxForN(g, s.s, n0);
-    if (!(w >= 0.005 * MM)) return noSol(s, `${n0} trace${n0 > 1 ? 's' : ''} ${chanName} ${n0 > 1 ? 'need' : 'needs'} a channel wider than ${(n0 + 1)} × s = ${f((n0 + 1) * s.s)} plus the trace${n0 > 1 ? 's' : ''}; the channel is ${f(g)}. Use fewer traces, a smaller clearance or a smaller ${s.channel === 'pads' ? 'land' : 'via pad'}.`);
+    if (!(w >= 0.005 * MM)) {
+      const sMax = (g - n0 * 0.005 * MM) / (n0 + 1);
+      return noSol(s, `${n0} trace${n0 > 1 ? 's' : ''} cannot fit ${chanName}: with ${n0 > 1 ? 'their' : 'its'} clearances ${n0 > 1 ? 'they need' : 'it needs'} more than the channel (${f(g)}) gives.`, [
+        CHANNEL,
+        { eq: `W = (p − D − (N + 1) × s) / N = (${f(g)} − ${n0 + 1} × ${f(s.s)}) / ${n0} = ${f(w)}` },
+        `A trace narrower than 5 µm cannot be made. To fix it, use fewer traces per channel, a smaller ${what}${sMax > 0 ? `, or a clearance below ${f(sMax)}` : ''}; or escape some rows on another layer.`,
+      ]);
+    }
     s.w = w;
   } else if (s.solveFor === 'dPad' || s.solveFor === 'dVia') {
     const d = dMaxForN(s.p, s.w, s.s, n0);
-    if (!(d >= 0.05 * MM)) return noSol(s, `${n0} trace${n0 > 1 ? 's' : ''} of ${f(s.w)} at ${f(s.s)} clearance already ${n0 > 1 ? 'take' : 'takes'} ${f(n0 * s.w + (n0 + 1) * s.s)} of the ${f(s.p)} pitch: no ${s.solveFor === 'dPad' ? 'land' : 'via pad'} is left. Use fewer or narrower traces.`);
+    if (!(d >= 0.05 * MM)) {
+      const nFit = Math.max(Math.floor((s.p - 0.05 * MM - s.s) / (s.w + s.s)), 0);
+      return noSol(s, `${n0} trace${n0 > 1 ? 's' : ''} of ${f(s.w)} with ${f(s.s)} clearance need${n0 > 1 ? '' : 's'} ${f(n0 * s.w + (n0 + 1) * s.s)} of the ${f(s.p)} pitch, leaving no room for a ${s.solveFor === 'dPad' ? 'land' : 'via pad'}.`, [
+        CHANNEL,
+        { eq: `D = p − N × W − (N + 1) × s = ${f(s.p)} − ${n0} × ${f(s.w)} − ${n0 + 1} × ${f(s.s)} = ${f(d)}` },
+        `The page needs a ${s.solveFor === 'dPad' ? 'land' : 'via pad'} of at least 50 µm. To fix it, use ${nFit > 0 ? `at most ${nFit} trace${nFit > 1 ? 's' : ''} per channel, ` : ''}narrower traces or a smaller clearance.`,
+      ]);
+    }
     s[s.solveFor] = d;
   }
 
@@ -274,8 +309,8 @@ export function compute(st: BgaState): CalcReport {
   return report;
 }
 
-function noSol(s: BgaState, error: string): CalcReport {
-  return { ...emptyReport(ID), ok: false, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' }, error };
+function noSol(s: BgaState, error: string, detail: ErrorDetailItem[]): CalcReport {
+  return failReport(ID, error, detail, { solveFor: s.solveFor });
 }
 
 /** Common trace/space classes and what each gets through the two channels. */
@@ -349,7 +384,7 @@ const wGrid = (s: BgaState) => Array.from({ length: 160 }, (_, i) => 0.02 * MM +
 
 export const def: CalcDef<BgaState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method: 'Channel arithmetic between round lands / via pads on the ball pitch: N = ⌊(p − D − s)/(W + s)⌋, W_max = (p − D − (N+1)s)/N, D_max = p − N·W − (N+1)s; N + 1 rows per signal layer (Intel AN 114 §1.3.4.1, Xilinx UG1099); dog-bone clearance p/√2 − (D_land + D_via)/2; land-to-ball ratio per IPC-7351B. Mask web, annular ring and minimum trace thresholds are labelled rules of thumb.',
   fields,
   defaults,

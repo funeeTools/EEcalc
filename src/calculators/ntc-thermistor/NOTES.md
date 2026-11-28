@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `sensor/ntc-thermistor` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-ntc-thermistor.test.ts`
+**Id:** `sensor/ntc-thermistor` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-ntc-thermistor.test.ts`
 
 ## Purpose and scope
 NTC R↔T conversion with the β model or Steinhart–Hart (A, B, C given, or fitted through three R–T points), voltage-divider and ADC readout, the best series resistor for a temperature range, and self-heating. It uses the manufacturer's table or the user's own calibration as truth; tolerance and thermal contact are theory notes only.
@@ -43,6 +43,8 @@ NTC R↔T conversion with the β model or Steinhart–Hart (A, B, C given, or fi
 - Diagram "R_T …" and "at … °C" labels overlapped in every state.
 - A very cold solved R showed "1e+6 MΩ".
 - Graph label "fit point 2" overlapped the operating-point label at T = 25 °C.
+- Error review (2026-11-28): a range far beyond the fields (T_hi = 1.5e14 °C, reachable only from code or an edited saved state) built an R–T table of ~10¹² rows and ran out of memory; the table step now scales with the range.
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-22, reviewed and fixed 2026-11-22 (C < 0 branch, labels, precision), circuit diagram 2026-11-22, mode-switch harness fixes 2026-11-23 (label overlap, GΩ unit, fit-point label).
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation), limit notes; guard: a temperature range far beyond the fields (API or saved state) no longer builds millions of R–T table rows.

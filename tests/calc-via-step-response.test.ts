@@ -135,9 +135,9 @@ describe('via step response — validity warnings', () => {
     expect(has({ tr: 40e-12, h: 3.2e-3, d: 0.35e-3, pad: 0.65e-3, Da: 1.4e-3, topology: 'tee' }, /overshoots/)).toBe(true);
     expect(has({ h: 0.4e-3, d: 0.3e-3, pad: 0.6e-3 }, /h\/d = .* < 2/)).toBe(true);
     expect(run({}).warnings).toEqual([]);
-    expect(run({ Da: 0.5e-3 }).error).toMatch(/must be larger than the pad/);
-    expect(run({ pad: 0.25e-3 }).error).toMatch(/must be larger than the drill/);
-    expect(run({ lForm: 'rosa', h: 0.1e-3, d: 0.3e-3, pad: 0.6e-3 }).error).toMatch(/too short for its drill/);
+    expect(run({ Da: 0.5e-3 }).error).toBe('The antipad (500 µm) must be larger than the pad (600 µm).');
+    expect(run({ pad: 0.25e-3 }).error).toBe('The pad (250 µm) must be larger than the drill (300 µm).');
+    expect(run({ lForm: 'rosa', h: 0.1e-3, d: 0.3e-3, pad: 0.6e-3 }).error).toBe('The via (100 µm long) is too short for its drill (300 µm).');
     // review R3: Johnson’s L reaches zero at h/d = 1/(4e); both forms share the h/d ≥ 0.7 floor, so a formula switch never errors
     expect(run({ h: 50e-6, d: 0.6e-3, pad: 0.8e-3, Da: 1.2e-3 }).error).toMatch(/too short for its drill/);
     expect(run({ h: 0.0921e-3, d: 1e-3, pad: 1.4e-3, Da: 2e-3 }).error).toMatch(/too short for its drill/);
@@ -216,4 +216,26 @@ describe('via step response — examples', () => {
     for (const ex of def.examples!) run(ex.state);
     expect((performance.now() - t0) / def.examples!.length).toBeLessThan(50);
   });
+});
+
+describe('via step response — errors (style guide §5b)', () => {
+  const cases: [Partial<StepState>, string][] = [
+    [{ Da: 0.5e-3 }, 'The antipad (500 µm) must be larger than the pad (600 µm).'],
+    [{ pad: 0.25e-3 }, 'The pad (250 µm) must be larger than the drill (300 µm).'],
+    [{ h: 0.1e-3 }, 'The via (100 µm long) is too short for its drill (300 µm).'],
+    [{ solveFor: 'Da', pad: 30e-3, d: 0.3e-3 }, 'The pad (30 mm) is too large for any antipad up to 20 mm.'],
+    [{ z0: 0 }, 'Line impedance must be more than 0.'],
+    [{ tr: 0 }, 'Input rise time must be more than 0.'],
+    [{ budget: -1 }, 'Slowdown budget must be more than 0.'],
+    [{ er: 0.5 }, 'Permittivity must be at least 1.'],
+    [{ h: NaN }, 'Via length is not a number.'],
+    [{ topology: 'x' as never }, 'Unknown lumped model "x".'],
+  ];
+  for (const [p, msg] of cases)
+    it(msg, () => {
+      const r = run(p);
+      expect(r.ok).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    });
 });

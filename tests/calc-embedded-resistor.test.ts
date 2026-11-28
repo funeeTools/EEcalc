@@ -240,7 +240,42 @@ describe('embedded resistor — validity limits', () => {
   it('no solution when the corners alone exceed the target', () => {
     const r = run({ solveFor: 'l', r: 50, nc: 10, mat: 'Custom', rs: 25 });
     expect(r.status?.text).toBe('NO SOLUTION');
-    expect(r.warnings[0]).toMatch(/corners alone/);
+    expect(r.ok).toBe(false);
+    expect(r.error).toBe('The 10 meander corners alone (140 Ω) give more than the target resistance (50 Ω).');
+    expect(r.errorDetail?.join(' ')).toMatch(/use at most 3 corners/);
+  });
+  it('every failure path gives the §5b short message and a Notes explanation', () => {
+    const cases: [Partial<ErState>, string][] = [
+      [{ rs: NaN }, 'Sheet resistance is not a number.'],
+      [{ solveFor: 'x' as any }, 'Unknown solve-for choice "x".'],
+      [{ tech: 'x' as any }, 'Unknown technology "x".'],
+      [{ mat: 'Custom', rs: 0 }, 'Sheet resistance must be more than 0.'],
+      [{ mat: 'Custom', pd: 0 }, 'Power density limit must be more than 0.'],
+      [{ p: 0 }, 'Power dissipated must be more than 0.'],
+      [{ mat: 'Custom', tol: 100 }, 'Sheet tolerance (100 %) must be from 0 to 100 %.'],
+      [{ etchP: -1e-6 }, 'Etch tolerance + cannot be negative.'],
+      [{ etchM: -1e-6 }, 'Etch tolerance − cannot be negative.'],
+      [{ ext: -1e-6 }, 'Termination overlap cannot be negative.'],
+      [{ solveFor: 'r', w: 0 }, 'Element width must be more than 0.'],
+      [{ solveFor: 'r', l: 0 }, 'Element length must be more than 0.'],
+      [{ solveFor: 'l', r: 0 }, 'Resistance must be more than 0.'],
+      [{ solveFor: 'l', r: 1e-3 }, 'The target resistance (1 mΩ) needs an element length of 20 nm, less than the 10 µm this page accepts.'],
+      [{ solveFor: 'l', r: 1e9 }, 'The target resistance (1 GΩ) needs an element length of 20 km, more than the 500 mm this page accepts.'],
+      [{ solveFor: 'w', r: 1e9 }, 'The target resistance (1 GΩ) needs an element width of 50 pm, less than the 10 µm this page accepts.'],
+      [{ solveFor: 'w', r: 1e-3 }, 'The target resistance (1 mΩ) needs an element width of 50 m, more than the 50 mm this page accepts.'],
+      [{ solveFor: 'r', w: 10e-6, l: 0.5, mat: 'Custom', rs: 1e6 }, 'The element gives 50 GΩ, more than the 1 GΩ this page accepts.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length, r.error).toBeGreaterThan(0);
+    }
+  });
+  it('regression: the fix for an element too short/narrow points the right way (it said "narrow" and "shorten")', () => {
+    expect(run({ solveFor: 'l', r: 1e-3 }).errorDetail?.join(' ')).toMatch(/use a wider element .* or a lower sheet resistance/);
+    expect(run({ solveFor: 'w', r: 1e9 }).errorDetail?.join(' ')).toMatch(/use a longer element .* or a higher sheet resistance/);
+    expect(run({ solveFor: 'w', r: 1e-3 }).errorDetail?.join(' ')).toMatch(/use a shorter element or a lower sheet resistance/);
   });
 });
 
@@ -256,6 +291,6 @@ describe('embedded resistor — examples and fuzz', () => {
   it('defaults raise no warnings', () => expect(run({}).warnings).toEqual([]));
   it('fuzz: 400 random states through runCompute', () => {
     const ok = fuzz(def, 400, 7373, {});
-    expect(ok).toBeGreaterThan(250);
+    expect(ok).toBeGreaterThan(180); // NO SOLUTION is ok: false since 0.1.1 (it was ok: true with a warning)
   });
 });

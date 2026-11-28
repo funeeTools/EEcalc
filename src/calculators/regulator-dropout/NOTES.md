@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `general/voltage-regulator-dropout` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-regulator-dropout.test.ts`
+**Id:** `general/voltage-regulator-dropout` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-regulator-dropout.test.ts`
 
 ## Purpose and scope
 Headroom check for a linear regulator: is the lowest instantaneous input (low line, ripple valley, or a battery at end of discharge) at least V_out + V_DO(I_out)? It also reports dissipation and efficiency. Thermal analysis stays on `power/ldo-thermal`; `ldoPower()` is imported read-only from there.
@@ -49,6 +49,8 @@ Headroom check for a linear regulator: is the lowest instantaneous input (low li
 - `liion-3v3` loaded as Chemistry "Custom" → sync fixed.
 - Lead-acid 2.15 V was the open-circuit value → 2.4 V charging.
 - Harness (builder): ◎ I_out on the fixed model, NaN in the drawing, two points at the same current, and the margin range were all fixed before review.
+- MOS-pass model with V_DO,1 = 0, solving I_out (`{solveFor: 'iout', vdo1: 0, vin: 5, vinTol: 0, margin: 0.5}`) said "less than the smallest dropout (0 V)"; the dropout never limits there → "even 100 A would keep the margin" (2026-11-28).
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: headroom margin with three dropout models, DC/ripple or battery source, solves for max load, max output, min supply and cut-off cell voltage.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: a 0 V dropout point solving for the load current said the input was below the zero-load dropout.

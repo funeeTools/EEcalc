@@ -1,6 +1,6 @@
 /** Maximum pad diameter — calculator definition (inputs, solve-for, report). DOM-free. */
 
-import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, type TableSpec, emptyReport, errorReport } from '@/core/calc/types';
+import { type CalcDef, type CalcReport, type ErrorDetailItem, type GraphSpec, type ResultItem, type TableSpec, InputError, emptyReport, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_LEN_PCB } from '@/core/unitsets';
@@ -74,8 +74,8 @@ export const defaults = (): MaxPadState => ({
 });
 
 /** Field limits, shared by the form and the solver's range checks. */
-/** Solvable ranges cover every answer the other fields allow (§5a): D, s and W can each approach the 20 mm pitch. */
-const LIM = { p: [0.1 * MM, 50 * MM], d: [0.02 * MM, 20 * MM], s: [5e-6, 20 * MM], w: [5e-6, 20 * MM] } as const;
+/** Solvable ranges cover every answer the other fields allow (§5a): D, s and W can each approach the 50 mm pitch. */
+const LIM = { p: [0.1 * MM, 50 * MM], d: [0.02 * MM, 50 * MM], s: [5e-6, 50 * MM], w: [5e-6, 50 * MM] } as const;
 
 const len = (key: string, symbol: string, label: string, lim: readonly [number, number], extra: Record<string, unknown> = {}): FieldSpec =>
   ({ kind: 'number', key, symbol, label, units: U_LEN_PCB, unitKey: `${key}Unit`, min: lim[0], max: lim[1], ...extra }) as FieldSpec;
@@ -128,15 +128,19 @@ const f = (m: number) => (m === 0 ? '0' : si(m, 'm', 4));
 const fmil = (m: number) => `${(m / 25.4e-6).toPrecision(3)} mil`;
 const um = (x: number) => (Math.abs(x) < 1e-3 ? `${(x * 1e6).toFixed(Math.abs(x) < 10e-6 ? 1 : 0)} µm` : f(x));
 
-function num(name: string, v: unknown, strict = true): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
-  if (strict ? !(v > 0) : !(v >= 0)) throw new Error(`${name} must be ${strict ? '> 0' : '≥ 0'}.`);
+function num(name: string, v: unknown, strict = true, why = ''): number {
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 0.2 mm or 8 mil.`]);
+  if (strict ? !(v > 0) : !(v >= 0)) throw new InputError(strict ? `${name} must be more than 0.` : `${name} cannot be negative.`, [why || `${name} is a physical size on the board, so it must be ${strict ? 'more than 0' : '0 or more'}.`]);
   return v;
 }
 
-function noSol(s: MaxPadState, error: string): CalcReport {
-  return { ...emptyReport(ID), ok: false, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' }, error };
+/** No answer for these (valid) inputs: short message + Notes explanation (style guide §5b). */
+function noSol(s: MaxPadState, error: string, detail: ErrorDetailItem[]): CalcReport {
+  return failReport(ID, error, detail, { solveFor: s.solveFor });
 }
+
+const BUDGET = 'Along the line between two pad centres, the pitch is shared out: half a pad, a clearance, each trace with a clearance after it, and half the other pad. Every term takes its share, so they must add up to the pitch:';
+const BUDGET_EQ = { eq: 'P = D + N × W + (N + 1) × s' };
 
 const inRange = (k: keyof typeof LIM, v: number) => v >= LIM[k][0] * (1 - 1e-9) && v <= LIM[k][1] * (1 + 1e-9);
 
@@ -164,41 +168,90 @@ export function holeMin(s: MaxPadState) {
 function run(st: MaxPadState): CalcReport {
   const s: MaxPadState = { ...st };
   const k = s.solveFor;
-  if (!['d', 'p', 's', 'w'].includes(k)) throw new Error('solveFor must be d, p, s or w.');
-  if (!['smd', 'pth'].includes(s.padType)) throw new Error('Unknown pad type.');
-  if (!REQ_OPTIONS.some((o) => o.value === s.req)) throw new Error('Unknown ring requirement.');
-  const n = Math.round(num('Traces between pads', s.n, false));
+  if (!['d', 'p', 's', 'w'].includes(k)) throw new InputError(`Unknown solve-for choice "${String(k)}".`, ['Click ◎ beside the pad diameter, the pitch, the clearance or the trace width to choose what to solve for.']);
+  if (!['smd', 'pth'].includes(s.padType)) throw new InputError(`Unknown pad type "${String(s.padType)}".`, ['Choose a surface (SMD) land or a plated through-hole.']);
+  if (!REQ_OPTIONS.some((o) => o.value === s.req)) throw new InputError(`Unknown ring requirement "${String(s.req)}".`, ['Choose one of the IPC-6012 ring requirements from the list.']);
+  const n = Math.round(num('Traces between pads', s.n, false, 'N counts the traces routed through the gap: 0 for pad-to-pad clearance only, 1, 2, 3 …'));
   s.n = n;
-  if (k !== 'p') num('Pitch', s.p);
-  if (k !== 'd') num('Pad diameter', s.d);
-  if (k !== 's') num('Clearance', s.s);
-  if (k !== 'w' && n > 0) num('Trace width', s.w);
-  num('Mask expansion', s.maskExp, false);
+  if (k !== 'p') num('Pitch', s.p, true, 'The pitch is the centre-to-centre distance of the two pads (2.54 mm, 1.27 mm, 0.8 mm …).');
+  if (k !== 'd') num('Pad diameter', s.d, true, 'A pad of zero diameter has no copper to solder to.');
+  if (k !== 's') num('Clearance', s.s, true, 'With zero clearance the pad and the trace would touch, a short circuit. Use the fab’s minimum spacing, such as 0.1 mm.');
+  if (k !== 'w' && n > 0) num('Trace width', s.w, true, 'A trace of zero width is not a trace. Enter its width, or set the traces between pads to 0.');
+  num('Mask expansion', s.maskExp, false, 'The mask expansion is how much larger the solder-mask opening is than the pad on each side, typically 0.05 mm. Use 0 for an opening the size of the pad.');
   if (s.padType === 'pth') {
-    num('Finished hole', s.fhs);
-    num('Hole tolerance', s.tol, false);
-    num('Drill allowance', s.allow, false);
-    num('Fab allowance', s.c, false);
+    num('Finished hole', s.fhs, true, 'A plated hole needs a diameter: the finished size after plating, from the component lead plus clearance.');
+    num('Hole tolerance (+)', s.tol, false, 'The hole tolerance is how much larger than nominal the finished hole may come out, such as 0.08 mm.');
+    num('Drill allowance', s.allow, false, 'The drill allowance is how much larger the drill is than the finished hole, to leave room for plating, such as 0.1 mm.');
+    num('Fab allowance', s.c, false, 'The fabrication allowance covers drill wander and layer misregistration (IPC-2221B level A/B/C).');
   }
   const wn = n > 0 ? s.w : 0; // conductors only count when there are some
 
+  const traces = n > 0 ? `${n} trace${n > 1 ? 's' : ''} of ${f(s.w)} and ` : '';
+  const clears = `${n + 1} clearance${n ? 's' : ''} of ${f(s.s)}`;
   if (k === 'd') {
     const d = dMaxForN(s.p, wn, s.s, n);
-    if (!inRange('d', d)) return noSol(s, `${n > 0 ? `${n} trace${n > 1 ? 's' : ''} of ${f(s.w)} and ` : ''}${n + 1} clearance${n ? 's' : ''} of ${f(s.s)} take ${f(n * wn + (n + 1) * s.s)} of the ${f(s.p)} pitch, leaving ${d > 0 ? f(d) : 'nothing'} for the pad. Use fewer or narrower traces, a smaller clearance or a larger pitch.`);
+    if (!inRange('d', d)) {
+      const used = n * wn + (n + 1) * s.s;
+      if (d > 0)
+        return noSol(s, `The pad could be ${f(d)}, larger than the ${f(LIM.d[1])} this page accepts.`, [BUDGET, BUDGET_EQ, `${traces}${clears} take ${f(used)} of the ${f(s.p)} pitch, leaving ${f(d)} for the pad, beyond any real land. Check the pitch and its unit.`]);
+      return noSol(s, `The ${traces}${clears} fill the pitch (${f(s.p)}), leaving ${d > 0 ? f(d) : 'nothing'} for the pad.`, [
+        BUDGET,
+        { eq: `D = P − N × W − (N + 1) × s = ${f(s.p)} − ${f(used)} = ${f(d)}` },
+        `Even the smallest pad this page accepts (${f(LIM.d[0])}) does not fit. To fix it, use fewer or narrower traces, a smaller clearance, or a pitch of at least ${f(used + LIM.d[0])}.`,
+      ]);
+    }
     s.d = d;
   } else if (k === 'p') {
     const p = pitchFor(s.d, wn, s.s, n);
-    if (!inRange('p', p)) return noSol(s, `The pitch would be ${f(p)}, outside the 0.1–50 mm field range.`);
+    if (!inRange('p', p)) {
+      const big = p > LIM.p[1];
+      return noSol(s, `The pitch would be ${f(p)}, ${big ? 'more' : 'less'} than the ${f(big ? LIM.p[1] : LIM.p[0])} this page accepts.`, [
+        BUDGET,
+        { eq: `P = ${f(s.d)} + ${n} × ${f(wn)} + ${n + 1} × ${f(s.s)} = ${f(p)}` },
+        big ? 'A pitch this large is not a pad grid. Check the pad, trace and clearance values and their units.' : 'A pitch this small is below any real component grid. Check the pad, trace and clearance values and their units.',
+      ]);
+    }
     s.p = p;
   } else if (k === 's') {
     const c = clearanceFor(s.p, s.d, wn, n);
-    if (!inRange('s', c)) return noSol(s, c <= 0 ? `The ${f(s.d)} pad${n ? ` and ${n} × ${f(s.w)} of trace` : ''} already fill the ${f(s.p)} pitch: no clearance is left. Use a smaller pad, fewer or narrower traces, or a larger pitch.` : `The clearance would be ${f(c)}, outside the field range.`);
+    if (!inRange('s', c)) {
+      if (c <= 0)
+        return noSol(s, `The pad (${f(s.d)})${n ? ` and ${n === 1 ? 'the trace' : `the ${n} traces`}` : ''} already fill the pitch (${f(s.p)}), leaving no room for a clearance.`, [
+          BUDGET,
+          { eq: `s = (P − D − N × W) / (N + 1) = (${f(s.p)} − ${f(s.d)} − ${f(n * wn)}) / ${n + 1} = ${f(c)}` },
+          `To fix it, use a pad below ${f(s.p - n * wn)}${n ? ', fewer or narrower traces' : ''}, or a larger pitch.`,
+        ]);
+      const big = c > LIM.s[1];
+      return noSol(s, `The clearance would be ${f(c)}, ${big ? 'more' : 'less'} than the ${f(big ? LIM.s[1] : LIM.s[0])} this page accepts.`, [
+        BUDGET,
+        { eq: `s = (P − D − N × W) / (N + 1) = ${f(c)}` },
+        big ? 'Check the pitch and its unit.' : `A clearance under ${f(LIM.s[0])} cannot be etched: the pad and the traces would short. Use a smaller pad, fewer or narrower traces, or a larger pitch.`,
+      ]);
+    }
     s.s = c;
   } else {
-    if (n < 1) return noSol(s, 'Enter at least N = 1 trace between the pads to size its width.');
+    if (n < 1)
+      return noSol(s, 'Traces between pads must be at least 1 to solve for the trace width.', ['With no trace between the pads there is no trace width to size; the gap is then pad-to-pad clearance only.', 'To fix it, set the traces between pads to 1 or more, or solve for the pad diameter, the pitch or the clearance instead.']);
     const w = wMaxForN(s.p - s.d, s.s, n);
-    if (s.d >= s.p) return noSol(s, `${f(s.d)} pads on a ${f(s.p)} pitch overlap: no trace fits between them. Use a smaller pad or a larger pitch.`);
-    if (!inRange('w', w)) return noSol(s, w <= 0 ? `${n + 1} clearances of ${f(s.s)} need ${f((n + 1) * s.s)}, but the gap between ${f(s.d)} pads on a ${f(s.p)} pitch is ${f(s.p - s.d)}: no trace fits. Use a smaller pad or clearance, or a larger pitch.` : `The trace would be ${f(w)}, outside the field range.`);
+    if (s.d >= s.p)
+      return noSol(s, `The pads (${f(s.d)}) are as wide as the pitch (${f(s.p)}) or wider, so they overlap.`, [
+        'Two pads whose diameter is at least their centre-to-centre pitch touch or overlap, so there is no gap for a trace at all.',
+        `To fix it, use a pad below ${f(s.p - (n + 1) * s.s)} or a larger pitch.`,
+      ]);
+    if (!inRange('w', w)) {
+      if (w <= 0)
+        return noSol(s, `The ${clears} need ${f((n + 1) * s.s)}, more than the gap between the pads (${f(s.p - s.d)}).`, [
+          BUDGET,
+          { eq: `W = (P − D − (N + 1) × s) / N = (${f(s.p - s.d)} − ${f((n + 1) * s.s)}) / ${n} = ${f(w)}` },
+          `The clearances alone fill the gap, so no trace fits. To fix it, use a pad below ${f(s.p - (n + 1) * s.s - n * LIM.w[0])}, a smaller clearance, fewer traces, or a larger pitch.`,
+        ]);
+      const big = w > LIM.w[1];
+      return noSol(s, `The trace would be ${f(w)}, ${big ? 'more' : 'less'} than the ${f(big ? LIM.w[1] : LIM.w[0])} this page accepts.`, [
+        BUDGET,
+        { eq: `W = (P − D − (N + 1) × s) / N = ${f(w)}` },
+        big ? 'Check the pitch and its unit.' : `A trace under ${f(LIM.w[0])} cannot be etched. Use a smaller pad or clearance, fewer traces, or a larger pitch.`,
+      ]);
+    }
     s.w = w;
   }
   return report(s);
@@ -344,7 +397,7 @@ function graphs(s: MaxPadState, dMin: number | null): GraphSpec[] {
 
 export const def: CalcDef<MaxPadState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Channel arithmetic on the line between pad centres: D_max = p − N·W − (N+1)·s, solved in closed form for p, s or W (the BGA channel model of Intel AN 114 §1.3.4.1 / Xilinx UG1099, imported from the BGA breakout page; checked against TI SPRAA99C Fig. 2-4). Plated holes: minimum land D_min = a + 2b + c (IPC-2221B §9.1.1, Tables 9-1/9-2) with the IPC-6012 class breakout rules, imported from the padstack page. Mask-web and fab-limit thresholds are labelled rules of thumb.',
   fields,

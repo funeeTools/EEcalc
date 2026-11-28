@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/padstack-annular-ring` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-annular-ring.test.ts`
+**Id:** `pcb/padstack-annular-ring` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-annular-ring.test.ts`
 
 ## Purpose and scope
 Minimum pad (land) diameter for a plated hole, or the largest hole a pad accepts, against an IPC-2221 or IPC-6012 requirement, with the worst-case drill position. Solve options: pad/minimum ratio (analysis), smallest pad, largest finished hole. A class table judges the same padstack against every requirement.
@@ -38,3 +38,4 @@ Not covered: unsupported (non-plated) holes, microvia lands, pad sizing from the
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-24, reviewed and fixed 2026-11-24 (solve-switch target, label layout).
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).

@@ -1,7 +1,7 @@
 /** Audio power amplifier gain — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport, type ErrorDetailItem } from '@/core/calc/types';
 import { nearestE } from '@/core/eseries';
 import type { FieldSpec, NumberField } from '@/core/form/form';
 import { si } from '@/core/units';
@@ -160,9 +160,12 @@ const fR = (r: number, d = 3) => si(r, 'Ω', d);
 const fDb = (x: number, d = 2, u = 'dB') => `${x < 0 ? '−' : ''}${Math.abs(x).toFixed(d)} ${u}`;
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 100, 8 or 1.23.`]);
   return v;
 }
+const OUT_EQ = { eq: 'V_out = A_v × V_in,  P_out = V_out² / R_L' };
+const OUT = 'The amplifier multiplies the input voltage by its gain, and the speaker turns the output voltage into power:';
+const notNegative = (name: string, why: string) => new InputError(`${name} cannot be negative.`, [why]);
 
 const TOPO: Record<Topology, string> = { se: 'single-ended', btl: 'bridge (BTL)' };
 
@@ -176,28 +179,31 @@ export function compute(st: AmpState): CalcReport {
 
 function run(st: AmpState): CalcReport {
   const s: AmpState = { ...st };
-  if (!['gain', 'pout', 'vin'].includes(s.solveFor)) throw new Error(`Unknown solve-for key "${String(s.solveFor)}".`);
-  const r = finite('Load impedance', s.rl);
-  if (!(r > 0)) throw new Error('Load impedance must be > 0.');
+  if (!['gain', 'pout', 'vin'].includes(s.solveFor)) throw new InputError(`Unknown solve-for choice "${String(s.solveFor)}".`, ['Click ◎ beside the rated power, the sensitivity or the gain to choose what to solve for.']);
+  const r = finite('Load', s.rl);
+  if (!(r > 0)) throw new InputError('Load must be more than 0.', ['The load is the speaker\'s nominal impedance: 4 Ω, 8 Ω or 16 Ω for most speakers. A 0 Ω load is a short circuit across the output, which would draw unlimited current.']);
   const topo: Topology = s.topology === 'btl' ? 'btl' : 'se';
   const sup: Supply = s.supply === 'single' ? 'single' : 'split';
   const vdrop = finite('Dropout', s.vdrop);
   const reg = finite('Regulation', s.reg) / 100;
   const hl = finite('High-line allowance', s.highLine) / 100;
   const cfDb = finite('Crest factor', s.cf);
-  const rf = finite('R_f', s.rf);
-  if (vdrop < 0 || reg < 0 || hl < 0 || cfDb < 0) throw new Error('Dropout, regulation, high line and crest factor must be ≥ 0.');
-  if (!(rf > 0)) throw new Error('R_f must be > 0.');
+  const rf = finite('Feedback resistor', s.rf);
+  if (vdrop < 0) throw notNegative('Dropout', 'The dropout is how far the output\'s peak swing stays below the supply rail, so it is 0 V or more: about 4 V for an LM3886, a few tenths of a volt for a class-D bridge.');
+  if (reg < 0) throw notNegative('Regulation', 'Regulation is how far an unregulated supply rises when the load is removed, so it is 0 % or more: 0 % for a regulated supply, 10–20 % for a transformer and rectifier.');
+  if (hl < 0) throw notNegative('High line', 'The high-line allowance is how far the mains may rise above nominal, so it is 0 % or more; 10 % is usual.');
+  if (cfDb < 0) throw notNegative('Crest factor', 'The crest factor is the ratio of a signal\'s peak to its rms value, and a peak is never below the rms, so it is 0 dB or more: 3.01 dB for a sine, 8–20 dB for music.');
+  if (!(rf > 0)) throw new InputError('Feedback resistor must be more than 0.', ['The feedback resistor is the top resistor of the gain network; the bottom one follows from the gain. With 0 Ω the stage is a follower with a gain of 1. Values of 10–100 kΩ are usual.']);
 
   // ── read the typed forms
   const vinIn = () => {
     const v = s.vinAs === 'dbu' ? dbuToV(finite('Sensitivity (dBu)', s.vinDbu)) : s.vinAs === 'dbv' ? dbvToV(finite('Sensitivity (dBV)', s.vinDbv)) : finite('Sensitivity', s.vin);
-    if (!(v > 0)) throw new Error('Input sensitivity must be > 0 V.');
+    if (!(v > 0)) throw new InputError('Sensitivity must be more than 0.', ['The sensitivity is the input level that drives the amplifier to its rated power. With no input there is no output: +4 dBu (1.23 V) is professional line level, −10 dBV (0.316 V) consumer.']);
     return v;
   };
   const gainIn = () => {
     const a = s.gainAs === 'db' ? 10 ** (finite('Gain (dB)', s.gainDb) / 20) : finite('Gain', s.gain);
-    if (!(a > 0)) throw new Error('Voltage gain must be > 0.');
+    if (!(a > 0)) throw new InputError('Gain must be more than 0.', [OUT, OUT_EQ, 'With no gain there is no output. Power amplifiers usually have 26–32 dB (20–40 V/V).']);
     return a;
   };
 
@@ -206,14 +212,14 @@ function run(st: AmpState): CalcReport {
   let a: number;
   let p: number;
   if (s.solveFor === 'gain') {
-    p = finite('Output power', s.pout);
+    p = finite('Rated power', s.pout);
     vin = vinIn();
-    if (!(p > 0)) throw new Error('Output power must be > 0.');
+    if (!(p > 0)) throw new InputError('Rated power must be more than 0.', [OUT, OUT_EQ, 'With no output power no gain is needed for any input. Enter the amplifier\'s continuous (sine) rating.']);
     a = Math.sqrt(p * r) / vin;
   } else if (s.solveFor === 'vin') {
-    p = finite('Output power', s.pout);
+    p = finite('Rated power', s.pout);
     a = gainIn();
-    if (!(p > 0)) throw new Error('Output power must be > 0.');
+    if (!(p > 0)) throw new InputError('Rated power must be more than 0.', [OUT, OUT_EQ, 'With no output power the sensitivity would be 0 V, which is no input at all. Enter the amplifier\'s continuous (sine) rating.']);
     vin = Math.sqrt(p * r) / a;
   } else {
     vin = vinIn();
@@ -235,7 +241,7 @@ function run(st: AmpState): CalcReport {
   const spanMax = rl.span * (1 + reg) * (1 + hl);
   const railText = (v: number) => (sup === 'split' ? `±${fV(v, 3)}` : fV(v, 3));
   const vsup = s.vsup == null ? null : finite('Available rail', s.vsup);
-  if (vsup != null && !(vsup > 0)) throw new Error('Available rail must be > 0 V (leave it blank if not given).');
+  if (vsup != null && !(vsup > 0)) throw new InputError('Available rail must be more than 0.', ['The available rail is the supply voltage you actually have, under load. With 0 V the amplifier has nothing to swing from. Leave the box blank if you do not know it.']);
   const avail = vsup != null ? maxCleanPower(vsup, vdrop, r, topo, sup) : null;
   // Supply-side figures use the rails actually present: the available rail when given (driven up to the
   // smaller of the rated swing and its clip level), otherwise the required loaded rails.
@@ -359,7 +365,7 @@ function run(st: AmpState): CalcReport {
   report.details = { ...op, pAvail: avail?.p ?? null, aHalf, rgExact, rgStd, aStd, veff: rl.veff, rail: rl.rail, railIdle, railMax, span: rl.span, ps, pdMax: pdMax.pd, eta, pProg, vinProg, topology: topo, supply: sup };
   report.graphs = graphs(s, op.vpk, a, r, p, cfLin, rl.rail, sup, vdrop, topo, spanUsed, vpClip, railsUsed, avail?.p ?? null);
   const outside = solvedOutOfRange(fields, report.results);
-  if (outside) return { ...emptyReport(ID), ok: false, error: outside, solveFor: s.solveFor, status: { text: 'OUT OF RANGE', tone: 'fail' } };
+  if (outside) return failReport(ID, outside.msg, outside.detail, { solveFor: s.solveFor, status: 'OUT OF RANGE' });
   return report;
 }
 
@@ -453,7 +459,7 @@ function graphs(s: AmpState, vpk: number, a: number, r: number, p: number, cf: n
 
 const knownForms = <T extends string>(name: string, ok: readonly T[]) => (raw: unknown): T => {
   const v = String(raw) as T;
-  if (!ok.includes(v)) throw new Error(`${name} must be one of ${ok.map((o) => JSON.stringify(o)).join(', ')}`);
+  if (!ok.includes(v)) throw new InputError(`${name} must be one of ${ok.map((o) => JSON.stringify(o)).join(', ')}.`, [`${name} chooses how the value is entered; it accepts only ${ok.map((o) => JSON.stringify(o)).join(', ')}.`]);
   return v;
 };
 
@@ -461,7 +467,8 @@ const knownForms = <T extends string>(name: string, ok: readonly T[]) => (raw: u
  * A solved value is written back into its input box, so it must respect that field's min/max.
  * Returns a message naming the first solved result outside its field's range, or null.
  */
-function solvedOutOfRange(spec: FieldSpec[], results: ResultItem[]): string | null {
+const SOLVED_NAME: Record<string, string> = { gain: 'gain', gainDb: 'gain', vin: 'sensitivity', vinDbu: 'sensitivity', vinDbv: 'sensitivity', pout: 'rated power' };
+function solvedOutOfRange(spec: FieldSpec[], results: ResultItem[]): { msg: string; detail: ErrorDetailItem[] } | null {
   const find = (fs: FieldSpec[], key: string): NumberField | null => {
     for (const f of fs) {
       if (f.kind === 'number' && f.key === key) return f;
@@ -480,8 +487,18 @@ function solvedOutOfRange(spec: FieldSpec[], results: ResultItem[]): string | nu
     const lo = f.min ?? -Infinity;
     const hi = f.max ?? Infinity;
     if (!Number.isFinite(r.value) || r.value < lo - tol(lo) || r.value > hi + tol(hi)) {
-      const shown = r.display.trim();
-      return `The computed ${f.symbol ?? f.label} = ${shown} is outside the range its input accepts (${fmtLim(f, lo)} … ${fmtLim(f, hi)}), so it is not a usable design. Change the target or the other inputs.`;
+      const shown = Number.isFinite(r.value) ? r.display.trim() : r.value > 0 ? 'infinite' : 'minus infinity';
+      const name = SOLVED_NAME[r.key] ?? f.label.toLowerCase();
+      const high = !(r.value < lo - tol(lo));
+      return {
+        msg: `The ${name} would have to be ${shown}, ${high ? 'more than the largest' : 'less than the smallest'} value this calculator accepts (${fmtLim(f, high ? hi : lo)}).`,
+        detail: [
+          OUT,
+          OUT_EQ,
+          `The other inputs ask for a ${name} of ${shown}, outside the ${fmtLim(f, lo)} to ${fmtLim(f, hi)} its box accepts, which covers every practical amplifier.`,
+          'An answer this far out usually means one input is off by a large factor: mW typed as W, mV as V, or a gain in V/V typed as dB. Check the inputs, or click ◎ on another one to solve for that instead.',
+        ],
+      };
     }
   }
   return null;
@@ -498,7 +515,7 @@ function fmtLim(f: NumberField, v: number): string {
 
 export const def: CalcDef<AmpState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Sine rating V_out = √(P·R_L), V_pk = √2·V_out, A_v = V_out/V_in, rail = (V_pk + V_od)(1 + regulation)(1 + high line) after the LM3886 datasheet design procedure (TI SNAS091C, eq. 7–10), extended to BTL and single supply; ideal class-B supply power and dissipation from Sedra & Smith, Microelectronic Circuits §12.3; speaker impedance minimum 0.8 × rated per IEC 60268-5.',
   fields,

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { def, type CtlState } from '@/calculators/critical-trace-length/def';
 import { bw35, criticalLength, kneeFreq } from '@/calculators/critical-trace-length/model';
-import { runCompute } from '@/core/calc/page';
+import { normalizeState, runCompute } from '@/core/calc/page';
 import type { CalcReport } from '@/core/calc/types';
+import { errorReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 
 const res = (r: CalcReport, k: string) => r.results.find((x) => x.key === k)?.value as number;
@@ -144,5 +145,40 @@ describe('critical trace length — examples', () => {
     expect((performance.now() - t0) / def.examples!.length).toBeLessThan(50);
     expect(run(def.examples!.find((e) => e.id === 'hc-5ns')!.state).status?.text).toBe('LUMPED');
     expect(run(def.examples!.find((e) => e.id === 'lvcmos-80mm')!.state).status?.text).toBe('TRANSMISSION LINE');
+  });
+});
+
+describe('critical trace length — error messages (style guide §5b)', () => {
+  const r = (p: Record<string, unknown>) => {
+    try {
+      return def.compute({ ...def.defaults(), ...p } as any);
+    } catch (e) {
+      return errorReport(def.id, e);
+    }
+  };
+  const err = (p: Record<string, unknown>, msg: string) => {
+    const x = r(p);
+    expect(x.ok, msg).toBe(false);
+    expect(x.error).toBe(msg);
+    expect(x.errorDetail?.length, msg).toBeGreaterThan(0);
+  };
+  it('every failure path has a short message and an explanation', () => {
+    err({ k: NaN }, 'Criterion is not a number.');
+    err({ k: 0 }, 'Criterion must be more than 0.');
+    err({ er: 0.5 }, 'Permittivity (0.5) must be at least 1.');
+    err({ topo: 'custom', eeff: 0.5 }, 'Effective permittivity (0.5) must be at least 1.');
+    err({ topo: 'microstrip', w: 0 }, 'Trace width must be more than 0.');
+    err({ topo: 'microstrip', h: 0 }, 'Height to plane must be more than 0.');
+    err({ topo: 'microstrip', t: -1e-6 }, 'Copper thickness cannot be negative.');
+    err({ solveFor: 'len', tr: 0 }, 'Rise time must be more than 0.');
+    err({ solveFor: 'tr', len: 0 }, 'Trace length must be more than 0.');
+    err({ solveFor: 'len', ratio: 0 }, 'Length / critical length must be more than 0.');
+    err({ solveFor: 'tr', len: 1e-7 }, 'The rise time would have to be 3.505 fs, less than this page accepts (100 fs).');
+    err({ solveFor: 'len', ratio: 1e12, tr: 1e-5 }, 'The trace length would have to be 285.3 Tm, more than this page accepts (100 km).');
+  });
+  it('regression 0.1.1: a slow edge on a short trace analyses (ratio 8.8e-5 was "outside the field range")', () => {
+    const x = runCompute(def, normalizeState(def, { ...def.defaults(), solveFor: 'ratio', tr: 1e-5 }));
+    expect(x.ok).toBe(true);
+    expect(x.results.find((y) => y.key === 'ratio')!.value).toBeLessThan(1e-4);
   });
 });

@@ -9,6 +9,7 @@
  * Self-heating: P = V_S²·R/(R + R_S)², ΔT = P/δ (δ = dissipation constant, IEC 60539-1).
  */
 
+import { InputError } from '@/core/calc/types';
 import { brent } from '@/core/calc/solve';
 
 export const K0 = 273.15;
@@ -97,7 +98,7 @@ export function shModel(k: ShCoef): Ntc {
 export function fitSH(pts: { r: number; tK: number }[]): ShCoef {
   const [l1, l2, l3] = pts.map((p) => Math.log(p.r));
   const [y1, y2, y3] = pts.map((p) => 1 / p.tK);
-  if (l1 === l2 || l1 === l3 || l2 === l3) throw new Error('The three fit points need three different resistances.');
+  if (l1 === l2 || l1 === l3 || l2 === l3) throw new InputError('The three fit points need three different resistances.', ['The three points fix the three Steinhart–Hart coefficients, so they must be three different points of the curve, each with its own resistance and temperature.']);
   const g2 = (y2 - y1) / (l2 - l1);
   const g3 = (y3 - y1) / (l3 - l1);
   const c = ((g3 - g2) / (l3 - l2)) / (l1 + l2 + l3);

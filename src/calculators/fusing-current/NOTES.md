@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/fusing-current` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-fusing-current.test.ts`
+**Id:** `pcb/fusing-current` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-fusing-current.test.ts`
 
 ## Purpose and scope
 Current that melts a PCB trace or a bare copper wire in a given time, the time to fuse at a given current, or the width or wire diameter that fuses. Solve options: I, t (state key `dur`), W, d. Optional limit temperature (e.g. 300 °C for laminate damage).
@@ -41,6 +41,8 @@ Not covered: steady-state heating (`pcb/trace-width-current`), cooling into the 
 - Over-etched trace (narrower than 2T/EF) was a high harness error → now a continuous ridge with a warning.
 - Solved width/diameter in mil/in showed an unreadable value → readable imperial unit fitting.
 - Wrong or unconfirmed citations (IPC-2152 App. A, book ch. 10) → removed.
+- 2026-11-28 (error-format pass): solve W with I = 1 µA, t = 100 ms advised "a shorter-lived fault", which needs more current, not less → "allow a longer pulse".
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-24, reviewed and fixed 2026-11-24 (T_m cap, citations, readable units).
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); NO SOLUTION is now an error (ok: false) instead of a result with a warning; bug: a current too small to fuse the thinnest trace suggested "a shorter-lived fault".

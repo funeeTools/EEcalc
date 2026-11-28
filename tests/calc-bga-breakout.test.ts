@@ -87,8 +87,9 @@ describe('BGA breakout — settings and validity', () => {
   it('lands or via pads as wide as the pitch are an input error that says they overlap', () => {
     const r = runCompute(def, state({ dPad: 0.8 * MM }));
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/The lands overlap/);
-    expect(runCompute(def, state({ dVia: 0.9 * MM })).error).toMatch(/The via pads overlap/);
+    expect(r.error).toBe('The copper lands (800 µm) overlap: they must be smaller than the ball pitch (800 µm).');
+    expect(r.errorDetail?.length).toBeGreaterThan(0);
+    expect(runCompute(def, state({ dVia: 0.9 * MM })).error).toBe('The via pads (900 µm) overlap: they must be smaller than the ball pitch (800 µm).');
   });
   it('a preset switch while solving W goes back to the analysis of the new package', () => {
     const st = state({ solveFor: 'w', n: 2 });
@@ -131,5 +132,38 @@ describe('BGA breakout — examples and fuzz', () => {
       expect(again.results.map((x) => x.value)).toEqual(r.results.map((x) => x.value));
     }
     expect(ok).toBeGreaterThan(150);
+  });
+});
+
+describe('BGA breakout — error messages (style guide §5b)', () => {
+  const err = (p: Partial<BgaState>, msg: string) => {
+    const r = runCompute(def, state(p));
+    expect(r.ok, msg).toBe(false);
+    expect(r.error).toBe(msg);
+    expect(r.errorDetail?.length, msg).toBeGreaterThan(0);
+  };
+  it('every failure path has a short message and an explanation', () => {
+    err({ p: NaN }, 'Ball pitch is not a number.');
+    err({ p: 0 }, 'Ball pitch must be more than 0.');
+    err({ ball: 0 }, 'Nominal ball diameter must be more than 0.');
+    err({ dMask: 0 }, 'Mask opening diameter must be more than 0.');
+    err({ drill: 0 }, 'Drill diameter must be more than 0.');
+    err({ s: 0 }, 'Clearance must be more than 0.');
+    err({ solveFor: 'n', w: 0 }, 'Trace width must be more than 0.');
+    err({ dPad: 0 }, 'Copper land diameter must be more than 0.');
+    err({ dVia: 0 }, 'Via pad diameter must be more than 0.');
+    err({ rows: 0 }, 'Ball rows in the array must be 1 or more.');
+    // the page's sync raises N = 0 to 1 before computing; the API can still send it to compute directly
+    expect(def.compute(state({ solveFor: 'w', n: 0 })).error).toBe('Traces per channel must be at least 1 when solving for the trace width.');
+    err({ solveFor: 'w', n: 4 }, '4 traces cannot fit between lands: with their clearances they need more than the channel (450 µm) gives.');
+    err({ solveFor: 'dPad', n: 4 }, '4 traces of 100 µm with 100 µm clearance need 900 µm of the 800 µm pitch, leaving no room for a land.');
+  });
+});
+
+describe('BGA breakout — regressions 0.1.1', () => {
+  it('one trace on a 3 mm pitch solves to its real width (2.45 mm was refused: the field stopped at 2 mm)', () => {
+    const r = runCompute(def, state({ solveFor: 'w', n: 1, p: 3 * MM }));
+    expect(r.ok, r.error).toBe(true);
+    expect(r.results.find((x) => x.key === 'w')!.value).toBeCloseTo(2.45 * MM, 9);
   });
 });

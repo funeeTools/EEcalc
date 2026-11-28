@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `audio/rt60-reverberation` (directory `rt60`) · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts` (room diagram drawn there; no `diagram.ts`), `tests/calc-rt60.test.ts`
+**Id:** `audio/rt60-reverberation` (directory `rt60`) · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts` (room diagram drawn there; no `diagram.ts`), `tests/calc-rt60.test.ts`
 
 ## Purpose and scope
 Octave-band reverberation time (Sabine, Eyring, Millington–Sette) of a rectangular room with air absorption, from a list of surfaces ("rest of" a boundary or an area patch) and a material table; or the treatment area needed for a target RT60. Not covered: "optimal RT60 for speech or music" (no primary source, so not built despite being on the reference calculator), non-diffuse rooms, modal behaviour.
@@ -47,3 +47,4 @@ Octave-band reverberation time (Sabine, Eyring, Millington–Sette) of a rectang
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed and fixed 2026-11-23 (NaN %, tile names, range, band graph), mode-switch harness fixes 2026-11-23 (clamp at free area, surface-list consistency, band labels).
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).

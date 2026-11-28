@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/edge-coupled-embedded` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-edge-coupled-embedded.test.ts`
+**Id:** `pcb/edge-coupled-embedded` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-edge-coupled-embedded.test.ts`
 
 ## Purpose and scope
 Differential pair on a substrate of height H over one plane, buried under a dielectric cover (prepreg or solder mask, thickness H₂ over the copper). Gives Zdiff, Zcm, Z₀ₑ, Z₀ₒ, εeff for both modes, mode velocity mismatch and coupling. Solves for W or S (or analyses Zdiff). Table of widths for 85 / 90 / 100 Ω; graph of the effect of the cover.
@@ -45,3 +45,4 @@ Quasi-static; every mode has Z = Z_air/√εeff. The page combines published pie
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-24, reviewed 2026-11-24 (citations, legend, inch display), fixed 2026-11-24.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation; shared text in `controlled-impedance/errors.ts`); the "above twice the single-trace impedance" case is now the general unreachable-gap message, with the single-trace value in the explanation.

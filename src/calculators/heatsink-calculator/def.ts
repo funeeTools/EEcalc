@@ -2,6 +2,7 @@
 
 import { invert } from '@/core/calc/solve';
 import type { CalcDef, CalcReport, GraphSeries, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
+import { InputError } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { type StackInputs, stack } from './model';
@@ -70,7 +71,7 @@ const fields: FieldSpec[] = [
     fields: [
       { kind: 'number', key: 'p', symbol: 'P', label: 'Power per device', unit: 'W', solvable: true, min: 1e-6, max: 1e5, help: 'Average power dissipated in each device. Use the hot-junction value (e.g. MOSFET R_DS(on) at 100 °C).' },
       { kind: 'number', key: 'n', symbol: 'n', label: 'Devices on heatsink', integer: true, min: 1, max: 100, help: 'Identical devices sharing one heatsink, each dissipating P through its own case and interface. The heatsink carries n·P.' },
-      { kind: 'number', key: 'ta', symbol: 'T_A', label: 'Ambient temperature', suffix: '°C', solvable: true, min: -273, max: 500, help: 'Air temperature entering the heatsink (inside the enclosure).' },
+      { kind: 'number', key: 'ta', symbol: 'T_A', label: 'Ambient temperature', suffix: '°C', solvable: true, min: -273, max: 500, limitNote: 'Nothing is colder than −273.15 °C (absolute zero).', help: 'Air temperature entering the heatsink (inside the enclosure).' },
       { kind: 'number', key: 'tj', symbol: 'T_J', label: 'Junction temperature', suffix: '°C', solvable: true, min: -273, max: 1e4, help: 'Calculated in analysis; when solving for θSA, P or Ta, the junction temperature to design to — usually derated 10–25 °C below the rating.' },
       { kind: 'number', key: 'tjMax', symbol: 'T_J,max', label: 'Max junction rating', suffix: '°C', min: -273, max: 1000 },
     ],
@@ -93,7 +94,7 @@ const fields: FieldSpec[] = [
         help: 'Case-to-sink resistance measured by onsemi (AN1040, Table 1–2) at the recommended screw torque. Real values depend on flatness, torque and TIM thickness; dry joints vary widely.',
       },
       { kind: 'number', key: 'thetaCS', symbol: 'θ_CS', label: 'Case–sink interface', suffix: '°C/W', min: 0, max: 1000 },
-      { kind: 'number', key: 'thetaSA', symbol: 'θ_SA', label: 'Heatsink–ambient', suffix: '°C/W', solvable: true, min: 1e-3, max: 1e4, help: 'From the heatsink datasheet at your airflow and power. Natural-convection heatsinks improve somewhat at higher temperature rise; vendors often give a curve.' },
+      { kind: 'number', key: 'thetaSA', symbol: 'θ_SA', label: 'Heatsink–ambient', suffix: '°C/W', solvable: true, min: 1e-3, max: 1e4, limitNote: 'A 0 °C/W heatsink would be infinitely large; the best liquid-cooled plates reach about 0.01 °C/W.', help: 'From the heatsink datasheet at your airflow and power. Natural-convection heatsinks improve somewhat at higher temperature rise; vendors often give a curve.' },
       { kind: 'number', key: 'thetaJA0', symbol: 'θ_JA', label: 'Free-air θJA (no sink)', suffix: '°C/W', min: 0, max: 5000, zeroHint: 'not set', help: 'Optional: the device’s junction-to-ambient resistance with no heatsink, to check whether a heatsink is needed at all. 0 = skip.' },
     ],
   },
@@ -132,18 +133,32 @@ const SOLVE: Record<Exclude<HsSolve, 'tj'>, { lo: number; hi: number; log: boole
 
 const degC = (t: number, d = 1) => `${t.toFixed(d)} °C`;
 const cw = (x: number) => `${x.toPrecision(3)} °C/W`;
+/** °C with a true minus sign, for error messages */
+const mC = (t: number) => degC(t).replace('-', '−');
+const LABEL: Record<string, string> = { p: 'Power per device', n: 'Devices on heatsink', tj: 'Junction temperature', tjMax: 'Max junction rating', ta: 'Ambient temperature', thetaJC: 'Junction–case', thetaCS: 'Case–sink interface', thetaSA: 'Heatsink–ambient', thetaJA0: 'Free-air θJA (no sink)' };
+const STACK = 'The heat flows from the junction to the air through thermal resistances in series, and each one adds a temperature rise of power × resistance:';
+const STACK_EQ = { eq: 'T_j = T_a + P × (θ_JC + θ_CS + θ_layers + n × θ_SA)' };
 
 export function compute(st: HeatsinkState): CalcReport {
   for (const k of ['p', 'n', 'tj', 'tjMax', 'ta', 'thetaJC', 'thetaCS', 'thetaSA', 'thetaJA0'] as const) {
-    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new Error(`${k} must be a finite number.`);
+    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new InputError(`${LABEL[k]} is not a number.`, [`${LABEL[k]} needs a finite number, such as 10, 40 or 1.6.`]);
   }
-  if (!Array.isArray(st.layers)) throw new Error('layers must be a list.');
-  for (const [i, l] of st.layers.entries()) if (typeof l.theta !== 'number' || !Number.isFinite(l.theta) || l.theta < 0) throw new Error(`Layer ${i + 1}: θ must be ≥ 0.`);
+  if (!Array.isArray(st.layers)) throw new InputError('The extra layers are not a list.', ['Add or remove extra layers (spreaders, pads) with the list buttons.']);
+  for (const [i, l] of st.layers.entries())
+    if (typeof l.theta !== 'number' || !Number.isFinite(l.theta) || l.theta < 0)
+      throw new InputError(`The thermal resistance of layer ${i + 1} must be 0 or more.`, ['A layer (a spreader, a pad, a PCB) can only resist the heat flow, never push heat along, so its thermal resistance is 0 °C/W or more.']);
   const s: HeatsinkState = { ...st, n: Math.max(1, Math.round(st.n)) };
-  if (s.solveFor !== 'p' && !(s.p > 0)) throw new Error('Power must be > 0.');
-  if (s.thetaJC < 0 || s.thetaCS < 0 || s.thetaJA0 < 0) throw new Error('Thermal resistances must be ≥ 0.');
-  if (s.solveFor !== 'thetaSA' && !(s.thetaSA > 0)) throw new Error('θSA must be > 0.');
-  if ((s.solveFor === 'thetaSA' || s.solveFor === 'p') && !(s.tj > s.ta)) throw new Error(`The target Tj (${degC(s.tj)}) must be above the ambient (${degC(s.ta)}).`);
+  if (s.solveFor !== 'p' && !(s.p > 0)) throw new InputError('Power per device must be more than 0.', [STACK, STACK_EQ, 'With no power there is no heat to remove, so no heatsink is needed.']);
+  for (const k of ['thetaJC', 'thetaCS', 'thetaJA0'] as const)
+    if (s[k] < 0) throw new InputError(`${LABEL[k]} cannot be negative.`, ['A thermal resistance can only slow the heat flow, so it is 0 °C/W or more. Take it from the datasheet.']);
+  if (s.solveFor !== 'thetaSA' && !(s.thetaSA > 0)) throw new InputError('Heatsink–ambient must be more than 0.', [STACK, STACK_EQ, 'A 0 °C/W heatsink would be an infinite one that holds the case at ambient. Real extrusions reach about 0.3 °C/W in still air, and less with a fan.']);
+  if ((s.solveFor === 'thetaSA' || s.solveFor === 'p') && !(s.tj > s.ta))
+    throw new InputError(`The junction temperature (${mC(s.tj)}) must be above the ambient temperature (${mC(s.ta)}).`, [
+      STACK,
+      STACK_EQ,
+      'Heat only flows from hot to cold, so the junction is always warmer than the air around the heatsink. A junction target at or below ambient would need a cooler, such as a Peltier module, not a heatsink.',
+      `To fix it, raise the junction temperature target above ${mC(s.ta)} (the rating minus a margin, often 125 °C) or lower the ambient temperature.`,
+    ]);
 
   const warnings: string[] = [];
   const notes: string[] = [];
@@ -352,7 +367,7 @@ function graphs(s: HeatsinkState, tj: number): GraphSpec[] {
 
 export const def: CalcDef<HeatsinkState> = {
   id: 'thermal/heatsink-calculator',
-  version: '0.1.1',
+  version: '0.1.3',
   method:
     'Series thermal stack Tj = Ta + P·(θJC + θCS + Σθlayers) + n·P·θSA (TI SLVA118A eq. 8–10; onsemi AN1040; θJA per JESD51-2A, θJC per JESD51-14). Interface presets from AN1040 Tables 1–2. θSA, P or Ta for a target Tj are found by root finding on the same forward model.',
   fields,

@@ -128,7 +128,7 @@ describe('capacitor-energy: validity warnings', () => {
   });
   it('V₁ at or below the cut-off → no hold-up warning; hold-up target impossible → error', () => {
     expect(run({ vMin: 30 }).warnings.join(' ')).toMatch(/No hold-up/);
-    expect(run({ solveFor: 'c', target: 'holdup', vMin: 30 }).ok).toBe(false);
+    expect(run({ solveFor: 'c', target: 'holdup', vMin: 30 }).error).toBe('The charged voltage (24 V) is not above the voltage where the hold-up ends (30.01 V).');
   });
   it('ESR wasting > 10 % warns', () => {
     expect(run({ esr: 10 }).warnings.join(' ')).toMatch(/ESR wastes/);
@@ -189,5 +189,29 @@ describe('capacitor-energy: examples', () => {
       // mode-switch regression: no NaN / Infinity text in any example (A&S 6.1 once showed "Infinity A" at V₂ = 0)
       expect(JSON.stringify([r.results, r.warnings, r.notes, r.summary]), ex.id).not.toMatch(BAD);
     }
+  });
+});
+
+describe('capacitor energy: error messages (style guide §5b)', () => {
+  const err = (p: Partial<CapState>) => {
+    const r = run(p);
+    expect(r.ok, JSON.stringify(p)).toBe(false);
+    expect(r.errorDetail?.length).toBeGreaterThan(0);
+    return r.error;
+  };
+  it('every failure path has a short message and an explanation', () => {
+    expect(err({ c: NaN })).toBe('Capacitance is not a number.');
+    expect(err({ ns: 1.5 })).toBe('Cells in series must be a whole number of 1 or more (not 1.5).');
+    expect(err({ np: 0 })).toBe('Strings in parallel must be a whole number of 1 or more (not 0).');
+    expect(err({ eta: 0 })).toBe('Converter efficiency (0 %) must be more than 0 % and at most 100 %.');
+    expect(err({ pOut: 0 })).toBe('Load power must be more than 0.');
+    expect(err({ esr: -1 })).toBe('ESR cannot be negative.');
+    expect(err({ vMin: -1 })).toBe('Minimum voltage cannot be negative.');
+    expect(err({ c: 0 })).toBe('Capacitance must be more than 0.');
+    expect(err({ v: 0 })).toBe('Charged voltage must be more than 0.');
+    expect(err({ solveFor: 'c', target: 'energy', e: 0 })).toBe('Stored energy must be more than 0.');
+    expect(err({ solveFor: 'c', target: 'holdup', tHold: 0 })).toBe('Hold-up time must be more than 0.');
+    expect(err({ solveFor: 'c', target: 'holdup', esr: 10, vMin: 5 })).toBe('The ESR (10 Ω) is too high to deliver the load power (5.56 W from the capacitor) down to the minimum voltage (5 V).');
+    expect(err({ solveFor: 'v', target: 'holdup', c: 1e-12, esr: 0, tHold: 1e6 })).toBe('The hold-up time (277.8 h) would need a charged voltage above 10 MV with this capacitance.');
   });
 });

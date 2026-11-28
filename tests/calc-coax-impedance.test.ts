@@ -63,14 +63,29 @@ describe('coax impedance', () => {
     const r = run({ solveFor: 'er', z0: 200, D: 3e-3, d: 1e-3 });
     expect(r.ok).toBe(false);
     expect(r.status?.text).toBe('NO SOLUTION');
-    expect(r.error).toMatch(/air gives only/);
+    expect(r.error).toBe('The target impedance (200 Ω) is above what these diameters give even with air (65.87 Ω).');
+    expect(r.errorDetail?.join(' ')).toMatch(/a ratio of at least 28\.1/);
     expect(r.results).toEqual([]);
   });
 
   it('edge cases: D ≤ d and zero inputs throw; above TE11 warns', () => {
-    expect(() => run({ D: 1e-3, d: 2e-3 })).toThrow(/larger/);
-    expect(() => run({ d: 0 })).toThrow();
-    expect(() => run({ f: 0 })).toThrow();
+    expect(run({ D: 1e-3, d: 2e-3 }).error).toBe('The outer conductor ID (1 mm) must be larger than the inner conductor OD (2 mm).');
+    const cases: [Record<string, unknown>, string][] = [
+      [{ d: 0 }, 'Inner conductor OD must be more than 0.'],
+      [{ D: 0 }, 'Outer conductor ID must be more than 0.'],
+      [{ f: 0 }, 'Frequency must be more than 0.'],
+      [{ er: 0.5 }, 'Relative permittivity (0.5) cannot be less than 1.'],
+      [{ solveFor: 'D', z0: 0 }, 'Characteristic impedance must be more than 0.'],
+      [{ sigma: 0 }, 'Conductor conductivity must be more than 0.'],
+      [{ tanD: -1 }, 'Loss tangent cannot be negative.'],
+      [{ len: -1 }, 'Cable length cannot be negative.'],
+      [{ f: NaN }, 'Frequency is not a number.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    }
     const hi = run({ f: 20e9 });
     expect(hi.warnings.some((w) => w.includes('TE₁₁'))).toBe(true);
     const thin = run({ D: 1.001e-3, d: 1e-3 });

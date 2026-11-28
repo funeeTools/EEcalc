@@ -1,8 +1,8 @@
 /** Solder paste / stencil aperture — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import { invert } from '@/core/calc/solve';
-import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import type { CalcDef, CalcReport, ErrorDetailItem, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_LEN_PCB, withDefault } from '@/core/unitsets';
@@ -144,9 +144,12 @@ const fLen = (m: number) => si(m, 'm', 4);
 const um = (m: number) => `${(m * 1e6).toPrecision(4)} µm (${(m / 25.4e-6).toFixed(2)} mil)`;
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 0.8 mm, 120 µm or 88.5.`]);
   return v;
 }
+
+const DEPOSIT = 'The stencil prints the paste that fills its opening, minus what stays behind on the walls: the deposit is the opening area times the foil thickness times the transfer efficiency. The opening is the pad shrunk by the reduction:';
+const DEPOSIT_EQ = { eq: 'V = A × T × TE,  A = pad area × (1 − reduction)²' };
 
 function apertureOf(s: SolderPasteState): Aperture {
   const k = 1 - s.red / 100;
@@ -163,52 +166,95 @@ export function compute(st: SolderPasteState): CalcReport {
   }
 }
 
-function fail(msg: string, s: SolderPasteState): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
+/** No answer for these (valid) inputs: short message + Notes explanation (style guide §5b). */
+function fail(msg: string, detail: ErrorDetailItem[], s: SolderPasteState): CalcReport {
+  return failReport(ID, msg, detail, { solveFor: s.solveFor });
+}
+
+function radiusCheck(s: SolderPasteState, ap: Aperture): void {
+  if (s.shape === 'rect' && s.radius > Math.min(ap.l, ap.w) / 2 * (1 + 1e-12))
+    throw new InputError(`The corner radius (${fLen(s.radius)}) is more than half the opening’s smaller side (${fLen(Math.min(ap.l, ap.w))}).`, [
+      'Rounded corners must fit inside the opening: the radius can be at most half its smaller side, which makes that side a full semicircle.',
+      `To fix it, use a corner radius of at most ${fLen(Math.min(ap.l, ap.w) / 2)}, or less reduction.`,
+    ]);
 }
 
 function run(st: SolderPasteState): CalcReport {
   const s: SolderPasteState = { ...st };
-  if (s.shape !== 'rect' && s.shape !== 'circle') throw new Error('Shape must be rect or circle.');
-  const pos = (name: string, v: unknown) => {
-    if (!(finite(name, v) > 0)) throw new Error(`${name} must be > 0.`);
+  if (s.shape !== 'rect' && s.shape !== 'circle') throw new InputError(`Unknown shape "${String(s.shape)}".`, ['Choose a rectangular or a circular pad.']);
+  const pos = (name: string, v: unknown, why: string) => {
+    if (!(finite(name, v) > 0)) throw new InputError(`${name} must be more than 0.`, [why]);
   };
-  pos('Pad width', s.padW);
-  if (s.shape === 'rect') pos('Pad length', s.padL);
-  if (s.solveFor !== 't') pos('Foil thickness', s.t);
-  if (s.solveFor !== 'vpaste') pos('Target paste volume', s.vpaste);
+  pos(s.shape === 'circle' ? 'Pad diameter' : 'Pad width', s.padW, 'A pad of zero size has no opening for the paste. Enter the copper pad size.');
+  if (s.shape === 'rect') pos('Pad length', s.padL, 'A pad of zero length has no opening for the paste. Enter the copper pad length.');
+  if (s.solveFor !== 't') pos('Foil thickness', s.t, 'The foil thickness sets how deep the opening is, and so how much paste it holds. Stencils are 75–200 µm thick (3–8 mil).');
+  if (s.solveFor !== 'vpaste') pos('Paste volume', s.vpaste, 'When you solve for the foil or the reduction, the paste volume is the target. Enter the volume you need per pad.');
   if (s.solveFor !== 'red') {
-    finite('Aperture reduction', s.red);
-    if (s.red < 0 || s.red >= 100) throw new Error('Aperture reduction must be 0 … <100 %.');
+    finite('Reduction', s.red);
+    if (s.red < 0 || s.red >= 100) throw new InputError(`Reduction (${s.red} %) must be from 0 % to below 100 %.`, ['The reduction shrinks the opening on each side compared with the pad, typically 5–20 %. At 100 % there is no opening at all; a negative value would be an overprint, which this page does not model.']);
   }
-  pos('Transfer efficiency', s.te);
-  if (!(finite('Metal content', s.wt) > 0 && s.wt < 100)) throw new Error('Metal content must be between 0 and 100 wt %.');
-  pos('Alloy density', s.rhoM);
-  pos('Flux density', s.rhoF);
+  pos('Transfer efficiency', s.te, 'The transfer efficiency is the share of the opening’s volume that ends up on the board, typically 70–100 %. With 0 nothing is printed.');
+  if (!(finite('Metal content', s.wt) > 0 && s.wt < 100)) throw new InputError(`Metal content (${s.wt} %) must be more than 0 and less than 100 %.`, ['Paste is solder powder mixed with flux: about 88–90 % metal by weight for printing. 0 % would be flux alone, 100 % powder with no flux.']);
+  pos('Alloy density', s.rhoM, 'Enter the density of the solder alloy: SAC305 is 7.38 g/cm³, Sn63Pb37 8.40 g/cm³.');
+  pos('Flux density', s.rhoF, 'Enter the density of the flux vehicle, about 1.0 g/cm³.');
   if (s.shape === 'rect') {
-    if (!(finite('Corner radius', s.radius) >= 0)) throw new Error('Corner radius must be ≥ 0.');
+    if (!(finite('Corner radius', s.radius) >= 0)) throw new InputError('Corner radius cannot be negative.', ['The corner radius rounds the corners of the opening; 0 gives square corners.']);
   }
+
+  // A radius too big for the opening makes its area negative: check it before solving (the reduction solve limits
+  // itself to reductions that leave room for the radius).
+  if (s.solveFor !== 'red') radiusCheck(s, apertureOf(s));
 
   // ── solve (V = A·T·TE is linear in T; the reduction is found numerically on the same forward model)
   if (s.solveFor === 't') {
     const a = modelOf({ ...s, t: 1 });
     s.t = s.vpaste / a.vPaste;
-    if (!(s.t >= T_MIN && s.t <= T_MAX)) return fail(`Paste volume ${fVol(s.vpaste)} needs a ${um(s.t)} foil, outside the 10–1000 µm range of the foil field. Change the aperture or the target.`, s);
+    if (!(s.t >= T_MIN && s.t <= T_MAX)) {
+      const thick = s.t > T_MAX;
+      return fail(`The paste volume (${fVol(s.vpaste)}) needs a ${um(s.t)} foil, ${thick ? 'thicker' : 'thinner'} than the ${thick ? '1000' : '10'} µm this page accepts.`, [
+        DEPOSIT,
+        { eq: `T = V / (A × TE) = ${fVol(s.vpaste)} / (${(a.area * 1e6).toPrecision(4)} mm² × ${s.te} %) = ${um(s.t)}` },
+        thick ? 'To fix it, use a larger opening (less reduction or a larger pad), or lower the target: no stencil is that thick.' : 'To fix it, use a smaller opening (more reduction), or raise the target: no stencil is that thin.',
+      ], s);
+    }
   } else if (s.solveFor === 'red') {
     const g = (red: number) => modelOf({ ...s, red }).vPaste;
     const hiRed = s.shape === 'rect' && s.radius > 0 ? Math.min(90, 100 * (1 - (2 * s.radius) / Math.min(s.padL, s.padW))) : 90;
-    if (!(hiRed > 0)) return fail('The corner radius already fills the whole pad width: no reduction leaves room for it.', s);
+    if (!(hiRed > 0))
+      return fail(`The corner radius (${fLen(s.radius)}) is at least half the pad’s smaller side (${fLen(Math.min(s.padL, s.padW))}), so no reduction leaves room for it.`, [
+        'Rounded corners must fit inside the opening: the radius can be at most half its smaller side. Any reduction makes the opening smaller still.',
+        `To fix it, use a corner radius below ${fLen(Math.min(s.padL, s.padW) / 2)}.`,
+      ], s);
     const vMax = g(0);
-    if (s.vpaste > vMax * (1 + 1e-12)) return fail(`Even a 1:1 aperture (no reduction) gives only ${fVol(vMax)} of paste at T = ${um(s.t)}. Use a thicker foil or an overprint (aperture larger than the pad), or lower the target.`, s);
+    if (s.vpaste > vMax * (1 + 1e-12))
+      return fail(`The paste volume (${fVol(s.vpaste)}) is more than an opening the size of the pad prints (${fVol(vMax)}).`, [
+        DEPOSIT,
+        DEPOSIT_EQ,
+        `With no reduction and this ${um(s.t)} foil the deposit is ${fVol(vMax)}; a reduction only makes it smaller.`,
+        `To fix it, use a foil of at least ${um((s.t * s.vpaste) / vMax)}, an overprint (opening larger than the pad), or a lower target.`,
+      ], s);
     const r = invert(g, s.vpaste, { lo: 0, hi: hiRed, log: false, samples: 200 });
-    if (!r.ok) return fail(`No reduction between 0 and ${hiRed.toFixed(1)} % gives ${fVol(s.vpaste)}: the smallest deposit is ${fVol(g(hiRed))}. Use a thinner foil.`, s);
+    if (!r.ok)
+      return fail(`The paste volume (${fVol(s.vpaste)}) is less than the smallest deposit at the largest reduction (${hiRed.toFixed(1)} %, ${fVol(g(hiRed))}).`, [
+        DEPOSIT,
+        DEPOSIT_EQ,
+        `A reduction above ${hiRed.toFixed(0)} % leaves an opening too small to print reliably${hiRed < 90 ? ' (here the corner radius sets the limit)' : ''}.`,
+        `To fix it, use a thinner foil (about ${um((s.t * s.vpaste) / g(hiRed))} or less) or raise the target.`,
+      ], s);
     s.red = r.roots[0];
   }
   const ap = apertureOf(s);
-  if (s.shape === 'rect' && s.radius > Math.min(ap.l, ap.w) / 2 * (1 + 1e-12)) throw new Error(`Corner radius ${fLen(s.radius)} is more than half the smaller opening side (${fLen(Math.min(ap.l, ap.w))}).`);
+  radiusCheck(s, ap);
   const o = modelOf(s);
   if (s.solveFor === 'vpaste') {
-    if (!(o.vPaste >= V_MIN && o.vPaste <= V_MAX)) return fail(`The deposit ${fVol(o.vPaste)} is outside the ${fVol(V_MIN)} – ${fVol(V_MAX)} range of the volume field: check the pad size and units.`, s);
+    if (!(o.vPaste >= V_MIN && o.vPaste <= V_MAX)) {
+      const big = o.vPaste > V_MAX;
+      return fail(`The paste volume (${fVol(o.vPaste)}) is ${big ? 'more' : 'less'} than the ${fVol(big ? V_MAX : V_MIN)} this page accepts.`, [
+        DEPOSIT,
+        DEPOSIT_EQ,
+        'A deposit this far out usually means a pad size or the foil was typed with the wrong unit or prefix. Check them.',
+      ], s);
+    }
     s.vpaste = o.vPaste;
   }
   return report(s, ap, o);
@@ -349,7 +395,7 @@ function foilTable(s: SolderPasteState): TableSpec {
 
 export const def: CalcDef<SolderPasteState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Stencil area ratio A/(P·T) and aspect ratio W/T checked against IPC-7525B §3.2.1 (> 0.66, > 1.5); paste volume A·T·TE; metal volume fraction by the rule of mixtures from the metal weight fraction and the alloy (Indium Solder Alloy Directory) and flux densities. Solve-for: T in closed form, the aperture reduction by Brent root finding on V(reduction).',
   fields,

@@ -1,7 +1,7 @@
 /** Capacitor Energy — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport, type ErrorDetailItem } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { TIME_UNITS, si } from '@/core/units';
 import { U_CAP, U_OHM } from '@/core/unitsets';
@@ -120,7 +120,7 @@ const fields: FieldSpec[] = [
     fields: [
       { kind: 'number', key: 'vMin', symbol: 'V₂', label: 'Minimum voltage', unit: 'V', min: 0, max: 1e6, help: 'Lowest input voltage at which the load still works (converter UVLO or minimum input). Measured at the capacitor terminals, after the ESR drop.' },
       { kind: 'number', key: 'pOut', symbol: 'P', label: 'Load power', unit: 'W', min: 1e-9, max: 1e9, help: 'Power delivered by the converter to its load during the hold-up.' },
-      { kind: 'number', key: 'eta', symbol: 'η', label: 'Converter efficiency', suffix: '%', min: 1, max: 100, help: 'The capacitor supplies P/η. Use 100 % when the load itself draws constant power straight from the capacitor.' },
+      { kind: 'number', key: 'eta', symbol: 'η', label: 'Converter efficiency', suffix: '%', min: 1, max: 100, limitNote: 'A converter cannot deliver more power than it draws, so its efficiency is at most 100 %.', help: 'The capacitor supplies P/η. Use 100 % when the load itself draws constant power straight from the capacitor.' },
       { kind: 'number', key: 'esr', symbol: 'ESR', label: 'ESR (cell)', units: U_R, unitKey: 'esrUnit', min: 0, max: 1e4, help: 'Equivalent series resistance of one cell, from the datasheet (DC or low-frequency value for a long hold-up). 0 for an ideal capacitor.' },
       {
         kind: 'number', key: 'tHold', symbol: 't_hold', label: 'Hold-up time', units: U_T, unitKey: 'tHoldUnit', solvable: true, min: 0, max: 1e40, // the computed hold-up can be absurdly long at µW loads on large banks
@@ -159,9 +159,14 @@ const fV = (v: number) => si(v, 'V', 4);
 const fE = (e: number) => si(e, 'J', 4);
 const fT = (t: number) => (t >= 3600 ? `${(t / 3600).toPrecision(4)} h` : t >= 120 ? `${(t / 60).toPrecision(4)} min` : si(t, 's', 4));
 const fin = (name: string, v: unknown) => {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 470u, 24 or 5.`]);
   return v;
 };
+const STORES = 'A capacitor stores energy in its electric field, in proportion to its capacitance and the square of its voltage:';
+const STORES_EQ = { eq: 'E = ½ C V²' };
+const HOLDUP = 'During a hold-up the capacitor feeds the load until its terminal voltage falls to the minimum voltage. Its ESR drops some voltage at the load current, so inside the capacitor the hold-up ends a little higher:';
+const positive = (name: string, ...why: ErrorDetailItem[]) => new InputError(`${name} must be more than 0.`, why);
+const notNegative = (name: string, ...why: ErrorDetailItem[]) => new InputError(`${name} cannot be negative.`, why);
 
 export function compute(st: CapState): CalcReport {
   try {
@@ -173,31 +178,43 @@ export function compute(st: CapState): CalcReport {
 
 function run(st: CapState): CalcReport {
   const s: CapState = { ...st };
-  for (const [k, n] of [['c', 'Capacitance'], ['v', 'Voltage V₁'], ['e', 'Energy'], ['vMin', 'Minimum voltage V₂'], ['pOut', 'Load power'], ['eta', 'Efficiency'], ['esr', 'ESR'], ['tHold', 'Hold-up time'], ['ns', 'Cells in series'], ['np', 'Strings in parallel']] as const) fin(n, s[k]);
-  if (!(s.ns >= 1 && Number.isInteger(s.ns)) || !(s.np >= 1 && Number.isInteger(s.np))) throw new Error('Cells in series and strings in parallel must be whole numbers ≥ 1.');
-  if (!(s.eta > 0 && s.eta <= 100)) throw new Error('Efficiency must be between 1 and 100 %.');
-  if (!(s.pOut > 0)) throw new Error('Load power must be > 0.');
-  if (s.esr < 0) throw new Error('ESR must be ≥ 0.');
-  if (s.vMin < 0) throw new Error('Minimum voltage must be ≥ 0.');
+  for (const [k, n] of [['c', 'Capacitance'], ['v', 'Charged voltage'], ['e', 'Stored energy'], ['vMin', 'Minimum voltage'], ['pOut', 'Load power'], ['eta', 'Converter efficiency'], ['esr', 'ESR'], ['tHold', 'Hold-up time'], ['ns', 'Cells in series'], ['np', 'Strings in parallel']] as const) fin(n, s[k]);
+  const whole = (name: string, v: number) => new InputError(`${name} must be a whole number of 1 or more (not ${v}).`, ['A bank is built from whole capacitors: n cells in series in each string, and whole strings in parallel. Use 1 and 1 for a single capacitor.']);
+  if (!(s.ns >= 1 && Number.isInteger(s.ns))) throw whole('Cells in series', s.ns);
+  if (!(s.np >= 1 && Number.isInteger(s.np))) throw whole('Strings in parallel', s.np);
+  if (!(s.eta > 0 && s.eta <= 100)) throw new InputError(`Converter efficiency (${s.eta} %) must be more than 0 % and at most 100 %.`, ['The capacitor supplies the load power divided by the efficiency. A converter cannot put out more than it takes in, so its efficiency is at most 100 %; switching converters reach 85–95 %.']);
+  if (!(s.pOut > 0)) throw positive('Load power', 'The hold-up time is the stored energy above the cut-off divided by the load power; with no load the capacitor would hold up for ever. Enter the power the converter delivers to its load.');
+  if (s.esr < 0) throw notNegative('ESR', 'The equivalent series resistance is the capacitor\'s internal resistance from its data sheet; it is 0 Ω or more (a few mΩ to an ohm).');
+  if (s.vMin < 0) throw notNegative('Minimum voltage', 'The minimum voltage is the lowest input at which the load still works (a converter\'s undervoltage lock-out); it is 0 V or more.');
   const pIn = s.pOut / (s.eta / 100);
   const k = s.np / s.ns; // C_bank = k·C
   const rB = bankEsr(s.esr, s.ns, s.np);
-  const fail = (msg: string): CalcReport => ({ ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } });
+  const fail = (msg: string, detail: ErrorDetailItem[]): CalcReport => failReport(ID, msg, detail, { solveFor: s.solveFor });
 
-  if (s.solveFor !== 'c' && !(s.c > 0)) throw new Error('Capacitance must be > 0.');
-  if (s.solveFor !== 'v' && !(s.v > 0)) throw new Error('Charged voltage V₁ must be > 0.');
+  if (s.solveFor !== 'c' && !(s.c > 0)) throw positive('Capacitance', STORES, STORES_EQ, 'With no capacitance nothing is stored.');
+  if (s.solveFor !== 'v' && !(s.v > 0)) throw positive('Charged voltage', STORES, STORES_EQ, 'An uncharged capacitor stores nothing.');
 
   // ── the solved unknown
   if (energyTarget(s)) {
-    if (!(s.e > 0)) throw new Error('Enter a target energy E > 0.');
+    if (!(s.e > 0)) throw positive('Stored energy', STORES, STORES_EQ, `A target of 0 J would need no capacitor at all (0 F, or 0 V across it). Enter the energy you need to store, or switch the design target to the hold-up time.`);
     if (s.solveFor === 'c') s.c = (2 * s.e) / (s.v * s.v) / k;
     else s.v = Math.sqrt((2 * s.e) / (k * s.c));
   } else if (holdTarget(s)) {
-    if (!(s.tHold > 0)) throw new Error('Enter a hold-up time t_hold > 0.');
-    if (rB > 0 && s.vMin * s.vMin < pIn * rB) return fail(`With ESR ${si(rB, 'Ω', 3)} the capacitor cannot deliver ${si(pIn, 'W', 3)} at V₂ = ${fV(s.vMin)}: it needs V₂² ≥ P·ESR, i.e. V₂ ≥ ${fV(Math.sqrt(pIn * rB))}. Raise V₂, lower the ESR (more cells in parallel) or the power.`);
+    if (!(s.tHold > 0)) throw positive('Hold-up time', 'A hold-up time of 0 s needs no capacitor at all. Enter how long the load must keep running after the input fails (10–20 ms is typical for a mains supply), or switch the design target to the stored energy.');
+    if (rB > 0 && s.vMin * s.vMin < pIn * rB)
+      return fail(`The ESR (${si(rB, 'Ω', 3)}) is too high to deliver the load power (${si(pIn, 'W', 3)} from the capacitor) down to the minimum voltage (${fV(s.vMin)}).`, [
+        'The most power a capacitor can push through its ESR is reached when the ESR takes half its voltage. Below a terminal voltage of √(P × ESR) the load asks for more than that, so the voltage collapses before it falls to the minimum voltage:',
+        { eq: `V₂ ≥ √(P × ESR) = √(${si(pIn, 'W', 3)} × ${si(rB, 'Ω', 3)}) = ${fV(Math.sqrt(pIn * rB))}` },
+        `To fix it, raise the minimum voltage above ${fV(Math.sqrt(pIn * rB))}, lower the ESR (a lower-ESR part, or more strings in parallel), or lower the load power.`,
+      ]);
     if (s.solveFor === 'c') {
       const vcEnd = rB > 0 ? s.vMin + (pIn * rB) / s.vMin : s.vMin;
-      if (!(s.v > vcEnd)) return fail(`V₁ = ${fV(s.v)} is not above the cut-off (${fV(vcEnd)} inside the capacitor, V₂ plus the ESR drop): no capacitance gives a hold-up. Raise V₁ or lower V₂.`);
+      if (!(s.v > vcEnd))
+        return fail(`The charged voltage (${fV(s.v)}) is not above the voltage where the hold-up ends (${fV(vcEnd)}).`, [
+          HOLDUP,
+          { eq: rB > 0 ? `V_c,end = V₂ + P × ESR / V₂ = ${fV(vcEnd)}` : `V_c,end = V₂ = ${fV(vcEnd)}` },
+          `A capacitor charged to ${fV(s.v)} starts at or below that point, so it has no energy to give before the load stops, whatever its size. To fix it, raise the charged voltage above ${fV(vcEnd)} or lower the minimum voltage.`,
+        ]);
       // t is proportional to C: one forward evaluation gives the exact C
       const per = holdup(1, s.v, s.vMin, pIn, rB)!.t; // seconds per farad of bank capacitance
       s.c = s.tHold / per / k;
@@ -209,7 +226,13 @@ function run(st: CapState): CalcReport {
       let lo = Math.max(vcEnd, 1e-9);
       let hi = Math.max(2 * lo, 1);
       while (tOf(hi) < s.tHold && hi < 1e7) hi *= 2;
-      if (tOf(hi) < s.tHold) return fail('The hold-up needs more than 10 MV: increase C.');
+      if (tOf(hi) < s.tHold)
+        return fail(`The hold-up time (${fT(s.tHold)}) would need a charged voltage above 10 MV with this capacitance.`, [
+          STORES,
+          STORES_EQ,
+          'The hold-up time grows with the stored energy, so a long hold-up from a small capacitor needs a very high voltage. This calculator stops at 10 MV, far beyond any real capacitor.',
+          'To fix it, use more capacitance (or more strings in parallel), or a shorter hold-up time.',
+        ]);
       for (let i = 0; i < 200 && hi - lo > 1e-15 * hi; i++) {
         const m = 0.5 * (lo + hi);
         if (tOf(m) < s.tHold) lo = m;
@@ -351,7 +374,7 @@ const EX_DEFAULT = defaults();
 
 export const def: CalcDef<CapState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method: 'E = ½CV², Q = CV (Alexander & Sadiku, Fundamentals of Electric Circuits, §6.2); hold-up of a constant-power load solved in closed form from i = (v − √(v² − 4·ESR·P))/(2·ESR), reducing to t = C(V₁² − V₂²)/(2P) for ESR = 0. C for a hold-up target is exact (t ∝ C); V₁ is found by bisection of the same closed form.',
   fields,
   defaults,

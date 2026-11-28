@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/via-calculator` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `viaKit.ts`, `tests/calc-via-calculator.test.ts`
+**Id:** `pcb/via-calculator` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `viaKit.ts`, `tests/calc-via-calculator.test.ts`
 
 ## Purpose and scope
 One plated through via: current capacity, DC resistance, barrel thermal resistance, impedance in its antipad, Johnson & Graham C and L, delay and aspect ratio against a fab limit. Solve for drill, plating or antipad. Cross-section drawing with tented or open (ENIG) mask.
@@ -43,3 +43,4 @@ Not covered, and where it lives instead: voltage drop of N vias in parallel (`vi
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-24, reviewed and fixed 2026-11-24 (resin plug, `hl` barrel), drawing on the PCB kit since 2026-11-24.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).

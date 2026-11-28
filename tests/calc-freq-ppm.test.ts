@@ -78,7 +78,7 @@ describe('freq ppm — link checks', () => {
   });
   it('input errors', () => {
     expect(run({ tmin: 50, tmax: 0 }).ok).toBe(false);
-    expect(run({ given: 'offHz', offHz: -32e6 }).error).toMatch(/negative/);
+    expect(run({ given: 'offHz', offHz: -32e6 }).error).toBe('The offset in hertz (−32 MHz) would make the actual frequency negative.');
     expect(run({ given: 'fMeas', fMeas: 160e6 }).ok).toBe(true); // 10 × f₀ is just a frequency
   });
 });
@@ -145,4 +145,23 @@ describe('freq ppm: review regressions', () => {
     expect(fast.display).toMatch(/^−0\.07\d s\/day$/);
     for (const k of ['slowDay', 'fastDay', 'drift']) expect(r.results.find((x) => x.key === k)!.display + r.results.find((x) => x.key === k)!.note).not.toMatch(/\+-|-\d/);
   });
+});
+
+describe('frequency ppm — errors (style guide §5b)', () => {
+  const cases: [Partial<PpmState>, string][] = [
+    [{ given: 'offHz', offHz: -32e6 }, 'The offset in hertz (−32 MHz) would make the actual frequency negative.'],
+    [{ given: 'offPpm', offPpm: -2e6 }, 'The offset in ppm (−2 000 000 ppm) would make the actual frequency negative.'],
+    [{ tmin: 50, tmax: -10 }, 'The highest temperature (−10 °C) is below the lowest temperature (50 °C).'],
+    [{ init: -1 }, 'Initial tolerance cannot be negative.'],
+    [{ years: -1 }, 'Service life cannot be negative.'],
+    [{ f0: 0 }, 'Nominal frequency must be more than 0.'],
+    [{ beta: Number.NaN }, 'Parabolic coefficient is not a number.'],
+  ];
+  for (const [p, msg] of cases)
+    it(msg, () => {
+      const r = run(p);
+      expect(r.ok).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    });
 });

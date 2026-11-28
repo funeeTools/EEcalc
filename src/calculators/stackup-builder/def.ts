@@ -1,7 +1,7 @@
 /** PCB stack-up builder — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import { invert } from '@/core/calc/solve';
-import { type CalcDef, type CalcReport, type GraphSeries, type GraphSpec, type ResultItem, type TableSpec, emptyReport } from '@/core/calc/types';
+import { type CalcDef, type CalcReport, type GraphSeries, type GraphSpec, type ResultItem, type TableSpec, InputError, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_LEN_PCB, U_THICK } from '@/core/unitsets';
@@ -105,18 +105,28 @@ export const ROLE_NAME: Record<Role, string> = { signal: 'Signal', gnd: 'GND pla
 const isLast = (item: any, root: any) => root.layers?.indexOf(item) === root.layers?.length - 1;
 const isSolvedH = (item: any, root: any) => root.solveFor === 'h' && root.layers?.indexOf(item) === root.solveIdx;
 
+const NAME = { target: 'Target thickness', tol: 'Thickness tolerance', w: 'Trace width', z0t: 'Target impedance', maskT: 'Mask thickness', maskEr: 'Mask εr' } as const;
+/** Plain-English reasons for the input limits: the field's limitNote and the Notes explanation (style guide §5b). */
+const WHY = {
+  t: 'Every copper layer has some thickness: 1 oz foil is about 35 µm, ½ oz about 18 µm. A layer with no copper is not a layer.',
+  h: 'Every pair of copper layers needs a core or prepreg between them, or they would short together. Pressed prepregs are rarely thinner than about 50 µm; 10 µm is the smallest this page accepts.',
+  er: 'The dielectric constant of any material is at least 1, the value of vacuum (air is 1.0006). FR-4 is about 4.2–4.6.',
+  w: 'A trace of zero width has no impedance to calculate.',
+  target: 'The target is the finished board thickness over the outer copper; 1.6 mm is the most common. The smallest this page accepts is 50 µm.',
+} as const;
+
 const layerFields: FieldSpec[] = [
   { kind: 'select', key: 'role', label: 'Copper use', options: (Object.keys(ROLE_NAME) as Role[]).map((r) => ({ value: r, label: ROLE_NAME[r] })), help: 'Planes (GND or power) are the references for the signal layers next to them. “Signal + pour” is a routing layer with copper fill; it is not used as a reference.' },
-  { kind: 'number', key: 't', symbol: 'T', label: 'Copper thickness', units: U_THICK, unitKey: 'tUnit', min: 1e-6, max: 0.5e-3, help: 'Finished copper: 1 oz/ft² ≈ 35 µm, ½ oz ≈ 18 µm. Outer layers are usually plated up from ½ oz foil to about 35–45 µm.' },
+  { kind: 'number', key: 't', symbol: 'T', label: 'Copper thickness', units: U_THICK, unitKey: 'tUnit', min: 1e-6, max: 0.5e-3, limitNote: WHY.t, help: 'Finished copper: 1 oz/ft² ≈ 35 µm, ½ oz ≈ 18 µm. Outer layers are usually plated up from ½ oz foil to about 35–45 µm.' },
   { kind: 'select', key: 'diel', label: 'Dielectric below', options: [{ value: 'prepreg', label: 'Prepreg' }, { value: 'core', label: 'Core' }], visible: (s, root) => !isLast(s, root), help: 'Core: cured laminate with copper on both sides. Prepreg: the uncured glass-and-resin sheets that bond cores and foils together when the board is pressed.' },
   {
-    kind: 'number', key: 'h', symbol: 'H', label: 'Dielectric thickness', units: U_LEN_PCB, unitKey: 'hUnit', min: 10e-6, max: 10e-3, visible: (s, root) => !isLast(s, root),
+    kind: 'number', key: 'h', symbol: 'H', label: 'Dielectric thickness', units: U_LEN_PCB, unitKey: 'hUnit', min: 10e-6, max: 10e-3, limitNote: WHY.h, visible: (s, root) => !isLast(s, root),
     solvable: true, solvedWhen: isSolvedH,
     onSolve: (s, root) => { root.solveFor = 'h'; root.solveIdx = root.layers.indexOf(s); },
     onUnsolve: (_s, root) => { root.solveFor = 'total'; },
     help: 'Pressed thickness between this copper layer and the next. Click ◎ to make this the dielectric that brings the board to the target thickness.',
   },
-  { kind: 'number', key: 'er', symbol: 'εᵣ', label: 'Dielectric constant', min: 1, max: 20, visible: (s, root) => !isLast(s, root), help: 'At the frequency of interest. Generic FR-4: 4.2–4.6 at 1 GHz; resin-rich prepreg is lower than glass-rich core.' },
+  { kind: 'number', key: 'er', symbol: 'εᵣ', label: 'Dielectric constant', min: 1, max: 20, limitNote: WHY.er, visible: (s, root) => !isLast(s, root), help: 'At the frequency of interest. Generic FR-4: 4.2–4.6 at 1 GHz; resin-rich prepreg is lower than glass-rich core.' },
 ];
 
 const fields: FieldSpec[] = [
@@ -142,7 +152,7 @@ const fields: FieldSpec[] = [
         help: 'Typical constructions with 1 oz copper, εr 4.2 prepreg and 4.4 core. Your fabricator’s standard stack-ups are the real reference: ask for their prepreg and core list.',
       },
       { kind: 'number', key: 'total', symbol: 'T_board', label: 'Board thickness', units: U_LEN_PCB, unitKey: 'totalUnit', output: true, min: 1e-6, max: 1, help: 'Copper plus dielectrics, over the outer copper (mask not included). Always computed from the layers.' },
-      { kind: 'number', key: 'target', symbol: 'T_target', label: 'Target thickness', units: U_LEN_PCB, unitKey: 'targetUnit', min: 0.05e-3, max: 20e-3, help: 'Finished thickness over the outer copper (mask not included). Click ◎ on a dielectric thickness to make that layer fill the stack to this value.' },
+      { kind: 'number', key: 'target', symbol: 'T_target', label: 'Target thickness', units: U_LEN_PCB, unitKey: 'targetUnit', min: 0.05e-3, max: 20e-3, limitNote: WHY.target, help: 'Finished thickness over the outer copper (mask not included). Click ◎ on a dielectric thickness to make that layer fill the stack to this value.' },
       { kind: 'number', key: 'tol', symbol: '±', label: 'Thickness tolerance', suffix: '%', min: 0, max: 50, help: '±10 % is the usual fabrication tolerance for boards thicker than about 1 mm.' },
     ],
   },
@@ -150,7 +160,7 @@ const fields: FieldSpec[] = [
     kind: 'section',
     title: 'Traces',
     fields: [
-      { kind: 'number', key: 'w', symbol: 'W', label: 'Trace width', units: U_LEN_PCB, unitKey: 'wUnit', min: 1e-6, max: 10e-3, help: 'Single-ended trace width used for the impedance of every signal layer.' },
+      { kind: 'number', key: 'w', symbol: 'W', label: 'Trace width', units: U_LEN_PCB, unitKey: 'wUnit', min: 1e-6, max: 10e-3, limitNote: WHY.w, help: 'Single-ended trace width used for the impedance of every signal layer.' },
       { kind: 'number', key: 'z0t', symbol: 'Z₀', label: 'Target impedance', unit: 'Ω', min: 5, max: 200, help: 'The results list the width each signal layer needs for this impedance.' },
     ],
   },
@@ -160,7 +170,7 @@ const fields: FieldSpec[] = [
     fields: [
       { kind: 'toggle', key: 'mask', label: 'Solder mask', on: 'On', off: 'Off' },
       { kind: 'number', key: 'maskT', symbol: 'T_mask', label: 'Mask thickness', units: U_THICK, unitKey: 'maskTUnit', min: 1e-6, max: 0.2e-3, visible: (s) => s.mask, help: 'Over the laminate; thinner on top of traces. 15–25 µm is typical for liquid photo-imageable mask.' },
-      { kind: 'number', key: 'maskEr', symbol: 'ε_mask', label: 'Mask εr', min: 1, max: 10, visible: (s) => s.mask, help: 'Used for the outer-layer (coated microstrip) impedance. Typically 3.3–4 for liquid photo-imageable mask.' },
+      { kind: 'number', key: 'maskEr', symbol: 'ε_mask', label: 'Mask εr', min: 1, max: 10, limitNote: 'The dielectric constant of any material is at least 1, the value of vacuum. Liquid photo-imageable mask is about 3.3–4.', visible: (s) => s.mask, help: 'Used for the outer-layer (coated microstrip) impedance. Typically 3.3–4 for liquid photo-imageable mask.' },
     ],
   },
   {
@@ -204,15 +214,24 @@ export function widthFor(layers: StackLayer[], i: number, z0: number, mask: Mask
 }
 
 export function compute(st: StackState): CalcReport {
-  if (!Array.isArray(st.layers) || st.layers.length < 2) throw new Error('A stack needs at least two copper layers.');
-  for (const k of ['target', 'tol', 'w', 'z0t', 'maskT', 'maskEr'] as const) if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new Error(`${k} must be a finite number.`);
+  try {
+    return run(st);
+  } catch (e) {
+    return { ...errorReport(ID, e), solveFor: st.solveFor };
+  }
+}
+
+function run(st: StackState): CalcReport {
+  if (!Array.isArray(st.layers) || st.layers.length < 2) throw new InputError('A stack needs at least two copper layers.', ['A printed circuit board has copper on at least two faces of a core. Click Add layer, or pick a preset.']);
+  for (const k of ['target', 'tol', 'w', 'z0t', 'maskT', 'maskEr'] as const) if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new InputError(`${NAME[k]} is not a number.`, [`${NAME[k]} needs a finite number, such as 1.6m, 35u or 4.2.`]);
   const n = st.layers.length;
   st.layers.forEach((l, i) => {
-    if (!(l.t > 0)) throw new Error(`L${i + 1}: copper thickness must be > 0.`);
-    if (i < n - 1 && !(st.solveFor === 'h' && st.solveIdx === i) && !(l.h > 0)) throw new Error(`Dielectric under L${i + 1} must be thicker than 0.`);
-    if (i < n - 1 && !(l.er >= 1)) throw new Error(`Dielectric under L${i + 1}: εr must be ≥ 1.`);
+    if (!(l.t > 0)) throw new InputError(`Copper thickness of L${i + 1} must be more than 0.`, [WHY.t]);
+    if (i < n - 1 && !(st.solveFor === 'h' && st.solveIdx === i) && !(l.h > 0)) throw new InputError(`Dielectric thickness under L${i + 1} must be more than 0.`, [WHY.h]);
+    if (i < n - 1 && !(l.er >= 1)) throw new InputError(`Dielectric constant under L${i + 1} must be at least 1.`, [WHY.er]);
   });
-  if (!(st.w > 0) || !(st.target > 0)) throw new Error('Trace width and target thickness must be > 0.');
+  if (!(st.w > 0)) throw new InputError('Trace width must be more than 0.', [WHY.w]);
+  if (!(st.target > 0)) throw new InputError('Target thickness must be more than 0.', [WHY.target]);
   const layers: LayerItem[] = st.layers.map((l) => ({ ...l }));
   const maskT = st.mask ? st.maskT : 0;
   const solving = st.solveFor === 'h' && st.solveIdx >= 0 && st.solveIdx < n - 1;
@@ -220,10 +239,16 @@ export function compute(st: StackState): CalcReport {
     const others = thickness(layers, 0).total - layers[st.solveIdx].h;
     const h = st.target - others;
     if (!(h >= 10e-6)) {
-      const why = h > 0
-        ? `it would have to be ${fm(h)} thick, below the 10 µm minimum`
-        : `the other layers already add up to ${fm(others)}`;
-      return { ...emptyReport(ID), ok: false, solveFor: 'h', status: { text: 'NO SOLUTION', tone: 'fail' }, error: `The dielectric under L${st.solveIdx + 1} cannot bring the board to ${fm(st.target)}: ${why}. Raise the target or thin the other layers.` };
+      const name = `the dielectric under L${st.solveIdx + 1}`;
+      const detail = [
+        `The board thickness is every copper layer plus every core and prepreg. Solving for ${name} gives it whatever the target leaves after all the other layers:`,
+        { eq: `H = T_target − (other layers) = ${fm(st.target)} − ${fm(others)} = ${fm(h)}` },
+        h > 0
+          ? 'A dielectric that thin cannot be pressed reliably and would break down at low voltage: this page accepts 10 µm at the least, and real prepregs are rarely below 50 µm.'
+          : 'A dielectric cannot have zero or negative thickness, so no value of this one reaches the target.',
+        `To fix it, raise the target thickness to at least ${fm(others + 10e-6)}, thin some of the other cores and prepregs, or use fewer layers.`,
+      ];
+      return failReport(ID, h > 0 ? `The dielectric under L${st.solveIdx + 1} would have to be ${fm(h)} thick, below the 10 µm minimum.` : `The other layers (${fm(others)}) already add up to more than the target thickness (${fm(st.target)}).`, detail, { solveFor: 'h' });
     }
     layers[st.solveIdx].h = h;
   }
@@ -407,7 +432,7 @@ const sameLayers = (a: LayerItem[], b: LayerItem[]) =>
 
 export const def: CalcDef<StackState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method: 'Editable copper/dielectric stack: thickness sum against a target (one dielectric can be solved to fill it), mirror-symmetry and copper-balance checks, nearest plane above and below each signal layer. Impedance at a trace width: Hammerstad–Jensen (1980) microstrip with the Wan–Hoorfar (2000) / Bahl–Stuchly (1980) cover factor for solder mask and embedded lines (controlled-impedance model); striplines centred or offset by the asymmetric-stripline model (Cohn 1960 broadside-coupled thin strip, exact centred correction from Cohn 1954, Wadell 1991 image-method thickness terms); mixed dielectrics by the series-mean εr. Widths for a target Z₀ by bracketed Brent root finding.',
   fields,
   defaults,

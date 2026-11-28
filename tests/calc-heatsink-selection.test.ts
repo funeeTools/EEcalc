@@ -250,13 +250,13 @@ describe('heatsink selection — review fixes', () => {
   it('solved P and T_J outside their inputs’ ranges give a specific error, not the generic guard', () => {
     const p = run({ solveFor: 'p', thetaJC: 1e5 });
     expect(p.ok).toBe(false);
-    expect(p.error).toMatch(/temperature budget|this input accepts/);
+    expect(p.error).toBe('The power this heatsink allows would be 700 µW, less than the smallest value this calculator accepts (1 mW).');
     expect(p.error).not.toMatch(/The solved/);
     const big = run({ solveFor: 'p', thetaJC: 0, thetaCS: 0, w: 0.4, len: 0.5, h: 0.08, mode: 'forced', v: 10, tj: 1e4, tjMax: 400, src: null });
     if (!big.ok) expect(big.error).not.toMatch(/The solved/);
     const tj = run({ solveFor: 'tj', p: 1e5, thetaJC: 1000 });
     expect(tj.ok).toBe(false);
-    expect(tj.error).toMatch(/10 000 °C/);
+    expect(tj.error).toBe('The junction temperature would be 100059490.2 °C, more than the largest value this calculator accepts (10 000 °C).');
   });
   it('a base that beats the requirement at 5 mm says so', () => {
     const r = run({ p: 1 });
@@ -299,7 +299,7 @@ describe('heatsink selection — second review', () => {
   it('when even the best length fails, the error gives the best θ and its length', () => {
     const r = run({ ...repro, tj: 80, solveFor: 'len' });
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/the best is θ_SA = [\d.]+ °C\/W at L = [\d.]+ mm/);
+    expect(r.error).toMatch(/^No fin length works: the best heatsink–ambient resistance \([\d.]+ °C\/W, at [\d.]+ mm\) is above the one needed \([\d.]+ °C\/W\)\.$/);
   });
   it('the 5 mm note quotes the same θ_SA as the headline', () => {
     const r = run({ solveFor: 'len', p: 1e-3 });
@@ -328,11 +328,30 @@ describe('heatsink selection — warnings, errors, examples', () => {
     expect(def.compute(ex('too-hot')).status?.text).toBe('TOO HOT');
   });
   it('impossible requests and bad inputs come back as errors', () => {
-    expect(run({ p: 100 }).ok).toBe(false); // θ_JC + θ_CS use the whole budget
-    expect(run({ p: 200, thetaJC: 0.1, thetaCS: 0.1, w: 0.02, h: 0.005 }).ok).toBe(false); // not even 3 m works
-    expect(run({ nMode: 'manual', n: 80 }).ok).toBe(false); // fins do not fit
-    expect(run({ tj: 30 }).ok).toBe(false);
-    expect(run({ w: NaN }).ok).toBe(false);
+    const err = (p: Partial<HeatsinkSelState>, msg: string) => {
+      const r = run(p);
+      expect(r.ok).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    };
+    err({ p: 100 }, 'The package and interface (1.50 °C/W) already use the whole temperature budget (0.700 °C/W).');
+    err({ p: 200, thetaJC: 0.1, thetaCS: 0.1, w: 0.02, h: 0.005 }, 'No fin length works: the best heatsink–ambient resistance (1.33 °C/W, at 3 m) is above the one needed (0.150 °C/W).');
+    err({ nMode: 'manual', n: 80 }, '80 fins of 1.5 mm do not fit on the base width (100 mm).');
+    err({ tj: 30 }, 'The junction temperature (30.0 °C) must be above the ambient temperature (40.0 °C).');
+    err({ solveFor: 'tj', tjMax: 30 }, 'The rating (30.0 °C) must be above the ambient temperature (40.0 °C).');
+    err({ w: NaN }, 'Base width is not a number.');
+    err({ sMin: 0 }, 'Min. gap must be more than 0.');
+    err({ thetaCS: -1 }, 'Interface cannot be negative.');
+    err({ h: 0 }, 'Fin height must be more than 0.');
+    err({ kf: 0 }, 'Conductivity must be more than 0.');
+    err({ eps: 2 }, 'Emissivity (2) must be from 0 to 1.');
+    err({ mode: 'forced', v: 0 }, 'Air velocity must be more than 0 for forced air.');
+    err({ src: 0 }, 'Source area must be more than 0.');
+    err({ maxVol: 0 }, 'Space must be more than 0.');
+    err({ nMode: 'manual', n: 1 }, 'Fins must be 2 or more.');
+    err({ w: 0.003, t: 0.0015 }, 'The base width (3 mm) is too narrow for two fins of 1.5 mm with the minimum gap (1.5 mm).');
+    err({ solveFor: 'p', len: 0 }, 'Fin length must be more than 0.');
+    err({ solveFor: 'len', p: 0 }, 'Power must be more than 0.');
   });
   it('class table rows are toned against the space available', () => {
     const r = run({ maxVol: 300e-6 });

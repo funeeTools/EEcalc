@@ -1,7 +1,7 @@
 /** Op-amp gain (inverting / non-inverting / difference) — calculator definition. DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport, type ErrorDetailItem } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_FREQ, U_OHM, withDefault } from '@/core/unitsets';
@@ -103,7 +103,7 @@ const fields: FieldSpec[] = [
             // The gain range covers every ratio of the resistor ranges (1 mΩ … 1 TΩ), so analysis never lands outside it.
       { kind: 'number', key: 'gain', symbol: '|G|', label: 'Gain magnitude', suffix: 'V/V', solvable: true, min: 1e-15, max: 1e16 },
       // Rf = 0 Ω is the unity-gain follower (non-inverting |G| = 1), so it is allowed.
-      { kind: 'number', key: 'rf', symbol: 'R_f', label: 'Feedback resistor', units: U_R, unitKey: 'rfUnit', solvable: true, min: 0, max: 1e12 },
+      { kind: 'number', key: 'rf', symbol: 'R_f', label: 'Feedback resistor', units: U_R, unitKey: 'rfUnit', solvable: true, min: 0, max: 1e12, limitNote: 'A resistor cannot be negative; 0 Ω (a wire) is allowed for a non-inverting follower.' },
       { kind: 'number', key: 'rin', symbol: 'R_in', label: 'Input / ground resistor', units: U_R, unitKey: 'rinUnit', solvable: true, min: 1e-3, max: 1e12, help: 'Non-inverting: from the − input to ground (often called Rg). Inverting and difference: in series with the signal input.' },
     ],
   },
@@ -127,7 +127,7 @@ const fields: FieldSpec[] = [
         help: 'Typical values from TI datasheets at 25 °C: LM358 (SLOS068), TL072H (SLOS080W; A_OL 120 dB at R_L = 2 kΩ), NE5532 (SLOS075K table: 12 MHz, 5 V/µs; older revisions list 10 MHz, 9 V/µs), OPA2134 (SBOS058B). GBW and slew rate vary with supply, load and revision.',
       },
       { kind: 'number', key: 'gbw', symbol: 'GBW', label: 'Gain-bandwidth product', units: U_F, unitKey: 'gbwUnit', min: 1, max: 1e11, help: 'Unity-gain frequency of the open-loop response (single-pole model).' },
-      { kind: 'number', key: 'a0', symbol: 'A_OL', label: 'Open-loop DC gain', suffix: 'dB', min: 20, max: 200, help: 'Datasheet A_OL (100 V/mV = 100 dB). Sets the DC gain error and the open-loop pole GBW/A_OL.' },
+      { kind: 'number', key: 'a0', symbol: 'A_OL', label: 'Open-loop DC gain', suffix: 'dB', min: 20, max: 200, limitNote: 'Real op-amps have 80–140 dB of open-loop gain; outside 20–200 dB the value is almost certainly not in dB.', help: 'Datasheet A_OL (100 V/mV = 100 dB). Sets the DC gain error and the open-loop pole GBW/A_OL.' },
       { kind: 'number', key: 'sr', symbol: 'SR', label: 'Slew rate', units: U_SR, unitKey: 'srUnit', optional: true, zeroHint: 'not checked', min: 1, max: 1e12 },
     ],
   },
@@ -151,9 +151,16 @@ const fG = (g: number, d = 5) => `${+g.toPrecision(d)} V/V`;
 const fdB = (x: number) => (Math.abs(x) < 0.05 ? '0.0' : x.toFixed(1).replace('-', '−'));
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 10k, 47 or 1M.`]);
   return v;
 }
+const must = (ok: boolean, msg: string, why: string) => {
+  if (!ok) throw new InputError(msg, [why]);
+};
+const NONINV = [
+  'A non-inverting amplifier feeds part of the output back through the feedback resistor and the input / ground resistor. Its gain is',
+  { eq: 'G = 1 + R_f / R_in' },
+] as ErrorDetailItem[];
 
 export function compute(st: OpampState): CalcReport {
   try {
@@ -173,20 +180,36 @@ interface PairG {
 function run(st: OpampState): CalcReport {
   const s: OpampState = { ...st };
   const cfg = s.config;
-  if (!['noninv', 'inv', 'diff'].includes(cfg)) throw new Error(`Unknown configuration "${String(cfg)}".`);
-  const gbw = finite('GBW', s.gbw);
-  const a0dB = finite('Open-loop gain', s.a0);
-  const tol = finite('Tolerance', s.tol) / 100;
-  if (!(gbw > 0)) throw new Error('GBW must be > 0.');
-  if (tol < 0 || tol >= 0.5) throw new Error('Tolerance must be between 0 and 50 %.');
+  if (!['noninv', 'inv', 'diff'].includes(cfg)) throw new InputError(`Unknown configuration "${String(cfg)}".`, ['Choose non-inverting, inverting or difference under “Configuration”.']);
+  const gbw = finite('Gain-bandwidth product', s.gbw);
+  const a0dB = finite('Open-loop DC gain', s.a0);
+  const tol = finite('Resistor tolerance', s.tol) / 100;
+  must(gbw > 0, 'Gain-bandwidth product must be more than 0.', 'The gain-bandwidth product is the frequency at which the op-amp’s open-loop gain falls to 1: from the data sheet (about 1 MHz for an LM358, 10 MHz for an NE5532).');
+  // 10^(dB/20) overflows to ∞ far above any real part (and gave a NaN bandwidth), so keep the field's range.
+  must(a0dB > 0, 'Open-loop DC gain must be more than 0 dB.', 'The open-loop DC gain A_OL is the op-amp’s gain without feedback, 80–140 dB for most parts. At 0 dB or below there is no gain left for feedback to work with.');
+  must(a0dB <= 200, `Open-loop DC gain (${a0dB} dB) is above the largest value this page accepts (200 dB).`, 'Real op-amps have 80–140 dB of open-loop gain; 200 dB is a thousand times more gain than the best of them. Check that the value is in dB, not V/V.');
+  must(tol >= 0 && tol < 0.5, `Resistor tolerance (${+(tol * 100).toPrecision(4)} %) must be at least 0 % and below 50 %.`, 'Tolerance is how far a real resistor may be from its marked value: 0.1 %, 1 % and 5 % are the usual grades.');
   const a0 = 10 ** (a0dB / 20);
   const sr = s.sr == null ? null : finite('Slew rate', s.sr);
   const fsig = s.fsig == null ? null : finite('Signal frequency', s.fsig);
-  const vpk = s.vpk == null ? null : finite('Output amplitude', s.vpk);
-  const fail = (msg: string): CalcReport => ({ ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } });
-  if (s.solveFor !== 'gain' && !(finite('Gain', s.gain) > 0)) throw new Error('Gain magnitude must be > 0.');
-  if (s.solveFor !== 'rf' && !(finite('Rf', s.rf) > 0 || (cfg === 'noninv' && s.rf === 0))) throw new Error(cfg === 'noninv' ? 'Rf must be ≥ 0 (0 Ω is a follower).' : 'Rf must be > 0.');
-  if (s.solveFor !== 'rin' && !(finite('Rin', s.rin) > 0)) throw new Error('Rin must be > 0.');
+  const vpk = s.vpk == null ? null : finite('Output amplitude (peak)', s.vpk);
+  if (sr != null) must(sr > 0, 'Slew rate must be more than 0.', 'The slew rate is the fastest the output can move, from the data sheet. Leave the box blank to skip the check.');
+  if (fsig != null) must(fsig > 0, 'Signal frequency must be more than 0.', 'The signal frequency is where the page reports the gain and phase. Leave the box blank for none.');
+  if (vpk != null) must(vpk > 0, 'Output amplitude (peak) must be more than 0.', 'The output amplitude sets the slew-rate limit. Leave the box blank for none.');
+  const fail = (msg: string, detail: ErrorDetailItem[]): CalcReport => failReport(ID, msg, detail, { solveFor: s.solveFor });
+  if (s.solveFor !== 'gain') must(finite('Gain magnitude', s.gain) > 0, 'Gain magnitude must be more than 0.', 'Enter the size of the gain, |G|; the sign follows the configuration.');
+  if (s.solveFor !== 'rf') {
+    finite('Feedback resistor', s.rf);
+    if (cfg === 'noninv') must(s.rf >= 0, 'Feedback resistor cannot be negative.', 'The feedback resistor is a real resistor. 0 Ω (a wire) makes a voltage follower with a gain of 1.');
+    else must(s.rf > 0, 'Feedback resistor must be more than 0.', `With a 0 Ω feedback resistor the output is tied to the inverting input, so the gain of an ${cfg === 'inv' ? 'inverting' : 'difference'} amplifier is 0.`);
+  }
+  if (s.solveFor !== 'rin') must(finite('Input / ground resistor', s.rin) > 0, 'Input / ground resistor must be more than 0.', 'A 0 Ω input / ground resistor would short the inverting input to the signal or to ground, so the gain would be infinite.');
+  const below1 = (): CalcReport =>
+    fail(`Gain magnitude (${+s.gain.toPrecision(4)} V/V) cannot be below 1 for a non-inverting amplifier.`, [
+      ...NONINV,
+      'With real, positive resistors that is always 1 or more: a non-inverting stage can only amplify or buffer, never attenuate.',
+      'To fix it, use the inverting configuration (its gain can be below 1), or put a resistive divider in front of a follower.',
+    ]);
 
   // ── solve (exact inverses of idealGain)
   switch (s.solveFor) {
@@ -194,18 +217,35 @@ function run(st: OpampState): CalcReport {
       s.gain = Math.abs(idealGain(cfg, s.rf, s.rin));
       break;
     case 'rf':
-      if (cfg === 'noninv' && s.gain < 1) return fail(`A non-inverting amplifier has |G| ≥ 1; ${+s.gain.toPrecision(4)} is not reachable. Use the inverting configuration or a divider before a buffer.`);
+      if (cfg === 'noninv' && s.gain < 1) return below1();
       s.rf = cfg === 'noninv' ? s.rin * (s.gain - 1) : s.rin * s.gain;
       // the Rf box accepts 0 (follower), so the lower limit for any other value is checked here
-      if (s.rf > 0 && s.rf < 1e-3) return fail(`Rf would be ${fR(s.rf, 3)}, below the 1 mΩ this input accepts. Raise Rin or the gain.`);
+      if (s.rf > 0 && s.rf < 1e-3)
+        return fail(`The feedback resistor would have to be ${fR(s.rf, 3)}, less than the smallest value this page accepts (1 mΩ).`, [
+          ...(cfg === 'noninv' ? NONINV : ['The gain is set by the ratio of the two resistors:', { eq: 'G = R_f / R_in' }]),
+          `So the feedback resistor is ${cfg === 'noninv' ? `${fR(s.rin, 3)} × ${+(s.gain - 1).toPrecision(3)}` : `${fR(s.rin, 3)} × ${+s.gain.toPrecision(3)}`} = ${fR(s.rf, 3)}, less than the resistance of the wiring.`,
+          cfg === 'noninv' ? 'To fix it, raise the input / ground resistor, or for a gain of exactly 1 use a follower (a 0 Ω feedback resistor).' : 'To fix it, raise the input / ground resistor or the gain.',
+        ]);
       break;
     case 'rin':
-      if (cfg === 'noninv' && s.gain < 1) return fail(`A non-inverting amplifier has |G| ≥ 1; ${+s.gain.toPrecision(4)} is not reachable.`);
-      if (cfg === 'noninv' && s.gain === 1) return fail('Unity gain needs Rin = ∞ (leave it open) with any Rf, often 0 Ω: a voltage follower. Choose a gain above 1 to size Rin.');
+      if (cfg === 'noninv' && s.gain < 1) return below1();
+      if (cfg === 'noninv' && s.gain === 1)
+        return fail('A gain of exactly 1 needs no input / ground resistor: it is a voltage follower.', [
+          ...NONINV,
+          'That is 1 only when the input / ground resistor is infinite (left out), with any feedback resistor, usually 0 Ω.',
+          'To fix it, leave the input / ground resistor out and solve for the feedback resistor (0 Ω), or choose a gain above 1.',
+        ]);
+      // A follower (Rf = 0) has a gain of 1 whatever Rin is: no Rin gives any other gain (it used to return Rin = 0 and NaN results)
+      if (cfg === 'noninv' && s.rf === 0)
+        return fail(`With a 0 Ω feedback resistor the gain is always 1, so no input / ground resistor gives ${+s.gain.toPrecision(4)} V/V.`, [
+          ...NONINV,
+          'With R_f = 0 Ω the fraction is 0 whatever the input / ground resistor, so the stage is a follower.',
+          `To fix it, enter a feedback resistor (10 kΩ, say: the input / ground resistor would then be ${fR(1e4 / (s.gain - 1), 3)}), or solve for the feedback resistor instead.`,
+        ]);
       s.rin = cfg === 'noninv' ? s.rf / (s.gain - 1) : s.rf / s.gain;
       break;
     default:
-      throw new Error(`Unknown solve-for key "${String(s.solveFor)}".`);
+      throw new InputError(`Unknown solve-for choice "${String(s.solveFor)}".`, ['Click ◎ beside the gain or one of the two resistors to choose what to solve for.']);
   }
 
   const g = idealGain(cfg, s.rf, s.rin);
@@ -410,7 +450,7 @@ function graphs(s: OpampState, cfg: Config, a0: number, gbw: number, fc: number,
 
 export const def: CalcDef<OpampState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Ideal feedback gain (1 + Rf/Rin, −Rf/Rin, Rf/Rin) with exact inverses for Rf and Rin; closed-loop response A/(1 + Aβ) of a single-pole op-amp A(s) = A_OL/(1 + s/ω_p), giving f₋₃dB = (GBW/A_OL)(1 + A_OL/NG); difference-amp CMRR from worst-case resistor ratios; resistor thermal noise 4kTR (S. Franco, Design with Operational Amplifiers, 4th ed., ch. 1, 2, 6). Op-amp presets from TI datasheets.',
   fields,

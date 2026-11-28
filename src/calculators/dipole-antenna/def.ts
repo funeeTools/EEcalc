@@ -1,7 +1,8 @@
 /** Dipole antenna — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import { brent, invert } from '@/core/calc/solve';
-import type { CalcDef, CalcReport, GraphSpec, ResultItem } from '@/core/calc/types';
+import type { CalcDef, CalcReport, ErrorDetailItem, GraphSpec, ResultItem } from '@/core/calc/types';
+import { InputError, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_COND, U_FREQ, U_LEN, withDefault } from '@/core/unitsets';
@@ -66,7 +67,7 @@ const fields: FieldSpec[] = [
     kind: 'section',
     title: 'Feed & conductor',
     fields: [
-      { kind: 'number', key: 'z0', symbol: 'Z₀', label: 'Feed-line impedance', unit: 'Ω', min: 1, max: 1000, help: 'Reference for SWR and the SWR ≤ 2 bandwidth (50 Ω or 75 Ω coax). No balun loss is included.' },
+      { kind: 'number', key: 'z0', symbol: 'Z₀', label: 'Feed-line impedance', unit: 'Ω', min: 1, max: 1000, limitNote: 'Real feed lines run from about 25 Ω (paralleled coax) to 600 Ω (open ladder line); 50 Ω and 75 Ω coax are the usual choices.', help: 'Reference for SWR and the SWR ≤ 2 bandwidth (50 Ω or 75 Ω coax). No balun loss is included.' },
       {
         kind: 'select',
         key: 'material',
@@ -77,7 +78,7 @@ const fields: FieldSpec[] = [
           if (m) s.sigma = m;
         },
       },
-      { kind: 'number', key: 'sigma', symbol: 'σ', label: 'Conductivity', units: U_COND, unitKey: 'sigmaUnit', min: 1e4, max: 1e9, help: 'Sets the skin-effect loss resistance and radiation efficiency.' },
+      { kind: 'number', key: 'sigma', symbol: 'σ', label: 'Conductivity', units: U_COND, unitKey: 'sigmaUnit', min: 1e4, max: 1e9, limitNote: 'Metals used for antennas range from about 1 MS/m (stainless steel) to 63 MS/m (silver, the best conductor); copper is 58 MS/m.', help: 'Sets the skin-effect loss resistance and radiation efficiency.' },
     ],
   },
 ];
@@ -140,14 +141,21 @@ function linspace(a: number, b: number, n: number): number[] {
   return Array.from({ length: n }, (_, i) => a + ((b - a) * i) / (n - 1));
 }
 
+const LABEL = { f: 'Frequency', len: 'Total length', d: 'Wire diameter', xin: 'Feed reactance', z0: 'Feed-line impedance', sigma: 'Conductivity' } as const;
+const SIZE = 'What matters to an antenna is its length in wavelengths. The wavelength is set by the frequency:';
+const SIZE_EQ = { eq: 'λ = c / f,  L/λ = L × f / c' };
+const reachable = (span: { min: number; max: number }) => `${si(span.min, 'Ω', 3)} to ${si(span.max, 'Ω', 3)}`;
+const REACT = 'A dipole near half a wavelength long is capacitive (negative reactance) when it is a little short and inductive (positive) when it is a little long; it is resonant (0 Ω) just below half a wavelength. This calculator searches lengths from 0.2 to 0.75 wavelengths, which holds the first resonance only.';
+
 export function compute(st: DipoleState): CalcReport {
   for (const k of ['f', 'len', 'd', 'xin', 'z0', 'sigma'] as const) {
-    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new Error(`${k} must be a finite number.`);
+    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new InputError(`${LABEL[k]} is not a number.`, [`${LABEL[k]} needs a finite number, such as 14.2M, 10 or 2m.`]);
   }
-  if (st.solveFor !== 'f' && !(st.f > 0)) throw new Error('Frequency must be > 0.');
-  if (st.solveFor !== 'len' && !(st.len > 0)) throw new Error('Length must be > 0.');
-  if (!(st.d > 0)) throw new Error('Wire diameter must be > 0.');
-  if (!(st.sigma > 0) || !(st.z0 > 0)) throw new Error('Conductivity and feed-line impedance must be > 0.');
+  if (st.solveFor !== 'f' && !(st.f > 0)) throw new InputError('Frequency must be more than 0.', ['The frequency sets the wavelength, and the wavelength sets everything else about the dipole. At 0 Hz the wavelength would be infinite and nothing radiates.']);
+  if (st.solveFor !== 'len' && !(st.len > 0)) throw new InputError('Total length must be more than 0.', ['The total length is the tip-to-tip length of both arms. A dipole of zero length has no current path and does not radiate.']);
+  if (!(st.d > 0)) throw new InputError('Wire diameter must be more than 0.', ['The wire thickness sets the feed reactance and so the resonant length, and the skin-effect loss. 12 AWG wire is about 2.05 mm, 14 AWG about 1.63 mm.']);
+  if (!(st.sigma > 0)) throw new InputError('Conductivity must be more than 0.', ['The conductivity sets the skin-effect loss in the wire. A material that does not conduct carries no antenna current. Copper is 58 MS/m, aluminium 35 MS/m.']);
+  if (!(st.z0 > 0)) throw new InputError('Feed-line impedance must be more than 0.', ['The feed-line impedance is the reference for the SWR and its bandwidth: 50 Ω or 75 Ω coax, 300–600 Ω for twin lead and ladder line.']);
 
   const s: DipoleState = { ...st };
   const warnings: string[] = [];
@@ -157,33 +165,57 @@ export function compute(st: DipoleState): CalcReport {
   if (s.solveFor === 'len') {
     const L = solveLength(s.f, s.d, s.xin);
     if (L == null) {
-      report.status = { text: 'NO SOLUTION', tone: 'fail' };
       const lam = C0 / s.f;
       const span = xSpan((L) => feedImpedance(L, s.f, s.d).xin, LL_LO * lam, LL_HI * lam);
-      warnings.push(`No length between ${LL_LO}λ and ${LL_HI}λ gives X_in = ${si(s.xin, 'Ω')}: with a ${si(s.d, 'm')} wire at ${si(s.f, 'Hz')}, X_in only spans ${si(span.min, 'Ω', 3)} to ${si(span.max, 'Ω', 3)} over that window (the first series resonance). Set X_in within that range.`);
-      report.results.push({ key: 'len', label: 'Total length', value: null, display: '—', primary: true, solved: true });
-      return report;
+      return failReport(report.calc, `No length gives a feed reactance of ${si(s.xin, 'Ω')}: with this wire and frequency it only reaches ${reachable(span)}.`, [
+        REACT,
+        `For a ${si(s.d, 'm')} wire at ${si(s.f, 'Hz')} the feed reactance over that range of lengths runs from ${reachable(span)}, so the ${si(s.xin, 'Ω')} you asked for is out of reach.`,
+        'To fix it, set the feed reactance within that range, or to 0 Ω for the resonant length.',
+      ], { solveFor: s.solveFor });
     }
     s.len = L;
   } else if (s.solveFor === 'f') {
     const f = solveFrequency(s.len, s.d, s.xin);
     if (f == null) {
-      report.status = { text: 'NO SOLUTION', tone: 'fail' };
       const span = xSpan((f) => feedImpedance(s.len, f, s.d).xin, (LL_LO * C0) / s.len, (LL_HI * C0) / s.len);
-      warnings.push(`No frequency with L between ${LL_LO}λ and ${LL_HI}λ gives X_in = ${si(s.xin, 'Ω')}: for this wire X_in only spans ${si(span.min, 'Ω', 3)} to ${si(span.max, 'Ω', 3)} over that window (the first series resonance). Set X_in within that range.`);
-      report.results.push({ key: 'f', label: 'Frequency', value: null, display: '—', primary: true, solved: true });
-      return report;
+      return failReport(report.calc, `No frequency gives a feed reactance of ${si(s.xin, 'Ω')}: this wire only reaches ${reachable(span)}.`, [
+        REACT,
+        `For a ${fmtLen(s.len)} dipole of ${si(s.d, 'm')} wire, the frequencies that make it 0.2 to 0.75 wavelengths long give a feed reactance from ${reachable(span)}, so the ${si(s.xin, 'Ω')} you asked for is out of reach.`,
+        'To fix it, set the feed reactance within that range, or to 0 Ω for the resonant frequency.',
+      ], { solveFor: s.solveFor });
     }
     s.f = f;
   }
 
   const lOverLambda = (s.len * s.f) / C0;
-  if (lOverLambda < 0.005 * (1 - 1e-9)) throw new Error(`L/λ = ${lOverLambda.toExponential(2)} is below 0.005 — too short for this model (and for any practical antenna). Check the units of L and f.`);
-  if (lOverLambda > 5) throw new Error(`L/λ = ${lOverLambda.toFixed(2)} is above 5, outside this calculator’s range. Check the units of L and f.`);
-  if (s.d >= s.len / 2) throw new Error('Wire diameter must be much smaller than the length.');
+  const sizeEq = (): ErrorDetailItem => ({ eq: `L/λ = ${fmtLen(s.len)} × ${si(s.f, 'Hz', 4)} / c = ${lOverLambda.toPrecision(3)}` });
+  if (lOverLambda < 0.005 * (1 - 1e-9))
+    throw new InputError(`The total length (${fmtLen(s.len)}) is far too short for the frequency (${si(s.f, 'Hz', 4)}): only ${lOverLambda.toPrecision(2)} wavelengths.`, [
+      SIZE,
+      SIZE_EQ,
+      sizeEq(),
+      `Below 0.005 wavelengths a dipole's radiation resistance is a few milliohms, far below the wire loss, so it is no longer a useful antenna and this calculator stops. Check the units of the length and the frequency; at this frequency the length should be at least ${fmtLen((0.005 * C0) / s.f)}.`,
+    ]);
+  if (lOverLambda > 5)
+    throw new InputError(`The total length (${fmtLen(s.len)}) is too long for the frequency (${si(s.f, 'Hz', 4)}): ${lOverLambda.toPrecision(3)} wavelengths.`, [
+      SIZE,
+      SIZE_EQ,
+      sizeEq(),
+      `This calculator handles dipoles up to 5 wavelengths long; longer wires are long-wire or travelling-wave antennas, which need a different model. Check the units of the length and the frequency; at this frequency the length should be at most ${fmtLen((5 * C0) / s.f)}.`,
+    ]);
+  if (s.d >= s.len / 2)
+    throw new InputError(`The wire diameter (${si(s.d, 'm', 3)}) must be much smaller than the total length (${fmtLen(s.len)}).`, [
+      'The model treats each arm as a thin wire carrying a smooth standing wave of current. With a conductor as thick as half the antenna is long, that picture no longer applies and the results would mean nothing.',
+      `Dipoles are thin: the length is usually 100 to 10 000 times the diameter. Check the units of the diameter (mm, not m) and use a value well below ${si(s.len / 100, 'm', 3)}.`,
+    ]);
 
   const o = calcDipole({ len: s.len, f: s.f, d: s.d, sigma: s.sigma });
-  if (lOverLambda > 0.5 && o.feedFactor < 1e-8) throw new Error(`L = ${lOverLambda.toFixed(4)} λ is a whole number of wavelengths: the centre feed sits where the ideal sinusoidal current is zero, so this model gives no feed impedance. Change L or f slightly, or feed off-centre.`);
+  if (lOverLambda > 0.5 && o.feedFactor < 1e-8)
+    throw new InputError(`The total length (${fmtLen(s.len)}) is a whole number of wavelengths (${Math.round(lOverLambda)} λ), where this model gives no feed impedance.`, [
+      'The current on a dipole is a standing wave that is zero at the tips. When the length is a whole number of wavelengths, the current is also zero at the centre, where the feed is, so the ideal model gives an infinite feed impedance:',
+      { eq: 'R_in = R_r / sin²(k L / 2),  sin(k L / 2) = 0' },
+      'A real wire has a high but finite impedance there (a few hundred to a few thousand ohms, set by its thickness). To fix it, change the length or the frequency slightly, or feed the wire off-centre.',
+    ]);
   // Analysis of a length solved for resonance gives X_in ≈ 1e-14 Ω of solver residue: show it as 0, not
   // as "33 fΩ" (anything below 1e-9 of |Z_in| is below the model's precision anyway).
   if (s.solveFor === 'xin') s.xin = Math.abs(o.xin) < 1e-9 * Math.hypot(o.rin, o.xin) ? 0 : o.xin;
@@ -341,7 +373,7 @@ function graphs(s: DipoleState, kl: number, lOverLambda: number): GraphSpec[] {
 
 export const def: CalcDef<DipoleState> = {
   id: 'antenna/dipole-antenna',
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Sinusoidal-current thin-wire dipole: radiation resistance, directivity and pattern from Balanis, Antenna Theory §4.5–4.6 (Si/Ci closed forms evaluated numerically); feed reactance by the induced-EMF method (Carter 1932; Balanis §8.5), so the resonant (X = 0) length and its L/d-dependent shortening come from the same model; R_in = R_r/sin²(kl/2); skin-effect loss. Solve-for uses bracketed Brent root finding on X_in.',
   fields,

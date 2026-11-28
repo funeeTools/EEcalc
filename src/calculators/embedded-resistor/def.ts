@@ -1,6 +1,7 @@
 /** Embedded (buried) planar resistor — calculator definition (inputs, solve-for, report). DOM-free. */
 
-import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
+import type { CalcDef, CalcReport, ErrorDetailItem, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
+import { InputError, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_LEN_PCB, U_OHM, withDefault } from '@/core/unitsets';
@@ -158,8 +159,8 @@ const fields: FieldSpec[] = [
         options: [{ value: 'thin', label: 'Thin-film foil (etched)' }, { value: 'ptf', label: 'Polymer thick film (printed)' }],
         help: 'Thin film: the resistive layer is plated or sputtered on the copper foil and the element is etched out under it. PTF: carbon ink is screen-printed between the copper terminations and cured.',
       },
-      { kind: 'number', key: 'rs', symbol: 'R_s', label: 'Sheet resistance', unit: 'Ω/□', min: 0.1, max: 1e6, help: 'Ohms per square: any square of the film, of any size, measures this between opposite edges.' },
-      { kind: 'number', key: 'tol', symbol: 't_s', label: 'Sheet tolerance', suffix: '±%', min: 0, max: 50, help: 'Material tolerance of R_s from the supplier (±5 % for most thin-film foils). The etch adds to it.' },
+      { kind: 'number', key: 'rs', symbol: 'R_s', label: 'Sheet resistance', unit: 'Ω/□', min: 0.1, max: 1e6, limitNote: 'Resistor films and inks span about 10 Ω/□ (NiP foil) to 1 MΩ/□ (carbon ink); below 0.1 Ω/□ the copper itself would matter.', help: 'Ohms per square: any square of the film, of any size, measures this between opposite edges.' },
+      { kind: 'number', key: 'tol', symbol: 't_s', label: 'Sheet tolerance', suffix: '±%', min: 0, max: 50, limitNote: 'Supplier sheet tolerances are ±5 % to ±20 %; beyond ±50 % the value no longer describes a resistor.', help: 'Material tolerance of R_s from the supplier (±5 % for most thin-film foils). The etch adds to it.' },
       { kind: 'number', key: 'tcr', symbol: 'TCR', label: 'Temp. coefficient', suffix: 'ppm/°C', min: -2000, max: 2000, help: 'Resistance temperature characteristic, −55…125 °C (MIL-STD-202 method 304). Where the vendor gives a bound (“< 110”) the bound is used.' },
     ],
   },
@@ -194,44 +195,91 @@ const pmS = (plus: number, minus: number) => {
   return `+${(plus * 100).toFixed(d)} % / −${(minus * 100).toFixed(d)} %`;
 };
 
-function noSolution(s: ErState, key: ErSolve, why: string, display: string): CalcReport {
-  return {
-    calc: ID, ok: true, solveFor: s.solveFor, warnings: [why], notes: [], graphs: [], tables: [],
-    status: { text: 'NO SOLUTION', tone: 'fail' },
-    results: [{ key, label: { r: 'Resistance', l: 'Element length', w: 'Element width' }[key], value: null, display, primary: true, solved: true }],
-  };
+/** No answer for these (valid) inputs: short message + Notes explanation (style guide §5b). */
+function noSolution(s: ErState, msg: string, detail: ErrorDetailItem[]): CalcReport {
+  return failReport(ID, msg, detail, { solveFor: s.solveFor });
 }
 
+const LABEL = { r: 'Resistance', w: 'Element width', l: 'Element length', nc: 'Meander corners', rs: 'Sheet resistance', tol: 'Sheet tolerance', tcr: 'Temp. coefficient', pd: 'Power density limit', p: 'Power dissipated', tOp: 'Ambient temp.', etchP: 'Etch tolerance +', etchM: 'Etch tolerance −', ext: 'Termination overlap' } as const;
+const SQUARES = 'A film resistor is counted in squares: any square of the film measures the sheet resistance between opposite edges, whatever its size. The straight part gives L/W squares and each right-angle meander corner adds 0.56 of a square:';
+const R_EQ = { eq: 'R = R_s × (L / W + 0.56 × n_c)' };
+const positive = (k: keyof typeof LABEL, why: string) => new InputError(`${LABEL[k]} must be more than 0.`, [why]);
+const notNegative = (k: keyof typeof LABEL, why: string) => new InputError(`${LABEL[k]} cannot be negative.`, [why]);
+
 export function compute(st: ErState): CalcReport {
+  try {
+    return run(st);
+  } catch (e) {
+    return { ...errorReport(ID, e), solveFor: st.solveFor };
+  }
+}
+
+function run(st: ErState): CalcReport {
   for (const k of ['r', 'w', 'l', 'nc', 'rs', 'tol', 'tcr', 'pd', 'p', 'tOp', 'etchP', 'etchM', 'ext'] as const)
-    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new Error(`${k} must be a finite number.`);
-  if (!['r', 'l', 'w'].includes(st.solveFor)) throw new Error('solveFor must be r, l or w.');
-  if (st.tech !== 'thin' && st.tech !== 'ptf') throw new Error('tech must be "thin" or "ptf".');
+    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new InputError(`${LABEL[k]} is not a number.`, [`${LABEL[k]} needs a finite number, such as 25, 0.5 mm or 10µ.`]);
+  if (!['r', 'l', 'w'].includes(st.solveFor)) throw new InputError(`Unknown solve-for choice "${String(st.solveFor)}".`, ['Click ◎ beside the resistance, the element length or the element width to choose what to solve for.']);
+  if (st.tech !== 'thin' && st.tech !== 'ptf') throw new InputError(`Unknown technology "${String(st.tech)}".`, ['Choose thin film or polymer thick film (PTF).']);
   const s: ErState = { ...st, nc: Math.max(0, Math.round(st.nc)) };
-  if (!(s.rs > 0) || !(s.pd > 0) || !(s.p > 0)) throw new Error('Sheet resistance, power density and power must be > 0.');
-  if (s.tol < 0 || s.tol >= 100) throw new Error('The sheet tolerance must be between 0 and 100 %.');
-  if (s.etchP < 0 || s.etchM < 0 || s.ext < 0) throw new Error('Etch tolerances and overlap must be ≥ 0.');
-  if (s.solveFor !== 'w' && !(s.w > 0)) throw new Error('Element width must be > 0.');
-  if (s.solveFor !== 'l' && !(s.l > 0)) throw new Error('Element length must be > 0.');
-  if (s.solveFor !== 'r' && !(s.r > 0)) throw new Error('The target resistance must be > 0.');
+  if (!(s.rs > 0)) throw positive('rs', 'The sheet resistance is what makes the film a resistor: 10–250 Ω/□ for thin-film foils, up to 1 MΩ/□ for carbon inks.');
+  if (!(s.pd > 0)) throw positive('pd', 'The power density limit is how much heat each unit of element area can shed. With 0 the element could dissipate nothing. Pick a material to fill in the vendor figure.');
+  if (!(s.p > 0)) throw positive('p', 'The power the resistor dissipates in use (V²/R or I²R) sets the size it needs. Enter it, even if it is small (1 mW).');
+  if (s.tol < 0 || s.tol >= 100) throw new InputError(`Sheet tolerance (${s.tol} %) must be from 0 to 100 %.`, ['The sheet tolerance is how far the supplier allows the sheet resistance to stray from its nominal value: ±5 % for most thin-film foils, ±10–20 % for inks.']);
+  const ETCH = 'Etch tolerances are how much larger or smaller a feature may come out, as positive amounts (½ oz copper: +10 µm, −5 µm). The overlap is how far the film runs under each termination. Enter 0 to leave one out.';
+  if (s.etchP < 0) throw notNegative('etchP', ETCH);
+  if (s.etchM < 0) throw notNegative('etchM', ETCH);
+  if (s.ext < 0) throw notNegative('ext', ETCH);
+  if (s.solveFor !== 'w' && !(s.w > 0)) throw positive('w', 'An element of zero width has no film to conduct through. Enter the width of the resistive element.');
+  if (s.solveFor !== 'l' && !(s.l > 0)) throw positive('l', 'With no length between the copper terminations the resistor is shorted. Enter the length of the element.');
+  if (s.solveFor !== 'r' && !(s.r > 0)) throw positive('r', 'When you solve for the length or width, the resistance is the target. Enter the value you need.');
 
   // ── solve: R = R_s·(L/W + 0.56·n_c), linear in L and in 1/W
   const minN = CORNER_SQ * s.nc;
   if (s.solveFor !== 'r') {
     const n = s.r / s.rs;
     const k = s.solveFor;
-    if (!(n > minN)) return noSolution(s, k, `${fmtR(s.r)} is ${n.toPrecision(3)} squares of ${si(s.rs, 'Ω', 3)}/□, but ${s.nc} meander corners alone are ${minN.toPrecision(3)} squares: use fewer corners or a lower sheet resistance.`, '—');
+    if (!(n > minN)) {
+      const most = Math.max(0, Math.ceil(n / CORNER_SQ) - 1);
+      return noSolution(s, `The ${s.nc} meander corners alone (${fmtR(s.rs * minN)}) give more than the target resistance (${fmtR(s.r)}).`, [
+        SQUARES,
+        R_EQ,
+        `The target is ${n.toPrecision(3)} squares of ${si(s.rs, 'Ω', 3)}/□, but ${s.nc} corners already make ${minN.toPrecision(3)} squares before any straight length, so no ${k === 'l' ? 'length' : 'width'} can bring the resistance down to it.`,
+        `To fix it, use at most ${most} corner${most === 1 ? '' : 's'}, a sheet resistance below ${si(s.r / minN, 'Ω', 3)}/□, or a higher target.`,
+      ]);
+    }
     const v = k === 'l' ? lengthFor(n, s.w, s.nc) : widthFor(n, s.l, s.nc);
     const [lo, hi] = LIM[k];
     const what = k === 'l' ? 'length' : 'width';
-    if (v < lo) return noSolution(s, k, `${fmtR(s.r)} needs an element ${what} of ${si(v, 'm', 3)}, below the 10 µm this page accepts. ${k === 'l' ? 'Narrow the element or use a lower sheet resistance.' : 'Shorten the element or use a lower sheet resistance.'}`, '< 10 µm');
-    if (v > hi) return noSolution(s, k, `${fmtR(s.r)} needs an element ${what} of ${si(v, 'm', 3)}, above the ${si(hi, 'm', 2)} this page accepts. Use a ${k === 'l' ? 'higher' : 'lower'} sheet resistance${k === 'l' ? ' or a meander' : ''}.`, `> ${si(hi, 'm', 2)}`);
+    const small = v < lo;
+    if (small || v > hi) {
+      // L = W·(n − 0.56·n_c) and W = L/(n − 0.56·n_c), n = R/R_s: L grows with W and as R_s falls; W grows with L and as R_s rises.
+      const fix =
+        k === 'l'
+          ? small
+            ? 'a wider element (the length grows with the width for the same resistance) or a lower sheet resistance'
+            : 'a narrower element or a higher sheet resistance'
+          : small
+            ? 'a longer element (the width grows with the length for the same resistance) or a higher sheet resistance'
+            : 'a shorter element or a lower sheet resistance';
+      return noSolution(s, `The target resistance (${fmtR(s.r)}) needs an element ${what} of ${si(v, 'm', 3)}, ${small ? 'less' : 'more'} than the ${si(small ? lo : hi, 'm', 3)} this page accepts.`, [
+        SQUARES,
+        k === 'l' ? { eq: `L = W × (R / R_s − 0.56 × n_c) = ${fmtL(s.w)} × ${(n - minN).toPrecision(4)} = ${si(v, 'm', 3)}` } : { eq: `W = L / (R / R_s − 0.56 × n_c) = ${fmtL(s.l)} / ${(n - minN).toPrecision(4)} = ${si(v, 'm', 3)}` },
+        small
+          ? `An element ${what} below ${si(lo, 'm', 3)} cannot be etched or printed reliably.`
+          : `An element ${what} above ${si(hi, 'm', 3)} is not a practical buried resistor.`,
+        `To fix it, use ${fix}.`,
+      ]);
+    }
     s[k] = v;
   }
   const n = squares(s.l, s.w, s.nc);
   const r = s.rs * n;
   if (s.solveFor === 'r') {
-    if (r < LIM.r[0] || r > LIM.r[1]) return noSolution(s, 'r', `The element is ${n.toPrecision(3)} squares, ${fmtR(r)} — outside the 1 mΩ…1 GΩ this page accepts.`, r < LIM.r[0] ? '< 1 mΩ' : '> 1 GΩ');
+    if (r < LIM.r[0] || r > LIM.r[1])
+      return noSolution(s, `The element gives ${fmtR(r)}, ${r < LIM.r[0] ? 'less' : 'more'} than the ${r < LIM.r[0] ? '1 mΩ' : '1 GΩ'} this page accepts.`, [
+        SQUARES,
+        { eq: `R = ${si(s.rs, 'Ω', 3)}/□ × ${n.toPrecision(3)} squares = ${fmtR(r)}` },
+        `A value this far out usually means a dimension or the sheet resistance was typed with the wrong prefix or unit. To fix it, ${r < LIM.r[0] ? 'use a longer or narrower element, or a higher sheet resistance' : 'use a shorter or wider element, or a lower sheet resistance'}.`,
+      ]);
     s.r = r;
   }
   const a = area(s.l, s.w, s.nc);
@@ -373,7 +421,7 @@ function graphs(s: ErState, n: number): GraphSpec[] {
 
 export const def: CalcDef<ErState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'R = R_s·(L/W + 0.56·n_c) with 0.56 squares per meander corner (Ohmega design guide); worst-case untrimmed tolerance from the copper etch on W and L plus the sheet tolerance (Snogren, IPC, “Designing Resistors to Embed”); TCR drift from 25 °C; power rating = vendor power density × element area. Material data: Quantic Ohmega Product Selection Guide 2023 (OhmegaPly NiP, Ticer TCR NiCr/NCAS/CrSiO), Ohmega design guide v18 power densities, Snogren Table 2 for polymer thick film. L and W solved in closed form.',
   fields,

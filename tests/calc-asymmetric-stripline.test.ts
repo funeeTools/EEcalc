@@ -119,9 +119,9 @@ describe('asymmetric stripline — validity', () => {
     expect(has(run({ solveFor: 'z0', dual: false, h1: 0.05e-3, h2: 0.4e-3 }), /far off-centre/)).toBe(true);
     expect(has(run({ solveFor: 'z0', dual: false, w: 0.02e-3 }), /under a quarter of the nearer dielectric/)).toBe(true);
     expect(has(run({ solveFor: 'z0', f: 200e9 }), /parallel-plate modes/)).toBe(true);
-    expect(run({ solveFor: 'z0', dual: false, t: 0.3e-3, h1: 0.1e-3 }).error).toMatch(/too thick for the nearer dielectric/);
+    expect(run({ solveFor: 'z0', dual: false, t: 0.3e-3, h1: 0.1e-3 }).error).toBe('The copper (300 µm) is too thick for the dielectric below (100 µm) in this model.');
     expect(run({ solveFor: 'z0', dual: false, t: 35e-6, h1: 50.8e-6 }).warnings.some((w) => /> 0.2: .* −1.1 … \+0.6 %/.test(w))).toBe(true);
-    expect(run({ solveFor: 'z0', dual: true, h2: 0.2e-3, d: 0.2e-3 }).error).toMatch(/second layer does not fit/);
+    expect(run({ solveFor: 'z0', dual: true, h2: 0.2e-3, d: 0.2e-3 }).error).toBe('The second signal layer does not fit: the dielectric above (200 µm) must be more than the gap to layer 2 plus the copper (217.5 µm).');
     expect(run({}).warnings).toEqual([]);
   });
 });
@@ -183,7 +183,7 @@ describe('asymmetric stripline — fuzz (400 random states via runCompute)', () 
       const p: Partial<AsymState> = { dual: false, h1, h2: h1 * (0.25 + 5 * rnd()), w: h1 * (0.3 + 4 * rnd()), t: h1 * 0.25 * rnd(), er: 2 + 6 * rnd() };
       const fwd = run({ ...p, solveFor: 'z0' });
       if (!fwd.ok) {
-        expect(fwd.error).toMatch(/too thick for the nearer dielectric/); // the only refusal: T beyond the thin-strip limit
+        expect(fwd.error).toMatch(/^The copper \(.*\) is too thick for the dielectric (below|above)/); // the only refusal: T beyond the thin-strip limit
         continue;
       }
       const z = res(fwd, 'z0');
@@ -211,5 +211,29 @@ describe('asymmetric stripline — examples', () => {
     const t0 = performance.now();
     for (const ex of def.examples!) run(ex.state);
     expect((performance.now() - t0) / def.examples!.length).toBeLessThan(50);
+  });
+});
+
+describe('asymmetric stripline — error messages (style guide §5b)', () => {
+  const err = (p: Partial<AsymState>, msg: string) => {
+    const r = run(p);
+    expect(r.ok, msg).toBe(false);
+    expect(r.error).toBe(msg);
+    expect(r.errorDetail?.length, msg).toBeGreaterThan(0);
+  };
+  it('every failure path has a short message and an explanation', () => {
+    err({ solveFor: 'z0', w: 0 }, 'Trace width must be more than 0.');
+    err({ solveFor: 'z0', w: NaN }, 'Trace width is not a number.');
+    err({ solveFor: 'z0', h1: 0 }, 'Dielectric below must be more than 0.');
+    err({ solveFor: 'z0', h2: 0 }, 'Dielectric above must be more than 0.');
+    err({ solveFor: 'z0', er: 0.5 }, 'Permittivity (0.5) must be at least 1.');
+    err({ solveFor: 'z0', t: -1e-6 }, 'Copper thickness cannot be negative.');
+    err({ solveFor: 'z0', f: 0 }, 'Frequency must be more than 0.');
+    err({ solveFor: 'z0', d: 0 }, 'Gap to layer 2 must be more than 0.');
+    err({ solveFor: 'w', z0: 0 }, 'Impedance must be more than 0.');
+    err({ solveFor: 'z0', w: 0.05 }, 'These dimensions give an impedance of 334.8 mΩ, less than this page accepts (1 Ω).');
+    err({ solveFor: 'w', z0: 500 }, 'No trace width gives the target impedance (500 Ω): the most any trace width gives here is 116 Ω.');
+    err({ solveFor: 'h1', z0: 1 }, 'No thickness below the trace gives the target impedance (1 Ω): the least any thickness below the trace gives here is 11.36 Ω.');
+    err({ solveFor: 'h1', t: 0.5e-3 }, 'The second signal layer does not fit: the dielectric above (342.5 µm) must be more than the gap to layer 2 plus the copper (700 µm).');
   });
 });

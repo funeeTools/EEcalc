@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { normalizeState, runCompute } from '@/core/calc/page';
 import { findField } from '@/core/calc/fields';
 import type { CalcDef, CalcReport } from '@/core/calc/types';
+import { errorReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { def, type DecapState, group } from '@/calculators/decoupling-cap/def';
 import { absC, bankZ, groupZ, mountL, peakSeeds, srf, targetZ, viaPairL, worstInBand } from '@/calculators/decoupling-cap/model';
@@ -154,8 +155,10 @@ describe('decoupling — solves', () => {
   }
   it('no count can beat the spreading inductance: NO SOLUTION with the reason', () => {
     const r = run({ solveFor: 'n', solveGroup: 2, lsp: 1e-9, dI: 5 });
+    expect(r.ok).toBe(false);
     expect(r.status?.text).toBe('NO SOLUTION');
-    expect(r.warnings.join()).toMatch(/spreading inductance/);
+    expect(r.error).toBe('The spreading inductance (1 nH) alone is above the target impedance (18 mΩ) at the top of the band, so no number of capacitors can meet it.');
+    expect(r.errorDetail?.join(' ')).toMatch(/lower the top of the band below 2.86\d* MHz/);
   });
 });
 
@@ -263,6 +266,48 @@ describe('decoupling — examples and fuzz', () => {
       if (st.fHi <= st.fLo) st.fHi = st.fLo * (2 + 1000 * rnd());
       if (st.s <= st.dv) st.s = st.dv * (1.5 + 5 * rnd());
     });
-    expect(ok).toBeGreaterThan(250);
+    expect(ok).toBeGreaterThan(230); // 0.1.1: a count or current with no answer is now an error (ok: false), not an empty result
   }, 120000);
+});
+
+describe('decoupling — error messages (style guide §5b)', () => {
+  const thrown = (p: Partial<DecapState>) => {
+    try {
+      return def.compute({ ...def.defaults(), ...p });
+    } catch (e) {
+      return errorReport(def.id, e);
+    }
+  };
+  const err = (p: Partial<DecapState>, msg: string) => {
+    const r = thrown(p);
+    expect(r.ok, msg).toBe(false);
+    expect(r.error).toBe(msg);
+    expect(r.errorDetail?.length, msg).toBeGreaterThan(0);
+  };
+  const g0 = (p: Record<string, unknown>) => ({ groups: def.defaults().groups.map((g, i) => (i === 0 ? { ...g, ...p } : g)) });
+  it('every failure path has a short message and an explanation', () => {
+    err({ v: NaN }, 'Supply voltage is not a number.');
+    err({ groups: [] }, 'Add at least one capacitor group.');
+    err(g0({ c: NaN }), 'The capacitance in group 1 is not a number.');
+    err(g0({ c: 0 }), 'The capacitance in group 1 must be more than 0.');
+    err(g0({ esr: 0 }), 'The ESR in group 1 must be more than 0.');
+    err(g0({ esl: -1e-9 }), 'The ESL in group 1 cannot be negative.');
+    err(g0({ n: 1.5 }), 'The count in group 1 must be a whole number of 1 or more (not 1.5).');
+    err({ solveFor: 'x' as any }, 'Unknown solve-for choice "x".');
+    err({ v: 0 }, 'Supply voltage must be more than 0.');
+    err({ ripple: 0 }, 'Allowed ripple must be more than 0.');
+    err({ dI: 0 }, 'Transient current must be more than 0.');
+    err({ fLo: 0 }, 'Band from must be more than 0.');
+    err({ fLo: 1e6, fHi: 1e5 }, 'The upper band edge (100 kHz) must be above the lower band edge (1 MHz).');
+    err({ h: 0 }, 'Depth to planes must be more than 0.');
+    err({ dv: 0 }, 'Via diameter must be more than 0.');
+    err({ w: 0 }, 'Trace width must be more than 0.');
+    err({ len: -1e-4 }, 'Pad-to-via trace cannot be negative.');
+    err({ s: 0.2e-3 }, 'The via spacing (200 µm) must be more than the via diameter (300 µm).');
+    err({ cp: -1e-9 }, 'Plane capacitance cannot be negative.');
+    err({ lsp: -1e-12 }, 'Spreading inductance cannot be negative.');
+    err({ solveFor: 'n', solveGroup: 2, lsp: 0, fLo: 1e3, dI: 20 }, 'Even 10000 capacitors in group 3 cannot bring the bank below the target impedance (4.5 mΩ).');
+    err({ solveFor: 'dI', ripple: 50, v: 1000, fHi: 1e6, groups: def.defaults().groups.map((g) => ({ ...g, n: 1000 })) }, 'The bank would support a transient current of 1.63 MA, more than the largest this page accepts (10 kA).');
+    err({ solveFor: 'dI', ripple: 0.01, v: 0.1, fHi: 1e9 }, 'The bank would support a transient current of 246 nA, less than the smallest this page accepts (1 µA).');
+  });
 });

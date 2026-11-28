@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `general/comparator-hysteresis` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-comparator-hysteresis.test.ts`
+**Id:** `general/comparator-hysteresis` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-comparator-hysteresis.test.ts`
 
 ## Purpose and scope
 The page sets the thresholds of a comparator with positive feedback. It covers inverting and non-inverting configurations, push-pull and open-drain outputs, and a reference taken from an R₁/R₂ divider fed by V_R.
@@ -51,3 +51,4 @@ The page sets the thresholds of a comparator with positive feedback. It covers i
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: comparator thresholds and R₂/R₃ synthesis with positive feedback, push-pull or open-drain, with E-series pairs.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).

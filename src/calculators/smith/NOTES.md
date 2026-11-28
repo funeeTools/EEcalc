@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `rf/smith-chart` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-smith.test.ts`
+**Id:** `rf/smith-chart` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-smith.test.ts`
 
 ## Purpose and scope
 A load on a Smith chart, entered as R + jX, |Γ| ∠Γ, VSWR or return loss (the other forms are calculated), optionally behind a lossless line, with every L-network that matches it to Z₀, component values at the design frequency, the VSWR ≤ 2 bandwidth of each, and the chosen solution drawn on the chart and as a circuit. One of the five phase-1 pages (2026-11-21); it is the reference for the custom canvas Smith chart.
@@ -43,3 +43,4 @@ Not covered: stub or quarter-wave-transformer synthesis (the line may act as a t
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built and reviewed 2026-11-21 (phase 1), chart upgrades and bandwidth plot beside the chart 2026-11-22, circuit diagram 2026-11-22, mode-switch and residual fixes 2026-11-23.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation), limit notes on R, |Γ|, VSWR and return loss.

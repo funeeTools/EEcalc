@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/via-stub-resonance` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-via-stub.test.ts`
+**Id:** `pcb/via-stub-resonance` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-via-stub.test.ts`
 
 ## Purpose and scope
 The unused barrel below the exit layer of a signal via, treated as an open-circuited stub: its quarter-wave resonance against the Nyquist frequency (NRZ or PAM4), the back-drill target, the fastest data rate for a margin, and the insertion-loss notch. The stack is given as layer count plus exit layer.
@@ -37,6 +37,9 @@ Single-ended via only; the pair is on `differential-via`, which shares the stub 
 ## Review history
 - Reviewer confirmed the physics (150 random points, worst deviation 3e-14); no via-stub bug is recorded.
 - Builder's harness run: one overlap of the L1 and exit labels at 60+ layers, fixed.
+- 2026-11-28: ◎ stub at 1000 Tb/s with C_end blank said "Even a 0.1 µm stub resonates below … with this end capacitance: reduce C_end", though there was none → the data-rate message instead.
+- 2026-11-28: max-rate example with C_end = 3e-25 F (any C_end small enough that the root sits within 1e-12 of the open-stub value) → "brent: root not bracketed" → the open-stub resonance is used.
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-24, reviewed 2026-11-24 (physics confirmed), label overlap fixed 2026-11-24.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: with an open end (C_end blank) a rate too fast for any stub blamed the end capacitance; bug: a tiny end capacitance (3e-25 F) failed with "brent: root not bracketed".

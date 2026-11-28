@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `sensor/current-shunt` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-current-shunt.test.ts`
+**Id:** `sensor/current-shunt` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-current-shunt.test.ts`
 
 ## Purpose and scope
 Sizes a shunt resistor, sense-amplifier gain and ADC range together: solve R_sh, I_max or gain G; convert ADC code to current and back; power and rating; E-series candidate shunts; error budget at a chosen current. High- or low-side, unidirectional or bidirectional (mid-scale bias).
@@ -45,3 +45,4 @@ Not covered: amplifier bandwidth or settling, PCB layout beyond the Kelvin/sub-m
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed and fixed 2026-11-23 (ADC clamping, range errors, label), harness 2026-11-23.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation), limit note on the headroom.

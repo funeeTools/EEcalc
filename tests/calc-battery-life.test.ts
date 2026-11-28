@@ -57,7 +57,47 @@ describe('battery life — solve round trips', () => {
   it('capacity beyond the self-discharge limit has no solution', () => {
     const r = run({ solveFor: 'cap', sd: 20, tRun: 2 * 31557600 });
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/Self-discharge alone/);
+    expect(r.error).toBe('Self-discharge (20 %/month) empties this cell in 152.2 d whatever its size, less than the target runtime (2.000 yr).');
+    expect(r.errorDetail?.length).toBeGreaterThan(1);
+  });
+  const one = (i: number, duty: number) => [{ name: 'Load', i, duty }];
+  const cases: [Partial<LifeState>, string | RegExp, string?][] = [
+    [{ loads: [] }, 'Add at least one load phase.'],
+    [{ loads: one(-1, 100) }, 'The current of load phase 1 cannot be negative.'],
+    [{ loads: one(1e-3, 120) }, 'The duty of load phase 1 (120 %) must be from 0 to 100 %.'],
+    [{ cap: 0 }, 'Rated capacity must be more than 0.'],
+    [{ hRated: 0 }, 'Rated at (hours) must be more than 0.'],
+    [{ k: 0.9 }, 'Peukert exponent (0.9) must be at least 1.'],
+    [{ ns: 0 }, 'Cells in series must be 1 or more (not 0).'],
+    [{ vNom: 0 }, 'Nominal cell voltage must be more than 0.'],
+    [{ dod: 0 }, 'Usable depth must be more than 0.'],
+    [{ sd: -1 }, 'Self-discharge cannot be negative.'],
+    [{ iq: -1 }, 'Quiescent current cannot be negative.'],
+    [{ reg: 'switching', eff: 0 }, 'Efficiency (0 %) must be more than 0 and at most 100 %.'],
+    [{ solveFor: 'cap', tRun: 0 }, 'Runtime must be more than 0.'],
+    [{ vLoad: NaN }, 'Rail voltage is not a number.'],
+    [{ solveFor: 'cap', tRun: 1 }, /^Even the smallest capacity \(0.01 mAh\) lasts longer \(.*\) than the target runtime \(0.01667 min\)\.$/],
+    [{ solveFor: 'cap', loads: one(1000, 100), tRun: 31557600 }, /^No capacity up to 1 GAh lasts the target runtime \(365.3 d\); the closest is .*\.$/],
+    [{ solveFor: 'iMax', sd: 50, tRun: 31557600 }, /^Even with no load the battery lasts only .*, less than the target runtime \(365.3 d\)\.$/],
+    [{ solveFor: 'iMax', tRun: 1e-9 }, /^No average load current up to 10 kA gives a runtime as short as the target/],
+    [{ loads: one(0, 100), sd: 0 }, 'Nothing drains the battery, so the runtime has no limit.', 'NO DRAIN'],
+    [{ loads: one(1000, 100), cap: 0.036 }, /^The battery would last under a second \(.*\)\.$/, 'OUT OF RANGE'],
+    [{ loads: one(1e-12, 100), sd: 0, cap: 3.6e9 }, /^The runtime \(.*\) is beyond the 1000 years this calculator accepts\.$/, 'OUT OF RANGE'],
+  ];
+  for (const [p, msg, status] of cases)
+    it(`error (§5b): ${msg}`, () => {
+      const r = run(p);
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      if (typeof msg === 'string') expect(r.error).toBe(msg);
+      else expect(r.error).toMatch(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+      if (status) expect(r.status?.text).toBe(status);
+    });
+  it('regression: no self-discharge gave a self-discharge limit value of Infinity (now null, shown as ∞)', () => {
+    const r = run({ sd: 0 });
+    const x = r.results.find((y) => y.key === 'tShelf')!;
+    expect(x.value).toBeNull();
+    expect(x.display).toBe('∞');
   });
 });
 

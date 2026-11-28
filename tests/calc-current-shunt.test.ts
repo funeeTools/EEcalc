@@ -218,13 +218,19 @@ describe('current shunt — review fixes', () => {
   it('out-of-range solved R, G, I_max and current give specific errors', () => {
     const a = run({ solveFor: 'r', g: 1e5, iMax: 1e4, vfs: 0.01 });
     expect(a.ok).toBe(false);
-    expect(a.error).toMatch(/1 µΩ … 1 MΩ/);
+    expect(a.error).toBe('The shunt resistance would be 9 pΩ, less than the smallest value this calculator accepts (1 µΩ).');
     const b = run({ solveFor: 'gain', r: 1e-6, iMax: 1e-3 });
     expect(b.ok).toBe(false);
-    expect(b.error).toMatch(/100 000 V\/V/);
+    expect(b.error).toBe('The amplifier gain would be 2.97e+9 V/V, more than the largest value this calculator accepts (100 000 V/V).');
     const c = run({ solveFor: 'iMax', r: 1e-6, g: 0.01 });
     expect(c.ok).toBe(false);
-    expect(c.error).toMatch(/10 kA/);
+    expect(c.error).toBe('The max current would be 297 MA, more than the largest value this calculator accepts (10 kA).');
+    expect(run({ solveFor: 'r', g: 0.01, iMax: 1e-6 }).error).toBe('The shunt resistance would be 297 MΩ, more than the largest value this calculator accepts (1 MΩ).');
+    expect(run({ solveFor: 'gain', r: 1e6 }).error).toBe('The amplifier gain would be 5.94e-7 V/V, less than the smallest value this calculator accepts (0.01 V/V).');
+    expect(run({ solveFor: 'iMax', r: 1e6 }).error).toBe('The max current would be 59.4 nA, less than the smallest value this calculator accepts (1 µA).');
+    const d = run({ measForm: 'code', code: 4095, iMax: 1e4 });
+    expect(d.error).toBe('This ADC reading (4095) means a current of 11.1 kA, more than this calculator accepts (10 kA).');
+    for (const r of [a, b, c, d]) expect(r.errorDetail?.length).toBeGreaterThan(2);
   });
   it('huge percentages print as plain integers, not exponents', () => {
     const r = run({ iMeas: 1e-4, vos: 0.01 });
@@ -263,11 +269,25 @@ describe('current shunt — limits, warnings and tables', () => {
     expect(run({ iMeas: 0.01 }).warnings.some((w) => w.includes('error is'))).toBe(true);
     expect(run({ solveFor: 'gain', r: 2e-5 }).warnings.some((w) => w.includes('outside the usual'))).toBe(true);
   });
-  it('bad inputs come back as errors', () => {
-    expect(run({ headroom: 100 }).ok).toBe(false);
-    expect(run({ measForm: 'code', code: 5000 }).ok).toBe(false);
-    expect(run({ vfs: 0 }).ok).toBe(false);
-    expect(run({ vos: NaN }).ok).toBe(false);
+  it('bad inputs come back as errors with an explanation', () => {
+    const err = (p: Partial<ShuntState>, msg: string) => {
+      const r = run(p);
+      expect(r.ok).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    };
+    err({ headroom: 100 }, 'Headroom (100 %) must be from 0 to 99 %.');
+    err({ measForm: 'code', code: 5000 }, 'ADC reading (5000) must be from 0 to 4095 for a 12-bit ADC.');
+    err({ vfs: 0 }, 'ADC full scale must be more than 0.');
+    err({ vos: NaN }, 'Input offset is not a number.');
+    err({ bits: 30 }, 'ADC resolution (30 bits) must be 1 to 24 bits.');
+    err({ pRated: 0 }, 'Rated power must be more than 0.');
+    err({ thetaR: -1 }, 'Thermal res. cannot be negative.');
+    err({ tcr: -1 }, 'Temp. coeff. cannot be negative.');
+    err({ iMax: 0 }, 'Max current must be more than 0.');
+    err({ solveFor: 'iMax', r: 0 }, 'Shunt resistance must be more than 0.');
+    err({ g: 0 }, 'Amplifier gain must be more than 0.');
+    err({ solveFor: 'x' as never }, 'Unknown solve-for choice "x".');
   });
   it('candidate rows are toned by clipping, headroom, span use and power', () => {
     const r = run({});

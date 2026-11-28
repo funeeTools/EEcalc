@@ -84,9 +84,9 @@ describe('LM317 — limits and warnings', () => {
     expect(run({ vin: 20, iload: 1 }).warnings.join(' ')).toMatch(/dissipates/);
   });
   it('no-solution cases say what limits them', () => {
-    expect(run({ solveFor: 'r2', vout: 1 }).error).toMatch(/V_REF/);
-    expect(run({ solveFor: 'r1', vout: 1.3, r2: 1e4 }).error).toMatch(/I_ADJ/);
-    expect(run({ solveFor: 'r2', vout: 1e6, r1: 1e6, iadj: 0 }).error).toMatch(/100 MΩ/);
+    expect(run({ solveFor: 'r2', vout: 1 }).error).toBe('Output voltage (1 V) cannot be below the reference voltage (1.25 V).');
+    expect(run({ solveFor: 'r1', vout: 1.3, r2: 1e4 }).error).toBe('The ADJ → GND resistor (10 kΩ) is too large for this output voltage: the ADJ pin current alone lifts the output to 1.75 V.');
+    expect(run({ solveFor: 'r2', vout: 1e6, r1: 1e6, iadj: 0 }).error).toBe('The ADJ → GND resistor would have to be 800 GΩ, more than the largest value this page accepts (100 MΩ).');
   });
 });
 
@@ -147,4 +147,30 @@ describe('LM317 — fuzz (360 random states through runCompute)', () => {
     }
     expect(ok).toBeGreaterThan(150); // analysis (1/3) always; random targets over 0 … 1 GV often need R outside the field range (reported)
   });
+});
+
+describe('LM317 — errors (style guide §5b)', () => {
+  const cases: [Partial<Lm317State>, string][] = [
+    [{ solveFor: 'r2', vout: 1 }, 'Output voltage (1 V) cannot be below the reference voltage (1.25 V).'],
+    [{ solveFor: 'r1', vout: 1.3, r2: 1e4 }, 'The ADJ → GND resistor (10 kΩ) is too large for this output voltage: the ADJ pin current alone lifts the output to 1.75 V.'],
+    [{ solveFor: 'r2', vout: 1e6, r1: 1e6, iadj: 0 }, 'The ADJ → GND resistor would have to be 800 GΩ, more than the largest value this page accepts (100 MΩ).'],
+    [{ solveFor: 'r1', vout: 1.25 }, 'Output voltage (1.25 V) must be more than the reference voltage (1.25 V) when solving for the OUT → ADJ resistor.'],
+    [{ solveFor: 'r1', vout: 5, r2: 1e-3 }, 'The OUT → ADJ resistor would have to be 333 µΩ, less than the smallest value this page accepts (1 Ω).'],
+    [{ solveFor: 'r1', vout: 5, r2: 1e8, iadj: 0 }, 'The OUT → ADJ resistor would have to be 33.3 MΩ, more than the largest value this page accepts (1 MΩ).'],
+    [{ solveFor: 'r1', vout: 5, r2: 0 }, 'With a 0 Ω ADJ → GND resistor the output is the reference voltage (1.25 V) whatever the OUT → ADJ resistor.'],
+    [{ vref: 0 }, 'Reference voltage must be more than 0.'],
+    [{ iload: -1 }, 'Load current cannot be negative.'],
+    [{ tol: 100 }, 'Resistor tolerance (100 %) must be at least 0 % and below 100 %.'],
+    [{ solveFor: 'vout', r1: 0 }, 'OUT → ADJ resistor must be more than 0.'],
+    [{ solveFor: 'vout', r2: -1 }, 'ADJ → GND resistor cannot be negative.'],
+    [{ solveFor: 'vout', r2: Number.NaN }, 'ADJ → GND resistor is not a number.'],
+    [{ solveFor: 'x' as never }, 'Unknown solve-for choice "x".'],
+  ];
+  for (const [p, msg] of cases)
+    it(msg, () => {
+      const r = run(p);
+      expect(r.ok).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    });
 });

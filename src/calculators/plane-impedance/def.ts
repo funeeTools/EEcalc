@@ -2,6 +2,7 @@
 
 import { invert } from '@/core/calc/solve';
 import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
+import { InputError, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_CAP, U_FREQ, U_LEN_PCB, U_OHM, U_THICK, withDefault } from '@/core/unitsets';
@@ -137,15 +138,31 @@ function logspace(a: number, b: number, n: number): number[] {
   return Array.from({ length: n }, (_, i) => a * (b / a) ** (i / (n - 1)));
 }
 
+const NAME = { a: 'Plane length', b: 'Plane width', d: 'Dielectric thickness', er: 'Relative permittivity', tanD: 'Loss tangent', c: 'Plane capacitance', px: 'Port x from corner', py: 'Port y from corner', wp: 'Port size', v: 'Supply voltage', ripple: 'Allowed ripple', dI: 'Transient current', f: 'Frequency of interest', fMax: 'Graph up to', tCu: 'Plane copper thickness' } as const;
+const positive = (k: keyof typeof NAME, why: string) => new InputError(`${NAME[k]} must be more than 0.`, [why]);
+const PLATE = 'Two facing planes form a parallel-plate capacitor: the capacitance grows with the plane area and the permittivity, and falls as the dielectric between them gets thicker:';
+const PLATE_EQ = { eq: 'C = ε₀ ε_r × a × b / d' };
+
 export function compute(st: PlaneState): CalcReport {
+  try {
+    return run(st);
+  } catch (e) {
+    return { ...errorReport('pcb/power-plane-impedance', e), solveFor: st.solveFor };
+  }
+}
+
+function run(st: PlaneState): CalcReport {
   for (const k of ['a', 'b', 'd', 'er', 'tanD', 'c', 'px', 'py', 'wp', 'v', 'ripple', 'dI', 'f', 'fMax', 'tCu'] as const)
-    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new Error(`${k} must be a finite number.`);
-  if (st.solveFor !== 'c' && st.solveFor !== 'd') throw new Error('solveFor must be "c" or "d".');
+    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new InputError(`${NAME[k]} is not a number.`, [`${NAME[k]} needs a finite number, such as 100 mm, 4.3 or 1 A.`]);
+  if (st.solveFor !== 'c' && st.solveFor !== 'd') throw new InputError(`Unknown solve-for choice "${String(st.solveFor)}".`, ['Click ◎ beside the dielectric thickness or the plane capacitance to choose what to solve for.']);
   const s: PlaneState = { ...st };
-  if (!(s.a > 0 && s.b > 0)) throw new Error('Plane length and width must be > 0.');
-  if (!(s.er >= 1)) throw new Error('εr must be ≥ 1.');
-  if (s.tanD < 0) throw new Error('Loss tangent must be ≥ 0.');
-  if (!(s.wp > 0) || !(s.tCu > 0)) throw new Error('Port size and copper thickness must be > 0.');
+  if (!(s.a > 0)) throw positive('a', 'The planes need an area. Enter the length of the plane pair.');
+  if (!(s.b > 0)) throw positive('b', 'The planes need an area. Enter the width of the plane pair.');
+  if (s.solveFor === 'c' && !(s.d > 0)) throw positive('d', 'With no dielectric the two planes would touch: a short circuit between power and ground, and an infinite capacitance. Enter the dielectric thickness, such as 100 µm.');
+  if (!(s.er >= 1)) throw new InputError(`Relative permittivity (${+s.er.toPrecision(4)}) must be at least 1.`, ['Relative permittivity compares a material with vacuum, which is 1; every real dielectric is higher. FR-4 is about 4.3, embedded-capacitance films 10–30.']);
+  if (s.tanD < 0) throw new InputError('Loss tangent cannot be negative.', ['The loss tangent is the fraction of energy the dielectric turns into heat each cycle: about 0.02 for FR-4. A negative value would mean the dielectric adds energy.']);
+  if (!(s.wp > 0)) throw positive('wp', 'The port is the patch where the current enters the planes (a decoupling capacitor pad or a via). Enter its size, such as 0.5 mm.');
+  if (!(s.tCu > 0)) throw positive('tCu', 'The plane copper sets the plane resistance. Enter its thickness: 35 µm for 1 oz.');
   // A port off the plane (e.g. after the plane was typed smaller) is moved onto it, with a warning, rather than
   // stopping the page: the least surprising valid state. Likewise a port larger than half the plane.
   const moved: string[] = [];
@@ -158,8 +175,13 @@ export function compute(st: PlaneState): CalcReport {
     if (v !== s[k]) moved.push(`The port ${name} (${si(s[k], 'm', 3)}) is off the plane (0 … ${si(len, 'm', 3)}); it is taken at the edge, ${name} = ${si(v, 'm', 3)}. Move it onto the plane.`);
     s[k] = v;
   }
-  if (!(s.v > 0 && s.ripple > 0 && s.dI > 0)) throw new Error('V, ripple and ΔI must be > 0.');
-  if (!(s.f > 0 && s.fMax > 0)) throw new Error('Frequencies must be > 0.');
+  const TARGET = 'The supply voltage, the allowed ripple and the transient current set the target impedance the planes must stay below:';
+  const TARGET_EQ = { eq: 'Z_target = V × ripple / ΔI' };
+  if (!(s.v > 0)) throw new InputError('Supply voltage must be more than 0.', [TARGET, TARGET_EQ, 'Enter the rail voltage, such as 3.3 V.']);
+  if (!(s.ripple > 0)) throw new InputError('Allowed ripple must be more than 0 %.', [TARGET, TARGET_EQ, 'With no ripple allowed the target would be 0 Ω, which no real network meets. Enter the tolerance, such as 5 %.']);
+  if (!(s.dI > 0)) throw new InputError('Transient current must be more than 0.', [TARGET, TARGET_EQ, 'With no current step there is no ripple to limit. Enter the load step, such as 1 A.']);
+  if (!(s.f > 0)) throw positive('f', 'Enter the frequency at which you want the impedance, such as 100 MHz.');
+  if (!(s.fMax > 0)) throw new InputError('The “Graph up to” frequency must be more than 0.', ['Enter the top frequency of the graphs, such as 3 GHz.']);
 
   const warnings: string[] = [...moved];
   const notes: string[] = [];
@@ -168,19 +190,26 @@ export function compute(st: PlaneState): CalcReport {
 
   // ── solve: dielectric thickness for a target capacitance (forward C(d), inverted)
   if (s.solveFor === 'd') {
-    if (!(s.c > 0)) throw new Error('The target capacitance must be > 0.');
+    if (!(s.c > 0)) throw positive('c', 'When you solve for the dielectric thickness, the plane capacitance is the target. Enter the value you need, such as 3 nF.');
     const g = (d: number) => planeC(s.a, s.b, d, s.er);
     const [lo, hi] = LIM.d;
-    const stop = (why: string, display: string) => {
-      warnings.push(why);
-      report.status = { text: 'NO SOLUTION', tone: 'fail' };
-      report.results.push({ key: 'd', label: 'Dielectric thickness', value: null, display, primary: true, solved: true });
-      return report;
-    };
-    if (g(lo) < s.c) return stop(`${si(s.c, 'F', 3)} needs a dielectric thinner than 1 µm on ${si(s.a, 'm', 3)} × ${si(s.b, 'm', 3)} with εr = ${s.er} (1 µm gives ${si(g(lo), 'F', 3)}). Use a larger area, a high-εr embedded-capacitance film, or discrete capacitors.`, '< 1 µm');
-    if (g(hi) > s.c) return stop(`Even a 5 mm dielectric gives ${si(g(hi), 'F', 3)}, more than ${si(s.c, 'F', 3)}; any practical thickness meets this target.`, '> 5 mm');
+    const stop = (msg: string, detail: (string | { eq: string })[]) => failReport('pcb/power-plane-impedance', msg, detail, { solveFor: s.solveFor });
+    if (g(lo) < s.c)
+      return stop(`The plane capacitance (${si(s.c, 'F', 3)}) needs a dielectric thinner than 1 µm on these planes.`, [
+        PLATE,
+        { eq: `C(d = 1 µm) = ${si(g(lo), 'F', 3)} < ${si(s.c, 'F', 3)}` },
+        'Even the thinnest dielectric this page accepts (1 µm, thinner than any laminate) gives less than the target.',
+        'To fix it, use a larger plane area, a high-permittivity embedded-capacitance film, or make up the rest with discrete capacitors.',
+      ]);
+    if (g(hi) > s.c)
+      return stop(`The plane capacitance (${si(s.c, 'F', 3)}) needs a dielectric thicker than 5 mm on these planes.`, [
+        PLATE,
+        { eq: `C(d = 5 mm) = ${si(g(hi), 'F', 3)} > ${si(s.c, 'F', 3)}` },
+        'Even the thickest dielectric this page accepts (5 mm, thicker than most boards) gives more than the target, so any practical thickness gives at least this much capacitance.',
+        'Choose the thickness for the stack-up instead, or solve for the capacitance.',
+      ]);
     const r = invert(g, s.c, { lo, hi, log: true, samples: 60 });
-    if (!r.ok) return stop('No thickness in range gives that capacitance.', '—');
+    if (!r.ok) return stop(`No dielectric thickness from 1 µm to 5 mm gives ${si(s.c, 'F', 3)}.`, [PLATE, PLATE_EQ, 'Check the plane size, the permittivity and the target.']);
     s.d = r.roots[0];
   }
   const p = planeInputs(s);
@@ -324,7 +353,7 @@ export function compute(st: PlaneState): CalcReport {
 
 export const def: CalcDef<PlaneState> = {
   id: 'pcb/power-plane-impedance',
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Parallel-plate C = ε₀εᵣab/d; sheet inductance μ₀d (Bogatin 2018; Smith & Bogatin 2017); cavity resonances f_mn = c/(2√εᵣ)·√((m/a)² + (n/b)²); port self-impedance from the cavity-model double series with dielectric and conductor loss (Lei, Techentin & Gilbert, IEEE T-MTT 1999; Swaminathan & Engin 2007), its non-resonant part giving the spreading inductance; target impedance Z_t = V·ripple/ΔI (Smith et al. 1999); dielectric thickness solved by Brent root finding on C(d).',
   fields,

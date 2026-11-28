@@ -270,6 +270,32 @@ describe('PWM motor — warnings, errors, examples', () => {
     expect(run({ vs: 0 }).ok).toBe(false);
     expect(run({ l: NaN }).ok).toBe(false);
   });
+  it('every failure has a short message and a Notes explanation', () => {
+    const cases: [Partial<PwmMotorState>, string | RegExp][] = [
+      [{ solveFor: 'duty', n: 9000 * RPM }, /^The speed \(9000 rpm\) is more than the motor reaches at this load even at 100 % duty \(.+ rpm\)\.$/],
+      [{ solveFor: 'tL', duty: 10, n: 5000 * RPM }, 'At this duty cycle (10 %) the motor cannot reach 5000 rpm even with no load.'],
+      [{ solveFor: 'tL', duty: 0.01, n: 0 }, 'At this duty cycle (0.01 %) the motor cannot even overcome its own friction at standstill.'],
+      [{ solveFor: 'duty', tL: 100 }, 'Even at 100 % duty the motor cannot turn against this load torque (100 N·m).'],
+      [{ tL: 0, i0: 0 }, 'With no load torque and no no-load current, a low-side drive cannot set the speed.'],
+      [{ vs: 0 }, 'Supply voltage must be more than 0.'],
+      [{ f: 0 }, 'PWM frequency must be more than 0.'],
+      [{ r: 0 }, 'Terminal resistance must be more than 0.'],
+      [{ l: 0 }, 'Inductance must be more than 0.'],
+      [{ ron: -1 }, 'On-resistance cannot be negative.'],
+      [{ k: 0 }, 'Torque constant must be more than 0.'],
+      [{ duty: 120 }, 'Duty cycle (120 %) must be between 0 and 100 %.'],
+      [{ tL: -1 }, 'Load torque cannot be negative.'],
+      [{ solveFor: 'tL', n: -1 }, 'Speed cannot be negative.'],
+      [{ l: NaN }, 'Inductance is not a number.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      if (typeof msg === 'string') expect(r.error).toBe(msg);
+      else expect(r.error).toMatch(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    }
+  });
   it('every example computes and the first equals the defaults', () => {
     expect(def.examples![0].state).toEqual(def.defaults());
     for (const e of def.examples!) {

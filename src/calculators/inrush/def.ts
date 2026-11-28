@@ -197,7 +197,7 @@ function signedAt(t: ArrayLike<number>, y: ArrayLike<number>, tq: number, mag: n
 
 export const def: CalcDef<InrushState> = {
   id: 'power/inrush-overshoot',
-  version: '0.1.0',
+  version: '0.1.1',
   method: 'Branched RLC network (shared feed + N capacitor groups) integrated with adaptive Dormand–Prince 5(4) / Rosenbrock 2(3); class II ceramic C(V) included; linear series-RLC formulas give ζ, f₀ and Z₀.',
   fields: formSpec,
   defaults: defaultState,

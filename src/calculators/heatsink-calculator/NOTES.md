@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `thermal/heatsink-calculator` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-heatsink-calculator.test.ts`
+**Id:** `thermal/heatsink-calculator` · **Version:** 0.1.3 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-heatsink-calculator.test.ts`
 
 ## Purpose and scope
 Series thermal stack junction → case → interface → heatsink → ambient: solve the required θ_SA, the maximum power per device, the maximum ambient, or the junction temperature. Several identical devices can share one heatsink, extra series layers (insulator, spreader) are optional, and a free-air θ_JA answers "is a heatsink needed?".
@@ -43,3 +43,5 @@ Not covered: choosing or sizing the heatsink itself (that is `thermal/heatsink-s
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-22, reviewed and fixed 2026-11-22, diagram 2026-11-22, harness 2026-11-23.
 - 0.1.1 (2026-11-27) — thermal ladder drawn inside the shared "Thermal circuit" frame (style guide §7a); the drawing moved 14 px down to clear its caption. User request: thermal circuits always in a light grey dashed box labelled "Thermal circuit".
+- 0.1.2 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation), limit notes on the ambient and θSA.
+- 0.1.3 (2026-11-28) — thermal circuit redrawn with the shared `thermalLadder()` (style guide §7a): shaded frame on the right, heat source at the bottom, ambient air at the top (user decision 2026-11-28).

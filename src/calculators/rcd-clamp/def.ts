@@ -1,6 +1,7 @@
 /** RCD clamp for a flyback's leakage inductance — calculator definition. DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
+import { InputError, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { bracketE, eValues, nearestE, ratingFor } from '@/core/eseries';
 import { si } from '@/core/units';
@@ -102,39 +103,68 @@ export interface RcdDetails {
   state: RcdState;
 }
 
+const ID = 'power/rcd-clamp-snubber';
+const NUM_LABEL: Record<string, string> = Object.fromEntries(fields.flatMap((f) => (f.kind === 'section' ? f.fields : [f])).flatMap((f) => (f.kind === 'number' ? [[f.key, f.label]] : [])));
+const POSITIVE: Record<string, string> = {
+  vor: 'The reflected voltage is the output voltage seen on the primary through the turns ratio, N × (V_out + V_F); the clamp voltage is set above it. Take it from the flyback design.',
+  llk: 'The clamp absorbs the energy stored in the leakage inductance at turn-off, ½ × L_lk × I_pk². With no leakage there is nothing to clamp.',
+  ipk: 'The leakage energy grows with the square of the peak primary current; with no current there is nothing to clamp.',
+  fsw: 'The clamp absorbs the leakage energy once per cycle, so its loss scales with the switching frequency.',
+  ripplePct: 'The clamp capacitor holds the clamp voltage between pulses; zero ripple would need an infinite capacitor. 5–10 % is usual.',
+  r: 'The clamp resistor bleeds the leakage energy off the clamp capacitor; with 0 Ω the clamp voltage would collapse to the reflected voltage.',
+};
+const CLAMP_EQ = { eq: 'P_clamp = ½ × L_lk × I_pk² × f_sw × V_cl / (V_cl − V_OR) = V_cl² / R' };
+
 export function compute(st: RcdState): CalcReport {
+  try {
+    return run(st);
+  } catch (err) {
+    return errorReport(ID, err);
+  }
+}
+
+function run(st: RcdState): CalcReport {
   for (const k of ['vinMax', 'vor', 'llk', 'ipk', 'fsw', 'pout', 'vclamp', 'r', 'ripplePct', 'vdss', 'deratePct', 'vfD'] as const)
-    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new Error(`${k} must be a finite number.`);
-  if (!(st.vor > 0) || !(st.llk > 0) || !(st.ipk > 0) || !(st.fsw > 0)) throw new Error('V_OR, L_lk, I_pk and f_sw must be > 0.');
-  if (!(st.ripplePct > 0)) throw new Error('Clamp ripple must be > 0.');
-  if (st.vinMax < 0 || st.vfD < 0) throw new Error('V_in,max and V_F must be ≥ 0.');
+    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new InputError(`${NUM_LABEL[k]} is not a number.`, [`${NUM_LABEL[k]} needs a finite number, such as 30, 0.5µ or 200k.`]);
+  const needPos = (k: keyof typeof POSITIVE) => {
+    if (!((st as any)[k] > 0)) throw new InputError(`${NUM_LABEL[k]} must be more than 0.`, [POSITIVE[k]]);
+  };
+  for (const k of ['vor', 'llk', 'ipk', 'fsw', 'ripplePct'] as const) needPos(k);
+  if (st.vinMax < 0) throw new InputError('Max DC input cannot be negative.', ['Enter the size of the highest DC input; it adds to the clamp voltage in the drain stress.']);
+  if (st.vfD < 0) throw new InputError('Clamp diode drop cannot be negative.', ['A diode always drops some voltage when it conducts (0.5–1 V for a fast recovery diode); 0 means an ideal diode.']);
   const s: RcdState = { ...st };
   const p: ClampInputs = { llk: s.llk, ipk: s.ipk, fsw: s.fsw, vor: s.vor };
   const warnings: string[] = [];
   const notes: string[] = [];
-  const report: CalcReport = { calc: 'power/rcd-clamp-snubber', ok: true, solveFor: s.solveFor, results: [], graphs: [], tables: [], warnings, notes };
+  const report: CalcReport = { calc: ID, ok: true, solveFor: s.solveFor, results: [], graphs: [], tables: [], warnings, notes };
 
   if (s.solveFor === 'r') {
     // A typed V_OR at or above the clamp target is a genuine input error (harness 'error-after-edit' on V_OR ×10 is
     // legitimate: the user's numbers make the clamp impossible). Setting switches never reach it.
-    if (!(s.vclamp > s.vor)) throw new Error(`The clamp voltage must exceed V_OR = ${si(s.vor, 'V', 4)}: at or below it the clamp diode would conduct the whole off-time and short the secondary’s reflected voltage.`);
+    if (!(s.vclamp > s.vor))
+      throw new InputError(`The clamp voltage (${si(s.vclamp, 'V', 4)}) must be higher than the reflected voltage (${si(s.vor, 'V', 4)}).`, [
+        'While the switch is off, the transformer holds the drain at the input plus the reflected voltage. The clamp is meant to catch only the spike from the leakage inductance on top of that.',
+        'At or below the reflected voltage the clamp diode would conduct for the whole off-time and take the energy meant for the output, so no resistor works. The clamp loss also grows without limit as the two approach:',
+        CLAMP_EQ,
+        `To fix it, use a clamp voltage above ${si(s.vor, 'V', 3)}: 1.5 to 2.5 times the reflected voltage (${si(1.5 * s.vor, 'V', 3)} to ${si(2.5 * s.vor, 'V', 3)}) is usual.`,
+      ]);
     const r = rForClamp(p, s.vclamp);
-    if (!(r >= 1e-3 && r <= 1e9)) {
-      report.warnings.push(`R = ${si(r, 'Ω', 3)} is outside 1 mΩ – 1 GΩ.`);
-      report.status = { text: 'NO SOLUTION', tone: 'fail' };
-      report.results.push({ key: 'r', label: 'Clamp resistor', value: null, display: '—', primary: true, solved: true });
-      return report;
-    }
+    if (!(r >= 1e-3 && r <= 1e9))
+      return failReport(ID, `The clamp resistor would have to be ${si(r, 'Ω', 3)}, outside the range this calculator accepts (1 mΩ to 1 GΩ).`, [
+        'The resistor must dissipate the leakage energy each cycle at the clamp voltage:',
+        CLAMP_EQ,
+        `With these inputs that needs ${si(r, 'Ω', 3)}, which is not a practical part: probably a value is mistyped. To fix it, check the leakage inductance, peak current and frequency for a missing or extra prefix.`,
+      ], { solveFor: 'r' });
     s.r = r;
   } else {
-    if (!(s.r > 0)) throw new Error('R must be > 0.');
+    needPos('r');
     s.vclamp = clampForR(p, s.r);
-    if (!(s.vclamp <= 1e7)) {
-      report.warnings.push(`R = ${si(s.r, 'Ω', 3)} would let the clamp rise to ${si(s.vclamp, 'V', 3)}: far beyond any switch. Lower R.`);
-      report.status = { text: 'NO SOLUTION', tone: 'fail' };
-      report.results.push({ key: 'vclamp', label: 'Clamp voltage', value: null, display: '—', primary: true, solved: true });
-      return report;
-    }
+    if (!(s.vclamp <= 1e7))
+      return failReport(ID, `The clamp resistor (${si(s.r, 'Ω', 3)}) is far too large: the clamp voltage would rise to ${si(s.vclamp, 'V', 3)}.`, [
+        'The clamp voltage settles where the resistor dissipates the leakage energy delivered each cycle. A large resistor dissipates little, so the voltage climbs:',
+        CLAMP_EQ,
+        `No switch survives ${si(s.vclamp, 'V', 3)}. To fix it, use a smaller clamp resistor, or solve for the resistor from the clamp voltage you want.`,
+      ], { solveFor: 'vclamp' });
   }
   const op = clampOp(p, s.vclamp, s.r);
   const ripple = s.ripplePct / 100;
@@ -281,7 +311,7 @@ function graphs(s: RcdState, p: ClampInputs, op: ClampOp, c: number, vLimit: num
 
 export const def: CalcDef<RcdState> = {
   id: 'power/rcd-clamp-snubber',
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'RCD clamp for flyback leakage per Fairchild AN-4147 (Choi): P = ½·L_lk·I_pk²·f·V_clamp/(V_clamp − V_OR), R = V_clamp²/P, C = V_clamp/(ΔV·R·f), V_DS = V_in,max + V_clamp; the same loss and reset-time functions as the Flyback Converter page. R and V_clamp are exact inverses (quadratic root).',
   fields,

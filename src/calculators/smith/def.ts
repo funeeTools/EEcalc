@@ -2,6 +2,7 @@
 
 import { type Cx, abs, cx, inv } from '@/core/math/complex';
 import type { CalcDef, CalcReport, GraphSpec, ResultItem, SmithPoint, SmithTrace } from '@/core/calc/types';
+import { InputError } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_FREQ } from '@/core/unitsets';
@@ -61,12 +62,12 @@ const fields: FieldSpec[] = [
           { value: 'rl', label: 'Return loss and ∠Γ' },
         ],
       },
-      { kind: 'number', key: 'r', symbol: 'R', label: 'Resistance', unit: 'Ω', min: 0, max: 1e9, solvable: true, solvedWhen: computedUnless('z'), onSolve: (_s, root) => (root.specBy = 'gamma'), onUnsolve: (_s, root) => (root.specBy = 'z') },
+      { kind: 'number', key: 'r', symbol: 'R', label: 'Resistance', unit: 'Ω', min: 0, max: 1e9, limitNote: 'A negative resistance would be an active load that gives out power; this page covers passive loads.', solvable: true, solvedWhen: computedUnless('z'), onSolve: (_s, root) => (root.specBy = 'gamma'), onUnsolve: (_s, root) => (root.specBy = 'z') },
       { kind: 'number', key: 'x', symbol: 'X', label: 'Reactance', unit: 'Ω', min: -1e9, max: 1e9, solvable: true, solvedWhen: computedUnless('z'), onSolve: (_s, root) => (root.specBy = 'gamma'), onUnsolve: (_s, root) => (root.specBy = 'z') },
-      { kind: 'number', key: 'gMag', symbol: '|Γ|', label: 'Reflection magnitude', min: 0, max: 1, solvable: true, solvedWhen: computedUnless('gamma'), onSolve: (_s, root) => (root.specBy = 'z'), onUnsolve: (_s, root) => (root.specBy = 'gamma') },
+      { kind: 'number', key: 'gMag', symbol: '|Γ|', label: 'Reflection magnitude', min: 0, max: 1, limitNote: 'A passive load reflects at most the power it receives, so |Γ| is between 0 (matched) and 1 (open, short or pure reactance).', solvable: true, solvedWhen: computedUnless('gamma'), onSolve: (_s, root) => (root.specBy = 'z'), onUnsolve: (_s, root) => (root.specBy = 'gamma') },
       { kind: 'number', key: 'gAng', symbol: '∠Γ', label: 'Reflection angle', suffix: '°', min: -360, max: 360, solvable: true, solvedWhen: computedUnless(['gamma', 'vswr', 'rl']), onSolve: (_s, root) => (root.specBy = 'z'), onUnsolve: (_s, root) => (root.specBy = 'gamma') },
-      { kind: 'number', key: 'vswr', symbol: 'S', label: 'VSWR', min: 1, max: 1e6, solvable: true, solvedWhen: computedUnless('vswr'), onSolve: (_s, root) => (root.specBy = 'z'), onUnsolve: (_s, root) => (root.specBy = 'vswr') },
-      { kind: 'number', key: 'rl', symbol: 'RL', label: 'Return loss', suffix: 'dB', min: 0, max: 200, solvable: true, solvedWhen: computedUnless('rl'), onSolve: (_s, root) => (root.specBy = 'z'), onUnsolve: (_s, root) => (root.specBy = 'rl') },
+      { kind: 'number', key: 'vswr', symbol: 'S', label: 'VSWR', min: 1, max: 1e6, limitNote: 'VSWR is the ratio of the largest to the smallest voltage on the line, so it is 1 (matched) or more.', solvable: true, solvedWhen: computedUnless('vswr'), onSolve: (_s, root) => (root.specBy = 'z'), onUnsolve: (_s, root) => (root.specBy = 'vswr') },
+      { kind: 'number', key: 'rl', symbol: 'RL', label: 'Return loss', suffix: 'dB', min: 0, max: 200, limitNote: 'A passive load never reflects more than it receives, so its return loss is 0 dB or more.', solvable: true, solvedWhen: computedUnless('rl'), onSolve: (_s, root) => (root.specBy = 'z'), onUnsolve: (_s, root) => (root.specBy = 'rl') },
     ],
   },
   {
@@ -93,6 +94,13 @@ const sci = (v: number) => {
 };
 const fmtNum = (v: number, d = 4) => (Number.isFinite(v) ? String(+v.toPrecision(d)) : '∞');
 
+const LABEL: Partial<Record<keyof SmithState, string>> = { z0: 'Reference impedance', r: 'Resistance', x: 'Reactance', gMag: 'Reflection magnitude', gAng: 'Reflection angle', vswr: 'VSWR', rl: 'Return loss' };
+const ACTIVE = [
+  'A passive load (a resistor, an antenna, an amplifier input) absorbs power, so it reflects at most what it receives: |Γ| ≤ 1, return loss ≥ 0 dB and resistance ≥ 0 Ω. These fill the inside of the Smith chart.',
+  { eq: 'Γ = (Z_L − Z₀) / (Z_L + Z₀)' },
+  'A reflection larger than 1 means the load gives back more power than it receives, a negative resistance (an oscillator or a tunnel diode). Lossless L-networks cannot match it, so this page does not support it. Check the sign of the value you entered.',
+];
+
 export function compute(st: SmithState): CalcReport {
   const warnings: string[] = [];
   const notes: string[] = [];
@@ -101,12 +109,14 @@ export function compute(st: SmithState): CalcReport {
   let g: Cx;
   let z: Cx | null;
   const need = (k: keyof SmithState) => {
-    if (typeof st[k] !== 'number' || !Number.isFinite(st[k] as number)) throw new Error(`Enter a finite value for ${k}.`);
+    if (typeof st[k] !== 'number' || !Number.isFinite(st[k] as number)) throw new InputError(`${LABEL[k] ?? String(k)} is not a number.`, [`${LABEL[k] ?? String(k)} needs a finite number, such as 25, −30 or 0.5.`]);
   };
+  need('z0');
+  if (!(z0 > 0)) throw new InputError('Reference impedance must be more than 0.', ['Every point on the chart is the load divided by the reference impedance (usually 50 Ω or 75 Ω), so it must be a real, positive value.']);
   if (st.specBy === 'z') {
     need('r');
     need('x');
-    if (st.r < 0) throw new Error('R < 0 is an active (negative-resistance) load — not supported.');
+    if (st.r < 0) throw new InputError(`Resistance (${si(st.r, 'Ω', 4)}) cannot be negative.`, ACTIVE);
     z = cx(st.r, st.x);
     g = gammaOf(z, z0);
   } else {
@@ -115,7 +125,7 @@ export function compute(st: SmithState): CalcReport {
     let mag = st.gMag;
     if (st.specBy === 'vswr') mag = (st.vswr - 1) / (st.vswr + 1);
     if (st.specBy === 'rl') mag = 10 ** (-st.rl / 20);
-    if (mag > 1) throw new Error('|Γ| > 1 is an active (negative-resistance) load — not supported.');
+    if (mag > 1) throw new InputError(st.specBy === 'rl' ? `Return loss (−${+Math.abs(st.rl).toPrecision(4)} dB) cannot be negative.` : `Reflection magnitude (${+mag.toPrecision(4)}) cannot be more than 1.`, ACTIVE);
     const th = (st.gAng * Math.PI) / 180;
     g = cx(mag * Math.cos(th), mag * Math.sin(th));
     z = zOf(g, z0);
@@ -322,7 +332,7 @@ export function compute(st: SmithState): CalcReport {
 
 export const def: CalcDef<SmithState> = {
   id: 'rf/smith-chart',
-  version: '0.1.0',
+  version: '0.1.1',
   method: 'Γ = (Z − Z₀)/(Z + Z₀) with a real reference; optional lossless line rotation (Pozar eq. 2.44); analytic L-section matching, both topologies (Pozar §5.1); bandwidth from a lumped frequency sweep.',
   fields,
   defaults,

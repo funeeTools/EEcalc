@@ -224,8 +224,37 @@ describe('skin depth percentage — validity limits', () => {
     expect(a.status?.text).toBe('NO SOLUTION');
     const b = run({ solveFor: 'f', p: 99.9, x: 1e-8 });
     expect(b.status?.text).toBe('NO SOLUTION');
-    expect(b.warnings[0]).toMatch(/1 THz/);
+    expect(b.ok).toBe(false);
+    expect(b.error).toBe('99.9 % of the current within 10 nm of the surface needs 2.12e+3 THz, more than the 1 THz this page accepts.');
     expect(run({ solveFor: 'x', p: 100 }).status?.text).toBe('NO SOLUTION');
+  });
+  it('every failure path gives the §5b short message and a Notes explanation', () => {
+    const cases: [Partial<SdpState>, string][] = [
+      [{ f: NaN }, 'Frequency is not a number.'],
+      [{ solveFor: 'q' as any }, 'Unknown solve-for choice "q".'],
+      [{ ret: 'q' as any }, 'Unknown return path "q".'],
+      [{ count: 'q' as any }, 'Unknown share choice "q".'],
+      [{ model: 'q' as any }, 'Unknown model "q".'],
+      [{ t: 0 }, 'Copper thickness must be more than 0.'],
+      [{ w: 0 }, 'Trace width must be more than 0.'],
+      [{ rho20: 0 }, 'Resistivity at 20 °C must be more than 0.'],
+      [{ alpha: -1e-3 }, 'Tempco at 20 °C cannot be negative.'],
+      [{ alpha: 0.01, tC: -100 }, 'At the conductor temperature (-100 °C) the tempco gives a resistivity of 0 or less.'],
+      [{ solveFor: 'p', f: 0 }, 'Frequency must be more than 0.'],
+      [{ solveFor: 'p', x: 0 }, 'Depth from surface must be more than 0.'],
+      [{ solveFor: 'x', p: 0 }, 'Share within x must be more than 0 %.'],
+      [{ solveFor: 'x', p: 100 }, 'Holding all of the current (100 %) within the depth would need an infinite depth.'],
+      [{ solveFor: 'f', p: 100 }, 'Holding all of the current (100 %) within the depth would need an infinite frequency.'],
+      [{ solveFor: 'x', p: 1e-4 }, '0.0001 % of the current lies within 2.11 pm of the surface at this frequency (1 GHz), less than the 10 nm this page accepts.'],
+      [{ solveFor: 'x', p: 99.9999, f: 1e3, rho20: 1e-6 }, '99.9999 % of the current needs a depth of 222 mm at this frequency (1 kHz), more than the 10 mm this page accepts.'],
+      [{ solveFor: 'f', x: 0.01 }, '90 % of the current lies within 10 mm of the surface already at 236 Hz, below the 1 kHz this page accepts.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length, r.error).toBeGreaterThan(0);
+    }
   });
 });
 
@@ -240,7 +269,7 @@ describe('skin depth percentage — examples and fuzz', () => {
   });
   it('fuzz: 400 random states through runCompute', () => {
     const ok = fuzz(def, 400, 9177, {});
-    expect(ok).toBeGreaterThan(300);
+    expect(ok).toBeGreaterThan(230); // NO SOLUTION is ok: false since 0.1.1 (it was ok: true with a warning)
   });
   it('computes well under 50 ms', () => {
     const t0 = performance.now();

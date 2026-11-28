@@ -107,9 +107,9 @@ describe('BJT bias — warnings, examples, fuzz', () => {
     expect(has({ vcc: 48, part: 'Custom' }, /exceeds V_CEO/)).toBe(true);
     expect(has({ rc: 10, re: 10, r1: 10e3, r2: 4.7e3, vcc: 20, part: 'Custom' }, /dissipates/)).toBe(true);
     expect(has({ beta: 50, part: 'Custom' }, /outside the datasheet range/)).toBe(true);
-    expect(run({ solveFor: 'design', vce: 11 }).error).toMatch(/leaves nothing for R_C/);
-    expect(run({ solveFor: 'design', vce: 0.1 }).error).toMatch(/saturate/);
-    expect(run({ solveFor: 'design', topo: 'feedback', vce: 0.5 }).error).toMatch(/cannot be below V_BE/);
+    expect(run({ solveFor: 'design', vce: 11 }).error).toBe('The supply voltage (12 V) leaves nothing for the collector resistor: the collector–emitter and emitter voltages already take 12.2 V.');
+    expect(run({ solveFor: 'design', vce: 0.1 }).error).toBe('The collector–emitter voltage (100 mV) is below the saturation voltage (200 mV): the transistor would be saturated.');
+    expect(run({ solveFor: 'design', topo: 'feedback', vce: 0.5 }).error).toBe('With collector feedback the collector–emitter voltage (500 mV) cannot be below the base–emitter voltage (650 mV).');
   });
   it('every example computes; the first equals the defaults; preset edits fall back to Custom', () => {
     expect(def.examples![0].state).toEqual(def.defaults());
@@ -121,5 +121,32 @@ describe('BJT bias — warnings, examples, fuzz', () => {
   it('fuzz: 400 random states plus 300 realistic ones through runCompute', () => {
     expect(fuzz(def, 400, 777)).toBeGreaterThan(50);
     expect(fuzz(def, 300, 31, (s, rnd) => Object.assign(s, { vcc: 3 + 27 * rnd(), r1: 1e3 * 1e3 ** rnd(), r2: 1e3 * 1e3 ** rnd(), rb: 1e4 * 1e3 ** rnd(), rc: 100 * 1e3 ** rnd(), re: 1e4 * rnd(), ic: 1e-5 * 1e3 ** rnd(), vce: 0.5 + 5 * rnd(), ve: 2 * rnd(), beta: 50 + 400 * rnd(), betaMin: 40, betaMax: 500, vbe: 0.6 + 0.1 * rnd() }))).toBeGreaterThan(200);
+  });
+});
+
+describe('BJT bias: error messages (style guide §5b)', () => {
+  const err = (p: Partial<BjtState>) => {
+    const r = run(p);
+    expect(r.ok, JSON.stringify(p)).toBe(false);
+    expect(r.errorDetail?.length).toBeGreaterThan(0);
+    return r.error;
+  };
+  it('every failure path has a short message and an explanation', () => {
+    expect(err({ vcc: NaN })).toBe('Supply voltage is not a number.');
+    expect(err({ vcc: 0 })).toBe('Supply voltage must be more than 0.');
+    expect(err({ beta: 0 })).toBe('Current gain (design) must be more than 0.');
+    expect(err({ vbe: 0 })).toBe('Base–emitter voltage must be more than 0.');
+    expect(err({ vceSat: -0.1 })).toBe('Saturation voltage cannot be negative.');
+    expect(err({ betaMin: 0 })).toBe('Current gain, min must be more than 0.');
+    expect(err({ betaMin: 300, betaMax: 100 })).toBe('Current gain, max (100) must not be below the minimum (300).');
+    expect(err({ solveFor: 'design', ic: 0 })).toBe('Collector current must be more than 0.');
+    expect(err({ solveFor: 'design', ve: -1 })).toBe('Emitter voltage cannot be negative.');
+    expect(err({ solveFor: 'design', k: 0 })).toBe('Divider current must be more than 0.');
+    expect(err({ solveFor: 'design', ic: 1e-12 })).toMatch(/^The base resistor to V_CC would be .*Ω, more than 1 GΩ\.$/);
+    expect(err({ solveFor: 'ic', r1: 0 })).toBe('Base resistor to V_CC must be more than 0.');
+    expect(err({ solveFor: 'ic', r2: 0 })).toBe('Base resistor to ground must be more than 0.');
+    expect(err({ solveFor: 'ic', topo: 'fixed', rb: 0 })).toBe('Base resistor must be more than 0.');
+    expect(err({ solveFor: 'ic', rc: -1 })).toBe('Collector resistor cannot be negative.');
+    expect(err({ solveFor: 'ic', re: -1 })).toBe('Emitter resistor cannot be negative.');
   });
 });

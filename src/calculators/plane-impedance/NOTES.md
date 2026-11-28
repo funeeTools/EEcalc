@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/power-plane-impedance` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-plane-impedance.test.ts`
+**Id:** `pcb/power-plane-impedance` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-plane-impedance.test.ts`
 
 ## Purpose and scope
 A rectangular power/ground plane pair: capacitance, sheet and edge inductance, cavity resonances, the impedance seen at a square port (via), compared with a target impedance Z_t, and the frequency band where the plane alone meets it. Solve options: C and the rest from geometry (analysis), or dielectric thickness d for a target C. Results include port spreading inductance L_sp, f₁₀ and f₀₁, |Z| at f, a mode table with port coupling and pass/fail against Z_t. Graphs: |Z| vs f with Z_t, the ideal C line and resonance points; port at your position vs centre vs corner. Drawing: top view with port, TM₁₀ node and ± signs, plus a section.
@@ -39,6 +39,8 @@ Not covered: discrete decoupling capacitors (`decoupling-cap`; the coordinator w
 - Port coupling divided by 4 → normalised.
 - "+" marker hidden under the "port" label at x = 0; port drawn the same size at any w_p (a 20 mm port looked like a via); legend said FR-4 for the εr 16 film → fixed.
 - Shrinking the plane below the port position was a red error → clamp with warning.
+- 2026-11-28 (error-format pass): solve C with d = 0 returned ok with C = ∞, |Z| = NaN → "Dielectric thickness must be more than 0."
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-24, reviewed 2026-11-24 (mode truncation, port coupling, drawing), fixed 2026-11-24.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); NO SOLUTION is now an error (ok: false) instead of a result with a warning; bug: a dielectric thickness of 0 gave C = ∞ and NaN impedances.

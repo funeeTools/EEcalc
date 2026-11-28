@@ -196,7 +196,7 @@ function guardSolvedRange(def: CalcDef<any>, state: Record<string, any>, report:
     // value and range in readable units ("1 mΩ … 1 TΩ")
     const scope = found!.parentPath ? getPath(state, found!.parentPath) ?? state : state;
     const choice = f.units ? scope[f.unitKey ?? `${f.key}Unit`] ?? f.defaultUnit ?? Object.keys(f.units)[0] : undefined;
-    const fmt = (v: number) => (Math.abs(v) < 1e15 && (Math.abs(v) >= 1e-15 || v === 0) ? fieldValueText(f, v, choice) : `${v.toPrecision(3)}${f.unit ? ` ${f.unit}` : ''}`);
+    const fmt = (v: number) => fieldValueText(f, v, choice);
     const range = `${f.min != null ? fmt(f.min) : 'any negative value'} to ${f.max != null ? fmt(f.max) : 'any value'}`;
     const name = lowerFirst(f.label);
     const detail: ErrorDetailItem[] = [

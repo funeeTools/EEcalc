@@ -76,11 +76,22 @@ describe('trace width — validity and edge cases', () => {
     expect(run({ solveFor: 'dT', w: 0.5e-3, i: 5, ta: 60 }).warnings.some((w) => w.includes('FR-4'))).toBe(true);
     expect(run({ i: 0.05 }).warnings.some((w) => w.includes('fabrication'))).toBe(true);
   });
-  it('zero / negative inputs are rejected with a message', () => {
-    expect(() => run({ i: 0 })).toThrow(/Current/);
-    expect(() => run({ t: 0 })).toThrow(/thickness/);
-    expect(() => run({ solveFor: 'i', w: 0 })).toThrow(/width/);
-    expect(() => run({ len: -1 })).toThrow(/Length/);
+  it('zero / negative inputs are rejected with a short message and a Notes explanation (§5b)', () => {
+    const cases: [Partial<TraceState>, string][] = [
+      [{ i: 0 }, 'Current must be more than 0.'],
+      [{ t: 0 }, 'Copper thickness must be more than 0.'],
+      [{ solveFor: 'i', w: 0 }, 'Trace width must be more than 0.'],
+      [{ solveFor: 'w', dT: 0 }, 'Temperature rise must be more than 0.'],
+      [{ len: -1 }, 'Trace length cannot be negative.'],
+      [{ ta: NaN }, 'Ambient temperature is not a number.'],
+      [{ layer: 'outer' as never }, 'Unknown layer choice "outer".'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.ok).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    }
   });
   it('zero length gives zero drop, finite results', () => {
     const r = run({ len: 0 });

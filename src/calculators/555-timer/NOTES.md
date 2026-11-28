@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `general/555-timer` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-555-timer.test.ts`
+**Id:** `general/555-timer` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-555-timer.test.ts`
 
 ## Purpose and scope
 NE555 and TLC555 astable and monostable timing: frequency, duty, pulse width, R_A/R_B or C for a target, with nearest standard values and the timing they give. Optional diode across R_B and an external CONT voltage. It does not model comparator delay, discharge-transistor saturation or output-stage drops.
@@ -46,3 +46,4 @@ NE555 and TLC555 astable and monostable timing: frequency, duty, pulse width, R_
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-22, reviewed and fixed 2026-11-22 (datasheet limits, TLC555 grades), circuit diagram 2026-11-22, user-reported mode-switch bug and harness fixes 2026-11-23.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).

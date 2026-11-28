@@ -66,3 +66,24 @@ describe('noise-figure cascade — mode-switch regressions', () => {
     expect(st.solveFor).toBe('nfStage');
   });
 });
+
+describe('noise-figure cascade — errors (§5b) and range regressions', () => {
+  it('an empty line-up is an input error with an explanation', () => {
+    const r = runCompute(def, { ...def.defaults(), stages: [] });
+    expect(r.ok).toBe(false);
+    expect(r.error).toBe('The receiver line-up has no stages.');
+    expect(r.errorDetail?.length).toBeGreaterThan(0);
+  });
+  it('a 100 dB attenuator first gives its real cascade NF (it used to be OUT OF RANGE above 60 dB)', () => {
+    const st = def.defaults();
+    st.stages[0].loss = 100;
+    const r = runCompute(def, st);
+    expect(r.ok).toBe(true);
+    expect(res(r, 'nfTotal')).toBeGreaterThan(100);
+  });
+  it('a stage late in the chain may need an NF above 60 dB: shown, not OUT OF RANGE', () => {
+    const r = runCompute(def, { ...def.defaults(), solveFor: 'nfStage', solveStage: 3, nfTotal: 56 });
+    expect(r.ok).toBe(true);
+    expect(res(r, 'stages.3.nf')).toBeGreaterThan(60);
+  });
+});

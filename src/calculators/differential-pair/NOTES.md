@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/differential-pair` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-differential-pair.test.ts`
+**Id:** `pcb/differential-pair` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-differential-pair.test.ts`
 
 ## Purpose and scope
 Edge-coupled surface-microstrip pair over one plane: Zdiff, Zcm, Z₀ₒ, Z₀ₑ, εeff for each mode, mode delay skew, coupling k, W/H. Solves for W, S or H (or analyses Zdiff). Table of widths for 85 / 90 / 100 Ω.
@@ -40,3 +40,4 @@ Not covered: solder mask over the pair (see below), pairs under a cover (`edge-c
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-24, reviewed 2026-11-24 (thickness-reason text, arrows), fixed 2026-11-24.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation; shared text in `controlled-impedance/errors.ts`).

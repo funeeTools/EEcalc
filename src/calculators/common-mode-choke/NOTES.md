@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `emc/common-mode-choke` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-common-mode-choke.test.ts`
+**Id:** `emc/common-mode-choke` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-common-mode-choke.test.ts`
 
 ## Purpose and scope
 Two-winding common-mode choke on a ferrite core: L = A_L·N² (solve for N, L or A_L), common-mode and differential-mode inductance from a leakage percentage, |Z| with self-resonance from the winding capacitance, insertion loss in a source/load system (50/50 Ω or CISPR 17's 0.1/100 Ω worst cases), copper loss from the differential current, and an optional common-mode flux check. Default: 10 mH at 150 kHz, turns solved on A_L = 4 µH/N², 10 pF, R_p 20 kΩ, 1 % leakage. Circuit drawing: two windings with dots between source and load.
@@ -45,3 +45,4 @@ Not covered: saturation from the differential current (no source found; the page
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed and fixed 2026-11-23, mode-switch fixes 2026-11-23.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).

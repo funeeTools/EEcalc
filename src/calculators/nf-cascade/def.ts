@@ -8,6 +8,7 @@
  */
 
 import type { CalcDef, CalcReport, ResultItem } from '@/core/calc/types';
+import { InputError } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_FREQ } from '@/core/unitsets';
@@ -166,13 +167,13 @@ const stageFields: FieldSpec[] = [
   { kind: 'select', key: 'type', label: 'Type', structural: true, options: [{ value: 'amp', label: 'Amplifier' }, { value: 'mixer', label: 'Mixer / active' }, { value: 'passive', label: 'Passive / lossy (filter, cable, attenuator)' }] },
   { kind: 'number', key: 'gain', symbol: 'G', label: 'Gain', suffix: 'dB', min: -100, max: 100, visible: (s) => s.type !== 'passive' },
   {
-    kind: 'number', key: 'nf', symbol: 'NF', label: 'Noise figure', suffix: 'dB', min: 0, max: 60, visible: (s) => s.type !== 'passive',
+    kind: 'number', key: 'nf', symbol: 'NF', label: 'Noise figure', suffix: 'dB', min: 0, max: 3000, limitNote: 'A noise figure below 0 dB would mean the stage removes noise from its input, which no circuit can do.', visible: (s) => s.type !== 'passive',
     solvable: true, solvedWhen: isSolvedStage,
     onSolve: (s, root) => { root.solveFor = 'nfStage'; root.solveStage = root.stages.indexOf(s); },
     help: 'Click ◎ to find the largest NF this stage may have for the target cascade NF.',
   },
   { kind: 'number', key: 'loss', symbol: 'L', label: 'Insertion loss', suffix: 'dB', min: 0, max: 100, visible: (s) => s.type === 'passive', help: 'A matched passive stage at physical temperature Tp has G = 1/L and F = 1 + (L − 1)·Tp/290 K (= L at 290 K).' },
-  { kind: 'number', key: 'tPhys', symbol: 'Tp', label: 'Physical temperature', suffix: 'K', min: 0, max: 2000, visible: (s) => s.type === 'passive' },
+  { kind: 'number', key: 'tPhys', symbol: 'Tp', label: 'Physical temperature', suffix: 'K', min: 0, max: 2000, limitNote: 'Temperatures are in kelvin, and nothing is colder than 0 K (absolute zero).', visible: (s) => s.type === 'passive' },
   { kind: 'number', key: 'oip3', symbol: 'OIP3', label: 'Output IP3', suffix: 'dBm', min: -100, max: 100, optional: true, zeroHint: '∞ (not given)', help: 'Leave blank for a linear stage (passives usually).' },
 ];
 
@@ -181,11 +182,11 @@ const fields: FieldSpec[] = [
     kind: 'section',
     title: 'System',
     fields: [
-      { kind: 'number', key: 'nfTotal', symbol: 'NF_sys', label: 'Cascade noise figure', suffix: 'dB', min: 0, max: 60, solvable: true, help: 'Result by default. Click ◎ on a stage’s NF to make this the target instead.' },
-      { kind: 'number', key: 'bw', symbol: 'B', label: 'Noise bandwidth', units: U_FREQ, unitKey: 'bwUnit', min: 1, max: 1e12 },
+      { kind: 'number', key: 'nfTotal', symbol: 'NF_sys', label: 'Cascade noise figure', suffix: 'dB', min: 0, max: 3000, solvable: true, limitNote: 'A noise figure below 0 dB would mean the receiver removes noise from the signal it was given, which no circuit can do.', help: 'Result by default. Click ◎ on a stage’s NF to make this the target instead.' },
+      { kind: 'number', key: 'bw', symbol: 'B', label: 'Noise bandwidth', units: U_FREQ, unitKey: 'bwUnit', min: 1, max: 1e12, limitNote: 'Thermal noise power is proportional to bandwidth, so a 0 Hz bandwidth would carry no noise and no signal.' },
       { kind: 'number', key: 'pin', symbol: 'P_in', label: 'Input signal power', suffix: 'dBm', min: -250, max: 100, help: 'Used for the level diagram and per-stage SNR.' },
       { kind: 'number', key: 'snrReq', symbol: 'SNR', label: 'Required SNR', suffix: 'dB', min: -50, max: 100, help: 'Sensitivity = noise floor + NF + required SNR.' },
-      { kind: 'number', key: 'tSrc', symbol: 'Tₛ', label: 'Source (antenna) temperature', suffix: 'K', min: 0, max: 1e10, help: 'NF is defined with a 290 K source. A cold sky (tens of K) lowers the noise floor; HF antennas see external noise of 10⁵–10⁸ K (ITU-R P.372), which then dominates.' },
+      { kind: 'number', key: 'tSrc', symbol: 'Tₛ', label: 'Source (antenna) temperature', suffix: 'K', min: 0, max: 1e10, limitNote: 'Noise temperatures are in kelvin, and no source is colder than 0 K (absolute zero).', help: 'NF is defined with a 290 K source. A cold sky (tens of K) lowers the noise floor; HF antennas see external noise of 10⁵–10⁸ K (ITU-R P.372), which then dominates.' },
     ],
   },
   {
@@ -208,7 +209,7 @@ const fields: FieldSpec[] = [
 export function compute(st: NfState): CalcReport {
   const warnings: string[] = [];
   const notes: string[] = [];
-  if (!st.stages.length) throw new Error('Add at least one stage.');
+  if (!st.stages.length) throw new InputError('The receiver line-up has no stages.', ['The cascade noise figure is built up stage by stage from the input, so it needs at least one amplifier, mixer or passive stage. Click Add stage.']);
   const solving = st.solveFor === 'nfStage';
   const k = Math.min(Math.max(st.solveStage | 0, 0), st.stages.length - 1);
   const work: NfState = structuredClone(st);
@@ -366,7 +367,7 @@ function followSolvedStage(s: NfState): void {
 
 export const def: CalcDef<NfState> = {
   id: 'rf/noise-figure-cascade',
-  version: '0.1.0',
+  version: '0.1.1',
   method: 'Friis noise cascade with T₀ = 290 K; passive stages F = 1 + (L−1)Tp/T₀; worst-case (coherent) IP3 cascade; closed-form solve for one stage’s maximum NF.',
   fields,
   defaults,

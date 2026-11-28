@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `power/inrush-overshoot` · **Version:** 0.1.0 · **Files:** `model.ts`, `state.ts`, `circuit.ts`, `def.ts`, `theory.ts`, `index.ts`. There is no `tests/calc-inrush.test.ts`: the tests are in `tests/physics.test.ts` (against `python_reference.json`, from the user's original Python program) and `tests/regressions.test.ts`. Physics lives in `src/physics/` (`rlc.ts`, `capacitors.ts`, `conductors.ts`, `awg.ts`, `stimulus.ts`) and `src/core/sim/ode.ts`.
+**Id:** `power/inrush-overshoot` · **Version:** 0.1.1 · **Files:** `model.ts`, `state.ts`, `circuit.ts`, `def.ts`, `theory.ts`, `index.ts`. `tests/calc-inrush.test.ts` holds only the error-message tests; the physics tests are in `tests/physics.test.ts` (against `python_reference.json`, from the user's original Python program) and `tests/regressions.test.ts`. Physics lives in `src/physics/` (`rlc.ts`, `capacitors.ts`, `conductors.ts`, `awg.ts`, `stimulus.ts`) and `src/core/sim/ode.ts`.
 
 ## Purpose and scope
 **This is the user's own calculator**, ported on 2026-11-21 from their earlier Python/web app (`electronics-calculator/.../inrush.py`) as the fifth page of phase 1. It predicts peak current, peak capacitor voltage, overshoot, ζ, f₀, I²t and PASS/FAIL when a supply is hot-plugged or a surge is applied to one or more capacitor groups through leads, PCB traces, a connector and damping R. Stimuli: hot-plug step, step with rise time, IEC 61000-4-5 1.2/50 µs and 10/700 µs impulses.
@@ -49,3 +49,4 @@ Not covered: supply control loops, inductor saturation, non-RLC loads. It has no
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: ported 2026-11-21, reviewed in two rounds and fixed 2026-11-21 (window, polarity, 10/700, overdamped window, generator-impedance warning), diagram 2026-11-22, row tones 2026-11-23.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { runCompute } from '@/core/calc/page';
 import { INTERFACES, def, type HeatsinkState } from '@/calculators/heatsink-calculator/def';
 
 const val = (r: { results: { key: string; value: unknown }[] }, k: string) => r.results.find((x) => x.key === k)?.value as number;
@@ -65,8 +66,8 @@ describe('heatsink — edge cases', () => {
     expect(r.results.every((x) => x.value === null || !Number.isNaN(x.value as number))).toBe(true);
   });
   it('target below ambient and zero power are input errors', () => {
-    expect(() => run({ solveFor: 'thetaSA', tj: 30, ta: 40 })).toThrow(/above the ambient/);
-    expect(() => run({ p: 0 })).toThrow(/Power/);
+    expect(() => run({ solveFor: 'thetaSA', tj: 30, ta: 40 })).toThrow('The junction temperature (30.0 °C) must be above the ambient temperature (40.0 °C).');
+    expect(() => run({ p: 0 })).toThrow('Power per device must be more than 0.');
   });
   it('over temperature is flagged and suggests the needed θSA', () => {
     const r = run({ solveFor: 'tj', thetaSA: 15 });
@@ -80,7 +81,7 @@ describe('heatsink — edge cases', () => {
     expect(s.tim).toBe('Custom');
   });
   it('a bad layer value is rejected', () => {
-    expect(() => run({ layers: [{ name: 'x', theta: -1 }] })).toThrow(/Layer 1/);
+    expect(() => run({ layers: [{ name: 'x', theta: -1 }] })).toThrow('The thermal resistance of layer 1 must be 0 or more.');
   });
   it('load() tolerates a missing layer list', () => {
     expect(def.load!({ p: 5 }).layers).toEqual([]);
@@ -136,5 +137,23 @@ describe('heatsink calculator — review regressions', () => {
     expect(r.status?.text).toBe('NO SOLUTION');
     expect(r.graphs.length).toBe(3);
     for (const g of r.graphs) expect(g.series!.some((x) => x.x.length > 1)).toBe(true);
+  });
+});
+
+describe('heatsink calculator — errors (§5b)', () => {
+  const err = (p: Record<string, unknown>, msg: string) => {
+    const r = runCompute(def, { ...def.defaults(), ...p } as any);
+    expect(r.ok).toBe(false);
+    expect(r.error).toBe(msg);
+    expect(r.errorDetail?.length).toBeGreaterThan(0);
+  };
+  it('every input error has a short message and an explanation', () => {
+    err({ solveFor: 'p', tj: -10, ta: 40 }, 'The junction temperature (−10.0 °C) must be above the ambient temperature (40.0 °C).');
+    err({ p: 0 }, 'Power per device must be more than 0.');
+    err({ thetaJC: -1 }, 'Junction–case cannot be negative.');
+    err({ thetaCS: -1 }, 'Case–sink interface cannot be negative.');
+    err({ solveFor: 'tj', thetaSA: 0 }, 'Heatsink–ambient must be more than 0.');
+    err({ layers: [{ name: 'x', theta: -1 }] }, 'The thermal resistance of layer 1 must be 0 or more.');
+    err({ ta: NaN }, 'Ambient temperature is not a number.');
   });
 });

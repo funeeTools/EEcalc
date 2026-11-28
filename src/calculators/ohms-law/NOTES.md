@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `general/ohms-law` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-ohms-law.test.ts`
+**Id:** `general/ohms-law` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-ohms-law.test.ts`
 
 ## Purpose and scope
 Any two of V, I, R, P give the other two. The page then checks the dissipation and the voltage against a real resistor part and rounds R to an E-series value. It covers DC, or RMS into a pure resistance. Reactance, power factor and nonlinear parts (lamps, diodes) are out of scope: for those, the result holds only at the operating point entered.
@@ -45,3 +45,4 @@ Any two of V, I, R, P give the other two. The page then checks the dissipation a
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: V/I/R/P from any two, part rating and voltage check, E-series rounding, tolerance spread.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).

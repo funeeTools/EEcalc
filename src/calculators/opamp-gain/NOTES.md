@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `general/opamp-gain` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-opamp-gain.test.ts`
+**Id:** `general/opamp-gain` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-opamp-gain.test.ts`
 
 ## Purpose and scope
 Inverting, non-inverting and difference amplifiers: resistor values for a target gain, closed-loop bandwidth from GBW, Bode plot, noise, and worst-case CMRR of the difference stage. Bandwidth-focused work (full-power bandwidth, phase margin, cascades) lives on `general/opamp-bandwidth`, which reuses this page's `closedLoopBandwidth` and `OPAMPS` presets read-only. This page has no supply rails or output-swing model.
@@ -40,6 +40,9 @@ Inverting, non-inverting and difference amplifiers: resistor values for a target
 - Non-inverting |G| = 1 solving Rf: Rf = 0 refused as OUT OF RANGE → min is 0.
 - Inverting |G| < 1 switched to non-inverting → red error; now analysis.
 - Follower (Rf = 0) switched to inverting or difference → now solves Rf.
+- 2026-11-28: non-inverting, R_f = 0, solve R_in for |G| = 5 returned R_in = 0 Ω and a NaN gain (ok: true) → now a NO SOLUTION error: a follower's gain is 1 whatever R_in.
+- 2026-11-28: A_OL = 1e14 dB through the API gave a NaN −3 dB frequency → A_OL outside 0–200 dB is an input error.
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-22, reviewed and fixed 2026-11-22 (loop-gain wording, near-unity row, preset citations), diagram 2026-11-22, row tones 2026-11-23, mode-switch harness fixes 2026-11-23.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bugs: a follower (R_f = 0) solving R_in returned R_in = 0 with NaN results; an open-loop gain far above the field range gave a NaN bandwidth.

@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/pcb-trace-inductance` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-trace-inductance.test.ts`
+**Id:** `pcb/pcb-trace-inductance` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-trace-inductance.test.ts`
 
 ## Purpose and scope
 Inductance of a straight rectangular trace: the partial self-inductance of an isolated trace, or the loop inductance of a trace over a ground plane. Solve L (analysis), length ℓ or width W for a maximum L. X_L = 2πfL is shown at f.
@@ -38,3 +38,4 @@ Not covered: vias and pad/turn-down inductance (a warning says to add via induct
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-24 (exact partial L, loop L over a plane, three solve options).
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).

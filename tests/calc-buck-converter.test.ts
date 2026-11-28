@@ -105,19 +105,57 @@ describe('buck converter — solve → forward round trips', () => {
 
 describe('buck converter — edge cases', () => {
   it('Vout ≥ Vin is an input error', () => {
-    expect(() => run({ vin: 3.3, vout: 5 })).toThrow(/steps down/);
+    const r = run({ vin: 3.3, vout: 5 });
+    expect(r.ok).toBe(false);
+    expect(r.error).toBe('Output voltage (5 V) must be lower than the input voltage (3.3 V).');
+    expect(r.errorDetail?.length).toBeGreaterThan(1);
   });
   it('Vin too low for the conduction drops is an error, not D > 1', () => {
-    expect(() => run({ vin: 3.4, vout: 3.3, iout: 10, rHs: 0.05 })).toThrow(/duty cycle/);
+    const r = run({ vin: 3.4, vout: 3.3, iout: 10, rHs: 0.05 });
+    expect(r.error).toBe('The input voltage (3.4 V) is too low to hold the output voltage (3.3 V) at this load current (10 A).');
+    expect(r.errorDetail?.join(' ')).toMatch(/above 3\.95 V/);
   });
-  it('zero current is rejected', () => {
-    expect(() => run({ iout: 0 })).toThrow();
+  it('zero or negative inputs are rejected with an explanation', () => {
+    const cases: [Partial<BuckState>, string][] = [
+      [{ iout: 0 }, 'Output current must be more than 0.'],
+      [{ vin: 0 }, 'Input voltage must be more than 0.'],
+      [{ vout: 0 }, 'Output voltage must be more than 0.'],
+      [{ fsw: 0 }, 'Switching frequency must be more than 0.'],
+      [{ solveFor: 'ripplePct', l: 0 }, 'Inductance must be more than 0.'],
+      [{ cout: 0 }, 'Output capacitance must be more than 0.'],
+      [{ ripplePct: 0 }, 'Ripple ratio must be more than 0.'],
+      [{ solveFor: 'cout', dvOut: 0 }, 'Output ripple (p-p) must be more than 0.'],
+      [{ cin: 0 }, 'Input capacitance must be more than 0.'],
+      [{ dcr: -1 }, 'Winding resistance cannot be negative.'],
+      [{ vin: NaN }, 'Input voltage is not a number.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    }
   });
   it('Cout target below the ESR floor reports no solution', () => {
     const r = run({ solveFor: 'cout', esr: 50e-3, dvOut: 1e-3 });
-    expect(r.status?.tone).toBe('fail');
-    expect(r.warnings[0]).toMatch(/ESR alone/);
-    expect(r.results.every((x) => x.value === null || Number.isFinite(x.value as number))).toBe(true);
+    expect(r.ok).toBe(false);
+    expect(r.status?.text).toBe('NO SOLUTION');
+    expect(r.error).toMatch(/^The output capacitor ESR \(50 mΩ\) alone gives more ripple \(\S+ mV\) than the target \(1 mV\)\.$/);
+    expect(r.errorDetail?.length).toBeGreaterThan(1);
+  });
+  it('a ripple target no inductance or frequency reaches is an error', () => {
+    const r = run({ iout: 1e-6 });
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/^No inductance from 1 nH to 1 H gives a ripple ratio of 30 % \(the closest is \S+ %\)\.$/);
+    expect(r.errorDetail?.join(' ')).toMatch(/larger ripple ratio/);
+    const f = run({ solveFor: 'fsw', ripplePct: 1e6 });
+    expect(f.error).toMatch(/^No switching frequency from 1 kHz to 100 MHz gives a ripple ratio of 1000000 %/);
+    expect(f.errorDetail?.length).toBeGreaterThan(1);
+  });
+  it('a ripple target no capacitance reaches is an error', () => {
+    const r = run({ solveFor: 'cout', esr: 0, dvOut: 1e-9 });
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/^No output capacitance from 1 nF to 1 F gives an output ripple of 1 nV/);
+    expect(r.errorDetail?.length).toBeGreaterThan(1);
   });
   it('extreme step-down warns about the on-time; light sync load warns about negative current', () => {
     expect(run({ vin: 48, vout: 1, fsw: 2e6 }).warnings.some((w) => w.includes('On-time'))).toBe(true);

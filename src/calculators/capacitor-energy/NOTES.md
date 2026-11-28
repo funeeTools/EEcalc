@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `general/capacitor-energy` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-capacitor-energy.test.ts`
+**Id:** `general/capacitor-energy` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-capacitor-energy.test.ts`
 
 ## Purpose and scope
 - Stored energy and charge.
@@ -60,3 +60,4 @@ Out of scope: charging circuits (rc-time-constant, inrush), leakage and self-dis
 
 ## Changelog
 - 0.1.0 (2026-11-26): first release. ½CV², usable energy V₁→V₂, constant-power hold-up through ESR, cell banks, solve C or V₁.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).

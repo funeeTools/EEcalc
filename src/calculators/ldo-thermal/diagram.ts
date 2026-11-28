@@ -2,6 +2,7 @@
 
 import type { CalcReport } from '@/core/calc/types';
 import { Schematic } from '@/core/schematic/schematic';
+import { thermalLadder } from '@/core/schematic/thermal';
 import { si } from '@/core/units';
 import type { LdoState } from './def';
 import { type LdoOutputs, voutActual } from './model';
@@ -9,7 +10,6 @@ import { type LdoOutputs, voutActual } from './model';
 const W = 460;
 const TOP = 80;
 const BOT = 175;
-const TY = 252; // thermal row
 
 const degC = (t: number) => `${t.toFixed(1)} °C`;
 
@@ -33,17 +33,17 @@ export function ldoCircuit(st: LdoState, r: CalcReport): SVGSVGElement {
   const tone = (k: string, hl = false) => (solved === k ? 'solved' : hl ? 'hl' : '');
 
   const s = new Schematic(W, 296);
-  s.text(W / 2, 24, 'P_D = (V_in − V_out)·I_out + V_in·I_GND', 'sch-hint');
+  s.text(148, 24, 'P_D = (V_in − V_out)·I_out + V_in·I_GND', 'sch-hint');
 
   // input source
-  const xs = 40;
+  const xs = 36;
   const vinTone = tone('vin', dropout);
   s.source(xs, TOP, BOT, { kind: 'dc', tone: vinTone });
   s.text(xs, TOP - 28, 'V_in', `sch-label ${vinTone}`.trim()).text(xs, TOP - 15, show('vin', (v) => si(v, 'V', 3)), `sch-value ${vinTone}`.trim());
 
   // regulator block
-  const bx = 150;
-  const bw = 120;
+  const bx = 96;
+  const bw = 104;
   const by = 58;
   const bh = 70;
   const xg = bx + bw / 2;
@@ -51,36 +51,43 @@ export function ldoCircuit(st: LdoState, r: CalcReport): SVGSVGElement {
   s.block(bx, by, bw, bh, { label: 'LDO', value: `P_D ${d ? si(d.pd, 'W', 3) : '—'}`, tone: over ? 'hl' : '' });
   s.pin(bx, TOP, 'IN', 'left').pin(bx + bw, TOP, 'OUT', 'right').pin(xg, by + bh, 'GND', 'bottom');
 
-  // output and load
-  const xo = 320;
-  const xl = 390;
+  // output and load (labels on the left of the load, clear of the thermal circuit)
+  const xo = 214;
+  const xl = 262;
   s.wire([[bx + bw, TOP], [xl, TOP]]);
   s.text(xo, TOP - 12, `V_out ${si(st.vout, 'V', 3)}`, `sch-label ${dropout ? 'hl' : ''}`.trim());
   if (dropout && Number.isFinite(vin)) s.text(xo, TOP + 18, `dropout → ${si(voutActual({ vin, vout: st.vout, iout: 0, ignd: 0, thetaJA: 1, ta: 0, vdo: st.vdo }), 'V', 3)}`, 'sch-value hl');
-  s.resistor([xl, TOP], [xl, BOT], { label: 'I_out', value: show('iout', (v) => si(v, 'A', 3)), tone: tone('iout', overI) || 'muted' });
+  s.resistor([xl, TOP], [xl, BOT], { label: 'I_out', value: show('iout', (v) => si(v, 'A', 3)), tone: tone('iout', overI) || 'muted', flip: true });
 
   // ground pin and its current
   s.wire([[xg, by + bh], [xg, BOT]]);
   s.arrow([xg + 12, by + bh + 8], [xg + 12, BOT - 8]);
-  s.text(xg + 20, (by + bh + BOT) / 2 + 4, `I_GND ${si(st.ignd, 'A', 3)}`, 'sch-value', 'start');
+  s.text(xg - 8, (by + bh + BOT) / 2 + 4, `I_GND ${si(st.ignd, 'A', 3)}`, 'sch-value', 'end');
   s.wire([[xs, BOT], [xl, BOT]]).dot(xg, BOT);
   s.wire([[xg, BOT], [xg, BOT + 8]]).ground(xg, BOT + 8);
 
-  // thermal path: P_D flows from the junction through θJA to the ambient
-  s.thermalBox(12, 198, W - 24, 90);
-  s.text(W - 20, 210, `T_J,max ${st.tjMax.toFixed(0)} °C`, 'sch-hint', 'end');
-  const xj = 110;
-  const xa = 300;
-  s.arrow([40, TY], [xj - 4, TY], { tone: over ? 'hl' : '' });
-  s.text((40 + xj) / 2, TY - 10, d ? `P_D ${si(d.pd, 'W', 3)}` : 'P_D', `sch-value ${over ? 'hl' : ''}`.trim());
-  s.resistor([xj, TY], [xa, TY], { label: 'θ_JA', value: show('thetaJA', (v) => `${v.toPrecision(3)} °C/W`), tone: tone('thetaJA') });
-  s.dot(xj, TY);
+  // thermal circuit on the right (style guide §7a): P_D at the bottom, through θJA up to the ambient air
   const tjTone = tone('tj', over);
   // in solve modes T_J is the target the user designs to
   const tjText = solved === 'tj' ? (d ? degC(tj) : '—') : degC(st.tj);
-  s.text(xj, TY + 20, `T_J ${tjText}`, `sch-label ${tjTone}`.trim());
-  s.terminal(xa, TY);
-  s.text(xa, TY + 20, `T_A ${show('ta', (v) => `${v.toFixed(1)} °C`)}`, `sch-label ${tone('ta')}`.trim());
-  s.text(xa + 12, TY + 4, 'ambient', 'sch-hint', 'start');
+  const lad = thermalLadder(s, {
+    x: 292,
+    y: 4,
+    w: 164,
+    h: 288,
+    hint: `T_J,max ${st.tjMax.toFixed(0)} °C`,
+    source: { label: 'P_D', value: d ? si(d.pd, 'W', 3) : '—', tone: over ? 'hl' : '' },
+    steps: [{ label: 'θ_JA', value: show('thetaJA', (v) => `${v.toPrecision(3)} °C/W`), tone: tone('thetaJA') }],
+    nodes: [
+      { name: 'T_J', temp: tjText, tone: tjTone },
+      { name: 'T_A', temp: show('ta', (v) => `${v.toFixed(1)} °C`), tone: tone('ta') },
+    ],
+    column: 0.4,
+  });
+  // heat leaves the regulator and enters the thermal circuit
+  const hx = bx + bw - 14;
+  const [ex, ey] = lad.sourceIn;
+  s.shape('path', { d: `M ${hx} ${by + bh} L ${hx} ${ey} L ${ex - 3} ${ey}`, class: `sch-arrow dashed ${over ? 'hl' : ''}`.trim(), fill: 'none' }, 'back');
+  s.arrow([ex - 14, ey], [ex - 2, ey], { tone: over ? 'hl' : '', dashed: true });
   return s.svg();
 }

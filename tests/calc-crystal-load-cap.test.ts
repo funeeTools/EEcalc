@@ -74,11 +74,11 @@ describe('crystal load capacitance — solve round trips', () => {
 
 describe('crystal load capacitance — limits and warnings', () => {
   it('stray capacitance at or above the specified load has no solution', () => {
-    expect(run({ cs: 14e-12 }).error).toMatch(/stray/);
+    expect(run({ cs: 14e-12 }).error).toBe('The stray capacitance (14 pF) is already more than the specified load (13 pF).');
     expect(run({ solveFor: 'cload', cs: 14e-12 }).warnings.join(' ')).toMatch(/stray/);
   });
   it('the fixed capacitor too small for the target', () => {
-    expect(run({ solveFor: 'cl2', equal: false, cl1: 6e-12 }).error).toMatch(/too small/);
+    expect(run({ solveFor: 'cl2', equal: false, cl1: 6e-12 }).error).toBe('The XIN capacitor (6 pF) is too small to reach the specified load (13 pF).');
   });
   it('gain margin and drive level', () => {
     const r = def.compute({ ...def.defaults(), ...def.examples!.find((e) => e.id === 'low-gm')!.state });
@@ -172,5 +172,31 @@ describe('crystal load capacitance: review regressions', () => {
   it('pulling tone uses the table thresholds (red above half the tolerance)', () => {
     const r = run({ solveFor: 'cload', cl1: 18e-12, cl2: 18e-12, ftol: 30 }); // 14 pF: ≈ −28 ppm
     expect(r.results.find((x) => x.key === 'pull')!.tone).toBe('fail');
+  });
+});
+
+describe('crystal load capacitance — errors (style guide §5b)', () => {
+  const cases: [Partial<XtalState>, string][] = [
+    [{ cs: 14e-12 }, 'The stray capacitance (14 pF) is already more than the specified load (13 pF).'],
+    [{ cs: 13e-12, solveFor: 'cl2', equal: false }, 'The stray capacitance (13 pF) is already equal to the specified load (13 pF).'],
+    [{ solveFor: 'cl2', equal: false, cl1: 6e-12 }, 'The XIN capacitor (6 pF) is too small to reach the specified load (13 pF).'],
+    [{ solveFor: 'cl1', equal: false, cl2: 8.001e-12 }, 'The XIN capacitor would have to be 64 nF, more than the largest value this calculator accepts (10 nF).'],
+    [{ cl: 5.04e-12 }, 'The specified load (5.04 pF) is barely above the stray capacitance (5 pF), so the XIN capacitor would have to be 80 fF.'],
+    [{ f: 0 }, 'Frequency must be more than 0.'],
+    [{ esr: Number.NaN }, 'Series resistance is not a number.'],
+    [{ cs: -1e-12 }, 'Stray capacitance cannot be negative.'],
+    [{ cm: 0 }, 'Motional capacitance must be more than 0.'],
+    [{ solveFor: 'x' as never }, 'Unknown solve-for choice "x".'],
+  ];
+  for (const [p, msg] of cases)
+    it(msg, () => {
+      const r = run(p);
+      expect(r.ok).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    });
+  it('a zero capacitor in analysis is an error, not NaN (regression: C_L1 = 0 gave a NaN circuit load)', () => {
+    const r = run({ solveFor: 'cload', cl1: 0 });
+    expect(r.error).toBe('XIN capacitor must be more than 0.');
   });
 });

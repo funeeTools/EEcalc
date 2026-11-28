@@ -3,6 +3,7 @@
 import type { CalcModule } from '@/core/calc/page';
 import type { CalcReport } from '@/core/calc/types';
 import { Schematic } from '@/core/schematic/schematic';
+import { thermalLadder } from '@/core/schematic/thermal';
 import { si } from '@/core/units';
 import { def, type FetState } from './def';
 import type { FetResult } from './model';
@@ -63,43 +64,41 @@ function diagram(st: FetState, r: CalcReport): SVGSVGElement {
   s.text(56, yGnd + 2, `V_drv ${si(st.vdrv, 'V', 3)}`, 'sch-value', 'middle');
   s.text(56, yGnd + 18, `${si(st.fsw, 'Hz', 3)} · D ${st.duty.toFixed(0)} %`, `sch-value ${st.solveFor === 'fsw' ? 'solved' : ''}`.trim(), 'middle');
 
-  // thermal ladder: junction → (case → sink →) ambient, in its thermal-circuit frame
-  const xt = 372;
-  s.thermalBox(318, 4, W - 322, 252);
+  // thermal circuit on the right (style guide §7a): P_D at the bottom, up through R_θ to the ambient air
   const tj = d ? d.tj : NaN;
   const hot = Number.isFinite(tj) && tj > st.tjMax;
   const tjTone = st.solveFor === 'tj' ? 'solved' : hot ? 'hl' : '';
-  const yJ = 52;
-  const yA = 220;
-  s.dot(xt, yJ);
-  s.text(xt + 8, yJ + 4, `T_J ${solvedOk ? `${tj.toFixed(0)} °C` : '—'}`, `sch-label ${tjTone}`.trim(), 'start');
-  // heat flow from the analysed FET to the junction node
-  // anchored on the analysed FET's lower lead, routed under its labels
-  const fy = (anaTop ? 92 : 196) + 22;
-  const xh = 332;
-  s.dot(x, fy, hot ? 'hl' : '');
-  s.shape('path', { d: `M ${x} ${fy} L ${xh} ${fy} L ${xh} ${yJ}`, class: `sch-arrow dashed ${hot ? 'hl' : ''}`.trim(), fill: 'none' }, 'back');
-  s.arrow([xh, yJ], [xt - 4, yJ], { tone: hot ? 'hl' : '', dashed: true });
-  s.text(xh - 8, yJ - 14, `P_D ${d ? si(d.loss.total, 'W', 3) : '—'}`, `sch-label ${hot ? 'hl' : ''}`.trim(), 'start');
   const rtone = (k: string) => (st.solveFor === k ? 'solved' : '');
   const fmt = (v: number) => (Number.isFinite(v) ? `${v.toPrecision(3)} °C/W` : '—');
-  if (st.path === 'ja') {
-    s.resistor([xt, yJ], [xt, yA], { label: 'R_θJA', value: fmt(st.solveFor === 'rthJA' ? (solvedOk ? st.rthJA : NaN) : st.rthJA), tone: rtone('rthJA') });
-  } else {
-    const y1 = yJ + (yA - yJ) / 3;
-    const y2 = yJ + (2 * (yA - yJ)) / 3;
-    const p = d?.loss.total ?? NaN;
-    s.resistor([xt, yJ], [xt, y1], { label: 'R_θJC', value: fmt(st.rthJC), body: 30 });
-    s.resistor([xt, y1], [xt, y2], { label: 'R_θCS', value: fmt(st.rthCS), body: 30 });
-    s.resistor([xt, y2], [xt, yA], { label: 'R_θSA', value: fmt(st.solveFor === 'rthSA' ? (solvedOk ? st.rthSA : NaN) : st.rthSA), body: 30, tone: rtone('rthSA') });
-    s.dot(xt, y1).dot(xt, y2);
-    if (solvedOk) {
-      s.text(xt + 8, y1 + 4, `T_C ${(tj - p * st.rthJC).toFixed(0)} °C`, 'sch-value', 'start');
-      s.text(xt + 8, y2 + 4, `T_S ${(st.ta + p * st.rthSA).toFixed(0)} °C`, 'sch-value', 'start');
-    }
-  }
-  s.wire([[xt, yA], [xt, yA + 8]]).ground(xt, yA + 8);
-  s.text(xt + 8, yA + 4, `T_A ${st.ta.toFixed(0)} °C`, 'sch-label', 'start');
+  const p = d?.loss.total ?? NaN;
+  const ja = st.path === 'ja';
+  const lad = thermalLadder(s, {
+    x: 292,
+    y: 4,
+    w: 164,
+    h: H - 8,
+    source: { label: 'P_D', value: d ? si(p, 'W', 3) : '—', tone: hot ? 'hl' : '' },
+    steps: ja
+      ? [{ label: 'R_θJA', value: fmt(st.solveFor === 'rthJA' ? (solvedOk ? st.rthJA : NaN) : st.rthJA), tone: rtone('rthJA') }]
+      : [
+          { label: 'R_θJC', value: fmt(st.rthJC) },
+          { label: 'R_θCS', value: fmt(st.rthCS) },
+          { label: 'R_θSA', value: fmt(st.solveFor === 'rthSA' ? (solvedOk ? st.rthSA : NaN) : st.rthSA), tone: rtone('rthSA') },
+        ],
+    nodes: [
+      { name: 'T_J', temp: solvedOk ? `${tj.toFixed(0)} °C` : '—', tone: tjTone },
+      ...(ja ? [] : [{ name: 'T_C', temp: solvedOk ? `${(tj - p * st.rthJC).toFixed(0)} °C` : '—' }, { name: 'T_S', temp: solvedOk ? `${(st.ta + p * st.rthSA).toFixed(0)} °C` : '—' }]),
+      { name: 'T_A', temp: `${st.ta.toFixed(0)} °C` },
+    ],
+    column: 0.4,
+  });
+  // heat from the analysed FET (its lower lead) to the heat source of the thermal circuit
+  const fy = (anaTop ? 92 : 196) + 22;
+  const xh = 276;
+  const [ex, ey] = lad.sourceIn;
+  s.dot(x, fy, hot ? 'hl' : '');
+  s.shape('path', { d: `M ${x} ${fy} L ${xh} ${fy} L ${xh} ${ey}`, class: `sch-arrow dashed ${hot ? 'hl' : ''}`.trim(), fill: 'none' }, 'back');
+  s.arrow([xh, ey], [ex - 2, ey], { tone: hot ? 'hl' : '', dashed: true });
   return s.svg();
 }
 

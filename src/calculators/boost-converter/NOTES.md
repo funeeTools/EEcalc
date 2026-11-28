@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `power/boost-converter` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-boost-converter.test.ts`
+**Id:** `power/boost-converter` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-boost-converter.test.ts`
 
 ## Purpose and scope
 Steady-state sizing of a boost power stage: duty with conduction losses, inductor ripple/peak (also at V_in,min),
@@ -70,3 +70,4 @@ Not covered: ESL spikes and DC-bias derating (→ `switcher-ripple/`), loop comp
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: boost power stage with losses, DCM, V_in,min corner, RHP zero; solve L, f_sw, C_out.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).

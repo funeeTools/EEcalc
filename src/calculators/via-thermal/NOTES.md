@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/via-thermal-resistance` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-via-thermal.test.ts`
+**Id:** `pcb/via-thermal-resistance` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-via-thermal.test.ts`
 
 ## Purpose and scope
 Thermal via array under an exposed pad (QFN, PowerPAD): θ of N vias with plating, fill and the remaining laminate in parallel. Solve for θ, for the smallest whole N, or for the drill for a target θ. Drawing: section plus top view of the array.
@@ -40,3 +40,4 @@ Not covered: lateral spreading in the planes, the package and solder joint resis
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-24, reviewed 2026-11-24 (resin fill, arrows), pitch label added 2026-11-24.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).

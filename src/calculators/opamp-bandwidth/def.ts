@@ -1,7 +1,7 @@
 /** Op-amp bandwidth (small-signal, full-power, cascades, phase margin) — calculator definition. DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport, type ErrorDetailItem } from '@/core/calc/types';
 import { brent } from '@/core/calc/solve';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
@@ -112,8 +112,8 @@ const fields: FieldSpec[] = [
         help: 'Typical data-sheet values: LM358 (TI SLOS068), TL072H (SLOS080W), NE5532 (SLOS075K), OPA2134 (SBOS058), MCP6002 (Microchip DS20001733L), TLV9002 (TI SBOS833R), OPA350 (SBOS099D). They vary with supply, load and temperature.',
       },
       { kind: 'number', key: 'gbw', symbol: 'GBW', label: 'Gain-bandwidth product', units: U_GBW, unitKey: 'gbwUnit', unitFamily: 'none', solvable: true, min: 1, max: 1e11, onUnsolve: (_s, r) => (r.solveFor = 'bw') },
-      { kind: 'number', key: 'a0', symbol: 'A_OL', label: 'Open-loop DC gain', suffix: 'dB', min: 20, max: 200, help: 'Sets the open-loop pole GBW/A_OL; only matters at very high closed-loop gain.' },
-      { kind: 'number', key: 'pm', symbol: 'φ_m', label: 'Phase margin at G = 1', suffix: '°', optional: true, zeroHint: 'single-pole', min: 1, max: 90, help: 'Optional, from the data sheet. Adds a second open-loop pole that gives this margin at unity gain, so the page shows peaking, overshoot and the true bandwidth at low gain. Leave blank for the single-pole (90°) model.' },
+      { kind: 'number', key: 'a0', symbol: 'A_OL', label: 'Open-loop DC gain', suffix: 'dB', min: 20, max: 200, limitNote: 'Real op-amps have 80–140 dB of open-loop gain; outside 20–200 dB the value is almost certainly not in dB.', help: 'Sets the open-loop pole GBW/A_OL; only matters at very high closed-loop gain.' },
+      { kind: 'number', key: 'pm', symbol: 'φ_m', label: 'Phase margin at G = 1', suffix: '°', optional: true, zeroHint: 'single-pole', min: 1, max: 90, limitNote: 'A phase margin lies between 0° (an oscillator) and 90° (a single pole).', help: 'Optional, from the data sheet. Adds a second open-loop pole that gives this margin at unity gain, so the page shows peaking, overshoot and the true bandwidth at low gain. Leave blank for the single-pole (90°) model.' },
       { kind: 'number', key: 'sr', symbol: 'SR', label: 'Slew rate', units: U_SR, unitKey: 'srUnit', solvable: true, min: 1e-3, max: 1e12, onUnsolve: (_s, r) => (r.solveFor = 'bw') },
       { kind: 'number', key: 'vpk', symbol: 'V_pk', label: 'Output amplitude (peak)', unit: 'V', min: 1e-6, max: 1e4, help: 'Peak sine amplitude at the output of the last stage, for the full-power (slew-rate) bandwidth.' },
       { kind: 'number', key: 'fp', symbol: 'f_FP', label: 'Full-power bandwidth', units: U_BW, unitKey: 'fpUnit', unitFamily: 'none', solvable: true, min: 1e-15, max: 1e18, solvedWhen: (_s, r) => r.solveFor !== 'sr', onSolve: (_s, r) => (r.solveFor = 'sr'), onUnsolve: (_s, r) => (r.solveFor = 'sr'), help: 'Highest frequency a V_pk sine passes without slew distortion, SR/(2π·V_pk). An answer, or the target when solving for the slew rate (◎ here or on SR).' },
@@ -126,9 +126,14 @@ const fSr = (sr: number) => `${+(sr / 1e6).toPrecision(4)} V/µs`;
 const dB = (x: number) => 20 * Math.log10(x);
 
 function num(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 1M, 10 or 0.5.`]);
   return v;
 }
+const must = (ok: boolean, msg: string, why: string) => {
+  if (!ok) throw new InputError(msg, [why]);
+};
+const BW_GAIN = 'A voltage-feedback op-amp trades gain for bandwidth: its closed-loop bandwidth is about the gain-bandwidth product divided by the noise gain (|G| for non-inverting, |G| + 1 for inverting). Identical stages in cascade narrow it further:';
+const BW_EQ = { eq: 'f_−3dB ≈ GBW / NG × √(2^(1/n) − 1)' };
 
 export function compute(st: BwState): CalcReport {
   try {
@@ -148,45 +153,76 @@ function chainBw(s: BwState, gbw: number, gain: number): number {
   return cascadeBw(st, s.stages);
 }
 
-function fail(s: BwState, msg: string): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
+/** No answer for these (valid) inputs: short message + Notes explanation (style guide §5b). */
+function fail(s: BwState, msg: string, detail: ErrorDetailItem[]): CalcReport {
+  return failReport(ID, msg, detail, { solveFor: s.solveFor });
 }
 
 // Mode-switch harness: its remaining "error-after-edit" flags are typed numbers that make the answer impossible
 // (a non-inverting gain below 1, targets no GBW or gain can reach, a solved SR outside the input range).
 function run(st: BwState): CalcReport {
   const s: BwState = { ...st };
-  num('A_OL', s.a0);
-  num('V_pk', s.vpk);
-  const n = Math.round(num('Stages', s.stages));
-  if (!(n >= 1 && n <= 10)) throw new Error('Use 1 to 10 stages.');
-  s.stages = n;
-  if (s.pm != null && !(num('Phase margin', s.pm) > 0 && s.pm <= 90)) throw new Error('Phase margin must be between 0 and 90°.');
-  if (!(s.vpk > 0)) throw new Error('Output amplitude must be > 0.');
+  num('Open-loop DC gain', s.a0);
+  num('Output amplitude (peak)', s.vpk);
+  // Open-loop gain in dB: 10^(dB/20) overflows to ∞ far above any real part (and gave NaN bandwidths), so keep the field's range.
+  must(s.a0 > 0, 'Open-loop DC gain must be more than 0 dB.', 'The open-loop DC gain A_OL is the op-amp’s gain without feedback, 80–140 dB for most parts. At 0 dB or below the op-amp has no gain to trade for bandwidth.');
+  must(s.a0 <= 200, `Open-loop DC gain (${s.a0} dB) is above the largest value this page accepts (200 dB).`, 'Real op-amps have 80–140 dB of open-loop gain; 200 dB is a thousand times more gain than the best of them. Check that the value is in dB, not V/V.');
+  const n = num('Identical stages', s.stages);
+  must(Number.isInteger(n) && n >= 1 && n <= 10, `Identical stages must be a whole number from 1 to 10 (not ${n}).`, 'A cascade is built from whole stages: 1 for a single amplifier, up to 10 here.');
+  if (s.pm != null) must(num('Phase margin at G = 1', s.pm) > 0 && s.pm <= 90, `Phase margin at G = 1 (${s.pm}°) must be more than 0° and at most 90°.`, 'The data-sheet phase margin at unity gain lies between 0° (an oscillator) and 90° (a single pole). Leave the box blank for a single-pole model.');
+  must(s.vpk > 0, 'Output amplitude (peak) must be more than 0.', 'The output amplitude sets the slew-rate limit, f_FP = SR / (2π V_pk). Enter the peak output voltage you need.');
   const gMin = s.config === 'noninv' ? 1 : 1e-6;
   if (s.solveFor !== 'gain') {
-    num('Gain', s.gain);
-    if (!(s.gain >= gMin)) throw new Error(s.config === 'noninv' ? 'A non-inverting stage has a gain of at least 1 (a follower).' : 'Gain must be > 0.');
+    num('Gain per stage', s.gain);
+    if (s.config === 'noninv')
+      must(s.gain >= gMin, `Gain per stage (${s.gain} V/V) cannot be below 1 for a non-inverting stage.`, 'A non-inverting stage has a gain of 1 + R_f/R_in, so at least 1 (a follower). For less than 1 use an inverting stage or put a divider in front.');
+    else must(s.gain >= gMin, s.gain > 0 ? `Gain per stage (${s.gain} V/V) is below the smallest value this page accepts (10⁻⁶ V/V).` : 'Gain per stage must be more than 0.', 'Enter the size of the inverting gain, |G| = R_f/R_in; the page applies the sign.');
   }
-  if (s.solveFor !== 'gbw' && !(num('GBW', s.gbw) > 0)) throw new Error('GBW must be > 0.');
-  if (s.solveFor !== 'sr' && !(num('Slew rate', s.sr) > 0)) throw new Error('Slew rate must be > 0.');
-  if ((s.solveFor === 'gbw' || s.solveFor === 'gain') && !(num('Bandwidth', s.bw) > 0)) throw new Error('Enter the bandwidth you need (> 0).');
-  if (s.solveFor === 'sr' && !(num('Full-power bandwidth', s.fp) > 0)) throw new Error('Enter the full-power bandwidth you need (> 0).');
+  if (s.solveFor !== 'gbw') must(num('Gain-bandwidth product', s.gbw) > 0, 'Gain-bandwidth product must be more than 0.', 'The gain-bandwidth product is the frequency at which the op-amp’s open-loop gain falls to 1: from the data sheet (1 MHz for an MCP6002, 38 MHz for an OPA350).');
+  if (s.solveFor !== 'sr') must(num('Slew rate', s.sr) > 0, 'Slew rate must be more than 0.', 'The slew rate is the fastest the output can move, from the data sheet (0.6 V/µs for an MCP6002, 22 V/µs for an OPA350).');
+  if (s.solveFor === 'gbw' || s.solveFor === 'gain') must(num('Small-signal bandwidth', s.bw) > 0, 'Small-signal bandwidth must be more than 0 when it is the target.', 'Enter the −3 dB bandwidth the chain has to reach.');
+  if (s.solveFor === 'sr') must(num('Full-power bandwidth', s.fp) > 0, 'Full-power bandwidth must be more than 0 when it is the target.', 'Enter the highest frequency the output has to swing at full amplitude.');
 
   // ── solve
   if (s.solveFor === 'gbw') {
     const g = (lg: number) => Math.log(chainBw(s, 10 ** lg, s.gain) / s.bw);
     const lo = 0;
     const hi = 11;
-    if (g(hi) < 0) return fail(s, `Even GBW = 100 GHz gives only ${fHz(chainBw(s, 1e11, s.gain), 3)} at this gain and phase margin.`);
-    if (g(lo) > 0) return fail(s, `The target bandwidth is below what GBW = 1 Hz gives; lower the gain or check the target.`);
+    if (g(hi) < 0)
+      return fail(s, `The bandwidth you need (${fHz(s.bw, 3)}) is out of reach even with a 100 GHz gain-bandwidth product.`, [
+        BW_GAIN,
+        BW_EQ,
+        `At a gain of ${s.gain} V/V per stage${n > 1 ? ` and ${n} stages` : ''}, even 100 GHz gives only ${fHz(chainBw(s, 1e11, s.gain), 3)}${s.pm != null ? ' (the phase margin you entered also limits it)' : ''}.`,
+        `To fix it, lower the gain per stage (${n > 1 ? 'use more stages with less gain each' : 'split it over two stages'}), or check the bandwidth for a unit slip.`,
+      ]);
+    if (g(lo) > 0)
+      return fail(s, `The bandwidth you need (${fHz(s.bw, 3)}) is below what even a 1 Hz gain-bandwidth product gives (${fHz(chainBw(s, 1, s.gain), 3)}).`, [
+        BW_GAIN,
+        BW_EQ,
+        'Every real op-amp is faster than that: no gain-bandwidth product this low exists.',
+        'To fix it, check the bandwidth for a unit slip. To limit the bandwidth on purpose, add an RC low-pass filter (or a capacitor across the feedback resistor) instead of choosing a slower op-amp.',
+      ]);
     s.gbw = 10 ** brent(g, lo, hi, 1e-14);
   } else if (s.solveFor === 'gain') {
     const gHi = 1e7;
     const g = (lg: number) => Math.log(chainBw(s, s.gbw, 10 ** lg) / s.bw);
     const lgLo = Math.log10(gMin);
-    if (g(lgLo) < 0) return fail(s, `${fHz(s.bw, 3)} is out of reach: even at the lowest gain (${s.config === 'noninv' ? 'a follower' : '|G| → 0'}) ${n > 1 ? `${n} stages give` : 'the stage gives'} only ${fHz(chainBw(s, s.gbw, gMin), 3)}. Use a faster op-amp${n > 1 ? ' or fewer stages' : ''}.`);
-    if (g(Math.log10(gHi)) > 0) return fail(s, `Any gain up to 10⁷ still gives more than ${fHz(s.bw, 3)}: a stage’s bandwidth never falls below the open-loop pole GBW/A_OL = ${fHz(s.gbw / 10 ** (s.a0 / 20), 3)}. Raise the target bandwidth.`);
+    if (g(lgLo) < 0)
+      return fail(s, `The bandwidth you need (${fHz(s.bw, 3)}) is out of reach: even ${s.config === 'noninv' ? 'a follower' : 'the lowest gain'} gives only ${fHz(chainBw(s, s.gbw, gMin), 3)}.`, [
+        BW_GAIN,
+        BW_EQ,
+        `The bandwidth is largest at the lowest gain (${s.config === 'noninv' ? '1 V/V, a follower' : 'a noise gain of 1'}), and with a ${fHz(s.gbw, 3)} gain-bandwidth product${n > 1 ? ` and ${n} stages` : ''} that is ${fHz(chainBw(s, s.gbw, gMin), 3)}.`,
+        `To fix it, use a faster op-amp${n > 1 ? ' or fewer stages' : ''}, or lower the bandwidth you need.`,
+      ]);
+    if (g(Math.log10(gHi)) > 0) {
+      const f1 = s.gbw / 10 ** (s.a0 / 20);
+      return fail(s, `The bandwidth you need (${fHz(s.bw, 3)}) is below the op-amp’s open-loop corner (${fHz(f1, 3)}), so no gain reaches it.`, [
+        'Without feedback the op-amp’s gain is flat up to its open-loop corner and then falls. Feedback can only widen the bandwidth beyond that corner, never narrow it:',
+        { eq: `f₁ = GBW / A_OL = ${fHz(s.gbw, 3)} / ${(10 ** (s.a0 / 20)).toPrecision(3)} = ${fHz(f1, 3)}` },
+        `Even a gain of 10⁷ per stage leaves more than ${fHz(s.bw, 3)}.`,
+        'To fix it, ask for a wider bandwidth, or limit it with an RC low-pass filter or a capacitor across the feedback resistor.',
+      ]);
+    }
     s.gain = 10 ** brent(g, lgLo, Math.log10(gHi), 1e-14);
   }
   const amp = ampOf(s.gbw, s.a0, s.pm);
@@ -372,7 +408,7 @@ function sync(s: BwState): void {
 
 export const def: CalcDef<BwState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Voltage-feedback op-amp with a dominant pole f₁ = GBW/A_OL and an optional second pole set from the data-sheet unity-gain phase margin; closed-loop second-order response at noise gain NG (|G| non-inverting, |G|+1 inverting), exact −3 dB bandwidth of one or n identical stages, phase margin, peaking, overshoot and step response (Franco, Design with Op Amps 4e ch. 6 and 8; Sedra & Smith 7e §11.10); full-power bandwidth SR/(2πV_pk). GBW and gain solves invert the same forward model with Brent’s method.',
   fields,

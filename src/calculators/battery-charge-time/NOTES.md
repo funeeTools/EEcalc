@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `power/battery-charge-time` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-battery-charge-time.test.ts`
+**Id:** `power/battery-charge-time` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-battery-charge-time.test.ts`
 
 ## Purpose and scope
 Time to charge a battery to full (charger termination) or to a target SoC: CC/CV for Li-ion and LiFePO₄,
@@ -52,6 +52,8 @@ temperature windows, −ΔV detection, pulse/fast-charge algorithms, cell balanc
 - Review 1: lead-acid stored energy used OCV up to 2.45 V/cell (~10 % high): stored OCV now ends at 2.13 V/cell.
 - Review 1: theory `\;` lost its backslash; IEC 61951-2 wording corrected (16 h rated = η 62.5 %; preset 70 % → 14.3 h).
 - Kept harness flags: roundtrip on the CV-limited flat stretch (smallest I / largest C returned); "under a second" / "stops at 7 %" after a chemistry or target switch only with extreme typed values (C ≈ 0.1 mAh at 1.75 A, τ ≈ 100 h).
+- 2026-11-28: cTerm = 0 (below the field minimum, reachable through the API) → "The charge would take Infinity years" → input check with a reason.
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: CC/CV, lead-acid 3-stage and NiMH/NiCd charge time with charger losses; solve time, current or capacity.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: a termination current of 0 (API) gave "The charge would take Infinity years", now an input error.

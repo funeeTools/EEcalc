@@ -284,3 +284,36 @@ describe('clock jitter — mode-switch regressions', () => {
     expect(runCompute(def as any, st).ok).toBe(true);
   });
 });
+
+describe('clock jitter — error messages (§5b)', () => {
+  it('every failure path has an exact short message and an explanation', () => {
+    const t = (name: string, kind: 'rj' | 'dj', value: number, count = 1) => ({ name, kind, value, count });
+    const cases: [Partial<JitterState>, string][] = [
+      [{ solveFor: 'x' as any }, 'Unknown solve-for choice "x".'],
+      [{ mode: 'budget', solveFor: 'rj' }, 'With a budget of sources the random jitter comes from the list, so it cannot be solved for.'],
+      [{ tsu: -1e-12 }, 'Setup time cannot be negative.'],
+      [{ th: -1e-12 }, 'Hold time cannot be negative.'],
+      [{ fin: 0 }, 'ADC input frequency must be more than 0.'],
+      [{ rate: 0 }, 'Data rate must be more than 0.'],
+      [{ mode: 'budget', terms: [] }, 'There are no jitter sources in the list.'],
+      [{ mode: 'budget', terms: [t('a', 'rj', -1e-12)] }, 'Source 1 jitter cannot be negative.'],
+      [{ mode: 'budget', terms: [t('a', 'rj', 1e-12, 1.5)] }, 'Source 1 stages must be a whole number of 1 or more (not 1.5).'],
+      [{ mode: 'budget', terms: [t('a', 'dj', 1e-12)] }, 'The list has no random jitter source.'],
+      [{ mode: 'direct', rj: 0 }, 'Random jitter must be more than 0.'],
+      [{ mode: 'direct', dj: -1e-12 }, 'Deterministic jitter cannot be negative.'],
+      [{ rho: 0.7 as any }, 'Transition density must be 1 or 0.5.'],
+      [{ ber: 0.6 }, 'Bit error ratio (0.6) must be more than 0 and less than 0.5.'],
+      [{ mode: 'direct', solveFor: 'rj', tj: 0 }, 'Total jitter must be more than 0.'],
+      [{ mode: 'direct', solveFor: 'ber', dj: 100e-12, tj: 50e-12 }, 'The total jitter (50 ps) must be more than the deterministic jitter (100 ps).'],
+      [{ mode: 'direct', solveFor: 'rj', dj: 100e-12, tj: 50e-12 }, 'The total jitter (50 ps) must be more than the deterministic jitter (100 ps) to leave room for random jitter.'],
+      [{ mode: 'direct', solveFor: 'dj', rj: 10e-12, tj: 50e-12 }, 'The random jitter alone (140.7 ps peak-to-peak at this bit error ratio) is more than the total jitter (50 ps).'],
+      [{ mode: 'direct', rate: 1e12, solveFor: 'rate', rj: 1e-16, dj: 0, tsu: 0, th: 0 }, 'The maximum data rate would be 710.8 Tb/s, outside the range this calculator accepts (1 b/s to 1 Tb/s).'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    }
+  });
+});

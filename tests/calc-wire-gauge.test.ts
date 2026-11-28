@@ -117,6 +117,27 @@ describe('wire-gauge: validity warnings', () => {
   it('no size meets the limit → error that says so', () => {
     expect(run({ solveFor: 'size', given: 'awg', current: 1000, len: 1000, dropPct: 1 }).error).toMatch(/Even 4\/0/);
     expect(run({ solveFor: 'size', given: 'mm2', current: 1000, len: 1000, dropPct: 1 }).error).toMatch(/Even 300 mm²/);
+    const cases: [Partial<WireState>, string | RegExp][] = [
+      [{ solveFor: 'size', given: 'awg', current: 1000, len: 1000, dropPct: 1 }, /^Even 4\/0 AWG, the largest gauge, drops .+ % here, more than the voltage drop limit \(1 %\)\.$/],
+      [{ solveFor: 'size', given: 'mm2', current: 1000, len: 1000, dropPct: 1 }, /^Even 300 mm², the largest standard size, drops .+ % here, more than the voltage drop limit \(1 %\)\.$/],
+      [{ solveFor: 'size', given: 'd', current: 1e5, len: 1e6, dropPct: 1 }, /^The voltage drop limit needs a conductor .+ across, thicker than this page accepts \(84 mm\)\.$/],
+      [{ solveFor: 'size', given: 'd', current: 1e-6, len: 1e-4, vSupply: 1e6, dropPct: 1 }, /^The voltage drop limit is met even by a wire .+ across, thinner than this page accepts \(.+\)\.$/],
+      [{ solveFor: 'size', dropPct: 0 }, 'Voltage drop must be more than 0 when solving for the size.'],
+      [{ current: 0 }, 'Current must be more than 0.'],
+      [{ vSupply: 0 }, 'Supply voltage must be more than 0.'],
+      [{ len: 0 }, 'One-way length must be more than 0.'],
+      [{ given: 'mm2', area: 0 }, 'Cross-section must be more than 0.'],
+      [{ given: 'd', d: 0 }, 'Diameter must be more than 0.'],
+      [{ temp: -300 }, 'The conductor temperature (−300 °C) is too low for this resistance model.'],
+      [{ len: NaN }, 'One-way length is not a number.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      if (typeof msg === 'string') expect(r.error).toBe(msg);
+      else expect(r.error).toMatch(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    }
   });
 });
 

@@ -67,9 +67,9 @@ describe('regulator dropout — limits and warnings', () => {
     expect(run({ source: 'battery', cells: 1, vout: 3.6, chem: 'Custom' }).warnings.join(' ')).toMatch(/capacity is unusable/);
   });
   it('fixed model cannot solve for load current; impossible targets explain themselves', () => {
-    expect(run({ solveFor: 'iout', model: 'fixed' }).error).toMatch(/fixed dropout/);
-    expect(run({ solveFor: 'vout', vin: 0.3, margin: 0 }).error).toMatch(/no output/);
-    expect(run({ solveFor: 'iout', model: 'points', vdo1: 0.3, i1: 0.1, vdo2: 0.6, i2: 1, vin: 3.4, vinTol: 0, margin: 0 }).error).toMatch(/zero load/);
+    expect(run({ solveFor: 'iout', model: 'fixed' }).error).toBe('A fixed dropout does not depend on the load current, so there is no maximum load to solve for.');
+    expect(run({ solveFor: 'vout', vin: 0.3, margin: 0 }).error).toMatch(/^The lowest input \(285 mV\) is used up by the dropout \(.+\) and the headroom margin \(0 V\), leaving no output\.$/);
+    expect(run({ solveFor: 'iout', model: 'points', vdo1: 0.3, i1: 0.1, vdo2: 0.6, i2: 1, vin: 3.4, vinTol: 0, margin: 0 }).error).toBe('The lowest input leaves 100 mV for the dropout, less than this regulator needs even with no load (267 mV).');
   });
   it('extrapolated two-point model, falling dropout and high dissipation', () => {
     expect(run({ model: 'points', i1: 0.1, i2: 0.2, iout: 1 }).notes.join(' ')).toMatch(/extrapolated/);
@@ -165,12 +165,12 @@ describe('regulator dropout: review regressions', () => {
   it('a margin target below the clamped zero-load dropout is an error, not a wrong current', () => {
     const r = run({ ...pts, solveFor: 'iout', margin: 0.12 });
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/smallest dropout/);
+    expect(r.error).toBe('The lowest input (5 V) is below the output voltage plus the headroom margin (5.02 V), even with no load.');
     const ok = run({ ...pts, solveFor: 'iout', margin: 0.05 });
     expect(res(def.compute({ ...def.defaults(), ...pts, iout: res(ok, 'iout'), solveFor: 'margin' }), 'margin')).toBeCloseTo(0.05, 9);
   });
   it('a falling two-point dropout cannot give a maximum load', () => {
-    expect(run({ ...pts, solveFor: 'iout', vdo1: 0.6, vdo2: 0.2, margin: 0 }).error).toMatch(/does not rise/);
+    expect(run({ ...pts, solveFor: 'iout', vdo1: 0.6, vdo2: 0.2, margin: 0 }).error).toBe('The two dropout points (600 mV at 100 mA, 200 mV at 1 A) give a dropout that does not rise with load.');
   });
   it('a battery that can never supply the regulator says so', () => {
     const r = run({ solveFor: 'vEnd', source: 'battery', cells: 1, vout: 5, margin: 0, chem: 'Li-ion / LiPo (4.2 / 3.7 / 3.0 V)', vFull: 4.2, vNom: 3.7 });
@@ -181,5 +181,30 @@ describe('regulator dropout: review regressions', () => {
     const st = { ...def.defaults(), ...structuredClone(def.examples!.find((e) => e.id === 'liion-3v3')!.state) } as DropState;
     runCompute(def, st);
     expect(st.chem).toBe('Li-ion / LiPo (4.2 / 3.7 / 3.0 V)');
+  });
+});
+
+describe('regulator dropout: every failure has a short message and a Notes explanation', () => {
+  it('messages', () => {
+    const cases: [Partial<DropState>, string][] = [
+      [{ solveFor: 'iout', vin: 100, vinTol: 0 }, 'The dropout does not limit the load here: even 100 A would keep the headroom margin.'],
+      [{ solveFor: 'iout', vdo1: 0, vin: 5, vinTol: 0, margin: 0.5 }, 'The dropout does not limit the load here: even 100 A would keep the headroom margin.'],
+      [{ solveFor: 'vin', margin: -100 }, 'The headroom margin target (−100 V) is so negative that any supply would do.'],
+      [{ solveFor: 'vin', vout: 999, margin: 100 }, 'The supply would have to be 1.16 kV on average, more than this page accepts (1 kV).'],
+      [{ solveFor: 'vout', vin: 1000, vinTol: 0, margin: -500 }, 'The highest output would be 1.5 kV, more than this page accepts (1 kV).'],
+      [{ solveFor: 'vEnd', source: 'battery', margin: -100 }, 'The headroom margin target (−100 V) is so negative that any cell voltage would do.'],
+      [{ solveFor: 'vEnd', source: 'battery', cells: 1, vout: 12 }, 'The cell would have to stay above 13.5 V, more than any battery cell gives.'],
+      [{ ignd: -1 }, 'Ground current cannot be negative.'],
+      [{ i1: 0 }, 'Current I₁ must be more than 0.'],
+      [{ vinTol: 100 }, 'Supply tolerance (100 %) must be between 0 and 100 %.'],
+      [{ source: 'battery', cells: 0 }, 'Cells in series must be 1 or more.'],
+      [{ vout: NaN }, 'Output voltage is not a number.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    }
   });
 });

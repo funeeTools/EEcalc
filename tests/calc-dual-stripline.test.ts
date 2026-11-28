@@ -125,9 +125,10 @@ describe('dual stripline — solve-for', () => {
     const r = runCompute(def, st({ z01: 400 }));
     expect(r.ok).toBe(false);
     expect(r.status?.text).toBe('NO SOLUTION');
-    expect(r.error).toMatch(/No W₁ gives Z₀₁ = 400 Ω \(W₁ = 1 µm … 50 mm gives/);
-    expect(runCompute(def, st({ z02: 400 })).error).toMatch(/No W₂ gives Z₀₂ = 400 Ω/);
-    expect(runCompute(def, st({ solveFor: 'er', z01: 200 })).error).toMatch(/No εr gives Z₀₁/);
+    expect(r.error).toBe('No layer-1 width gives the target layer-1 impedance (400 Ω): the most any layer-1 width gives here is 117.5 Ω.');
+    expect(r.errorDetail?.join(' ')).toMatch(/\(1 µm to 50 mm\)/);
+    expect(runCompute(def, st({ z02: 400 })).error).toMatch(/^No layer-2 width gives the target layer-2 impedance \(400 Ω\)/);
+    expect(runCompute(def, st({ solveFor: 'er', z01: 200 })).error).toMatch(/^No permittivity gives the target layer-1 impedance \(200 Ω\): the most any permittivity gives here is/);
   });
   it('a laminate preset while solving εr returns to analysis (target does not carry over)', () => {
     const s = st({ solveFor: 'er' });
@@ -164,7 +165,7 @@ describe('dual stripline — validity', () => {
       const p = parallelRun(w, 17.5e-6, 0.125e-3, d, 0.125e-3, 4.2);
       if (p.valid) expect(p.kb).toBeGreaterThan(0);
     }
-    expect(run({ solveFor: 'z0', t: 0.3e-3, h1: 0.1e-3 }).error).toMatch(/too thick for the dielectric next to layer 1/);
+    expect(run({ solveFor: 'z0', t: 0.3e-3, h1: 0.1e-3 }).error).toBe('The copper (300 µm) is too thick for the dielectric next to layer 1 (100 µm) in this model.');
     // the parallel-run estimate is flagged for an asymmetric stack
     expect(run({ solveFor: 'z0', h2: 0.2e-3 }).notes.some((n) => /estimate/.test(n))).toBe(true);
   });
@@ -254,5 +255,29 @@ describe('dual stripline — examples', () => {
     const t0 = performance.now();
     for (const ex of def.examples!) def.compute(st(ex.state));
     expect((performance.now() - t0) / def.examples!.length).toBeLessThan(50);
+  });
+});
+
+describe('dual stripline — error messages (style guide §5b)', () => {
+  const err = (p: Partial<DualState>, msg: string) => {
+    const r = run(p);
+    expect(r.ok, msg).toBe(false);
+    expect(r.error).toBe(msg);
+    expect(r.errorDetail?.length, msg).toBeGreaterThan(0);
+  };
+  it('every failure path has a short message and an explanation', () => {
+    err({ solveFor: 'z0', w1: 0 }, 'Layer-1 width must be more than 0.');
+    err({ solveFor: 'z0', w2: NaN }, 'Layer-2 width is not a number.');
+    err({ solveFor: 'z0', h1: 0 }, 'Plane to layer 1 must be more than 0.');
+    err({ solveFor: 'z0', h2: 0 }, 'Layer 2 to plane must be more than 0.');
+    err({ solveFor: 'z0', d: 0 }, 'Layer 1 to layer 2 must be more than 0.');
+    err({ solveFor: 'z0', er: 0.5 }, 'Permittivity (0.5) must be at least 1.');
+    err({ solveFor: 'z0', t: -1e-6 }, 'Copper thickness cannot be negative.');
+    err({ solveFor: 'z0', f: 0 }, 'Frequency must be more than 0.');
+    err({ solveFor: 'w', z01: 0 }, 'Layer-1 impedance must be more than 0.');
+    err({ solveFor: 'h2', z02: 0 }, 'Layer-2 impedance must be more than 0.');
+    err({ solveFor: 'z0', w2: 0.05 }, 'These dimensions give a layer-2 impedance of 346.5 mΩ, less than this page accepts (1 Ω).');
+    err({ solveFor: 'h1', t: 0.5e-3 }, 'The copper (500 µm) is too thick for the dielectric next to layer 2 (125 µm) in this model.');
+    err({ solveFor: 'h2', z02: 1 }, 'No spacing from layer 2 to the plane gives the target layer-2 impedance (1 Ω): the least any spacing from layer 2 to the plane gives here is 12.11 Ω.');
   });
 });

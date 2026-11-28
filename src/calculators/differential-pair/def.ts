@@ -1,7 +1,8 @@
 /** Edge-coupled microstrip differential pair — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import { invert } from '@/core/calc/solve';
-import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, type TableSpec, emptyReport, errorReport } from '@/core/calc/types';
+import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, type TableSpec, InputError, emptyReport, errorReport, failReport } from '@/core/calc/types';
+import { type Detail, WHY_COPPER, WHY_FREQUENCY, inField, nonNegative, outOfField, permittivity, positive, unreachable, whyHeight, whyTarget, whyWidth } from '../controlled-impedance/errors';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_FREQ, U_LEN_PCB, U_THICK } from '@/core/unitsets';
@@ -96,11 +97,6 @@ const fLen = (m: number) => si(m, 'm', 4);
 const fZ = (z: number) => si(z, 'Ω', 4);
 const mil = (m: number) => `${(m / 25.4e-6).toFixed(2)} mil`;
 
-function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
-  return v;
-}
-
 const run1 = (s: DiffPairState) => coupledMicrostrip(s.w, s.s, s.h, s.t, s.er);
 
 function rangeFor(s: DiffPairState, k: Key): { lo: number; hi: number } {
@@ -137,39 +133,63 @@ export function compute(st: DiffPairState): CalcReport {
  *  • roundtrip after H is typed far below W and S (W/H, S/H ≈ 26): outside the Kirschning–Jansen fit (0.1–10,
  *    warned), where Zdiff(S) is no longer monotonic, so another S meets the same Zdiff.
  */
-function fail(msg: string, s: DiffPairState): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
+function fail(e: { msg: string; detail: Detail }, s: DiffPairState, status?: 'OUT OF RANGE'): CalcReport {
+  return failReport(ID, e.msg, e.detail, { solveFor: s.solveFor, status });
 }
+
+/** The unknown in an unreachable-target message ("No … gives the target"). */
+const NAME: Record<Key, string> = { w: 'trace width', s: 'edge gap', h: 'dielectric height' };
+const CAP = 'The differential impedance is set by the capacitance of each trace to the plane and to the other trace: the more capacitance per unit length, the lower the impedance.';
+const HOW: Record<Key, string> = {
+  w: 'Wider traces have more capacitance, so the differential impedance falls as the traces widen.',
+  s: 'A wider gap lowers the capacitance between the traces, so the differential impedance rises with the gap, towards twice the impedance of one trace on its own, which it cannot exceed.',
+  h: 'A thicker dielectric moves the plane away, so the differential impedance rises with the dielectric height.',
+};
+const UP: Record<Key, string> = {
+  w: 'use a wider edge gap or a thicker dielectric, or lower the target.',
+  s: 'use narrower traces or a thicker dielectric (the gap alone cannot lift the pair above twice the single-trace impedance), or lower the target.',
+  h: 'use narrower traces or a wider edge gap, or lower the target.',
+};
+const DOWN: Record<Key, string> = {
+  w: 'use a narrower edge gap or a thinner dielectric, or raise the target.',
+  s: 'use wider traces or a thinner dielectric, or raise the target.',
+  h: 'use wider traces or a narrower edge gap, or raise the target.',
+};
+const FIT = `The coupled-microstrip model (Kirschning–Jansen) is a curve fit to field-solver results for widths and gaps of 0.1 to 10 times the dielectric height. This page accepts twice beyond that each way, ${U_MIN} to ${U_MAX} times; further out the fit means nothing.`;
 
 function run(st: DiffPairState): CalcReport {
   const s: DiffPairState = { ...st };
   const k = s.solveFor;
-  for (const key of ['w', 's', 'h'] as const) if (key !== k && !(finite(LABEL[key], s[key]) > 0)) throw new Error(`${LABEL[key]} must be > 0.`);
-  if (!(finite('εr', s.er) >= 1)) throw new Error('εr must be ≥ 1.');
-  if (!(finite('Copper thickness', s.t) >= 0)) throw new Error('Copper thickness must be ≥ 0.');
-  if (!(finite('Frequency', s.f) > 0)) throw new Error('Frequency must be > 0.');
-  if (k !== 'zdiff' && !(finite('Target Zdiff', s.zdiff) > 0)) throw new Error('Target Zdiff must be > 0.');
+  if (k !== 'w') positive('Trace width', s.w, whyWidth());
+  if (k !== 's') positive('Edge gap', s.s, 'The edge gap is the copper-free space between the two traces of the pair. With none, the traces would touch and short together.');
+  if (k !== 'h') positive('Dielectric height', s.h, whyHeight('dielectric height'));
+  permittivity('Permittivity', s.er);
+  nonNegative('Copper thickness', s.t, WHY_COPPER);
+  positive('Frequency', s.f, WHY_FREQUENCY);
+  if (k !== 'zdiff') positive('Differential impedance', s.zdiff, whyTarget('differential impedance'));
   const ratio = (key: 'w' | 's', v: number) => {
-    if (v / s.h > U_MAX || v / s.h < U_MIN) throw new Error(`${LABEL[key]}/H = ${(v / s.h).toPrecision(3)} is outside ${U_MIN}–${U_MAX}: far outside the coupled-microstrip model (fitted for 0.1–10). Check the units.`);
+    const u = v / s.h;
+    if (u > U_MAX || u < U_MIN) {
+      const name = key === 'w' ? 'trace width' : 'edge gap';
+      throw new InputError(
+        u > U_MAX ? `The ${name} (${fLen(v)}) is more than ${U_MAX} times the dielectric height (${fLen(s.h)}), outside this model.` : `The ${name} (${fLen(v)}) is less than ${U_MIN} times the dielectric height (${fLen(s.h)}), outside this model.`,
+        [FIT, { eq: `${key === 'w' ? 'W' : 'S'} / H = ${fLen(v)} / ${fLen(s.h)} = ${u.toPrecision(3)}` }, `A ratio this far out usually means a unit slip (mm typed as mil, say). Otherwise use a ${name} between ${fLen(U_MIN * s.h)} and ${fLen(U_MAX * s.h)}, or a 2-D field solver.`],
+      );
+    }
   };
   if (k !== 'h') for (const key of ['w', 's'] as const) if (key !== k) ratio(key, s[key]);
 
   if (k !== 'zdiff') {
     const r = solveKey(s, k, s.zdiff);
     if (!r.ok) {
-      const span = Number.isFinite(r.zLo) && Number.isFinite(r.zHi) ? ` (${SYM[k]} = ${fLen(r.lo)} … ${fLen(r.hi)} gives ${fZ(Math.min(r.zLo, r.zHi))} … ${fZ(Math.max(r.zLo, r.zHi))})` : '';
-      const lever: Record<Key, string> = {
-        w: 'Zdiff falls as the traces widen: change S, H or the target.',
-        s: 'Zdiff rises with the gap towards 2·Z₀ of a single trace and cannot exceed it: widen H or narrow the traces.',
-        h: 'Zdiff rises with the dielectric height: change W or S.',
-      };
-      return fail(`No ${SYM[k]} gives Zdiff = ${fZ(s.zdiff)}${span}. ${lever[k]}`, s);
+      const between = !(r.hi > r.lo) ? `To fix it, bring the trace width and the edge gap closer together: the model needs both within ${U_MIN}–${U_MAX} times the same dielectric height.` : undefined;
+      return fail(unreachable({ name: NAME[k], what: 'differential impedance', target: s.zdiff, lo: fLen(r.lo), hi: fLen(r.hi), zA: r.zLo, zB: r.zHi, how: [`${CAP} ${HOW[k]}`, ...(r.lo > DIM_MIN * 1.01 || r.hi < DIM_MAX * 0.99 ? [FIT] : [])], up: UP[k], down: DOWN[k], between }), s);
     }
     s[k] = r.x;
   }
   const o = run1(s);
   if (k === 'zdiff') {
-    if (!(o.zdiff >= 1 && o.zdiff <= 1000)) return fail(`Zdiff = ${fZ(o.zdiff)} is outside 1–1000 Ω, the range of the impedance field: check the dimensions and units.`, s);
+    if (!inField(o.zdiff, 1, 1000)) return fail(outOfField(o.zdiff, 1, 1000, 'differential impedance'), s, 'OUT OF RANGE');
     s.zdiff = o.zdiff;
   }
   return report(s, o);
@@ -313,7 +333,7 @@ function targetsTable(s: DiffPairState): TableSpec {
 
 export const def: CalcDef<DiffPairState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Kirschning & Jansen (1984) static even/odd-mode impedances and permittivities of coupled microstrip, with Jansen’s (1978) finite-thickness correction applied to the air and dielectric capacitances; single line by Hammerstad–Jensen. Zdiff = 2Z₀ₒ, Zcm = Z₀ₑ/2. Checked against a 2-D field solution. Solve-for uses bracketed Brent root finding on Zdiff(x).',
   fields,

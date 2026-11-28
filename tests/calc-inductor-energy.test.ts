@@ -176,3 +176,29 @@ describe('inductor-energy: examples', () => {
     expect(t.rowTones).toEqual(['pass', 'pass', 'fail', 'fail']);
   });
 });
+
+describe('inductor energy — errors (style guide §5b)', () => {
+  const cases: [Partial<IndState>, string][] = [
+    [{ solveFor: 'l', target: 'time', i: 300, t: 1e-6 }, 'The peak current (300 A) is more than this voltage and series resistance can ever drive (240 A).'],
+    [{ solveFor: 'l', target: 'energy', e: 0 }, 'Stored energy must be more than 0 when it is the target.'],
+    [{ solveFor: 'v', t: 0 }, 'Time to reach I must be more than 0 when it is the target.'],
+    [{ r: -1 }, 'Series resistance cannot be negative.'],
+    [{ l: 0 }, 'Inductance must be more than 0.'],
+    [{ i: 0 }, 'Peak current must be more than 0.'],
+    [{ v: 0 }, 'Applied voltage must be more than 0.'],
+    [{ v: Number.NaN }, 'Applied voltage is not a number.'],
+    [{ vClamp: 0 }, 'Turn-off clamp voltage must be more than 0.'],
+    [{ vClamp: 24, rOff: -1 }, 'Decay-loop resistance cannot be negative.'],
+    [{ iSat: 0 }, 'Saturation current must be more than 0.'],
+  ];
+  for (const [p, msg] of cases)
+    it(msg, () => {
+      const r = run(p);
+      expect(r.ok).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    });
+  it('I_sat = 0 is an error, not an infinite saturation margin (regression)', () => {
+    expect(run({ iSat: 0 }).results).toEqual([]);
+  });
+});

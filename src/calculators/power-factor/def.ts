@@ -1,6 +1,7 @@
 /** Power factor and capacitor correction — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem } from '@/core/calc/types';
+import { InputError, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_CAP, withDefault } from '@/core/unitsets';
@@ -91,7 +92,7 @@ const fields: FieldSpec[] = [
       loadField('p', 'P', 'Real power', 'W', 's', 'Active power drawn by the load (total of three phases).'),
       loadField('s', 'S', 'Apparent power', 'VA', 'p', 'Total apparent power V·I (×√3 for three-phase), including the distortion power when THD > 0.'),
       loadField('i', 'I', 'Line current (rms)', 'A', 'p', 'True rms line current, fundamental plus harmonics.'),
-      { kind: 'number', key: 'pfd', symbol: 'cos θ_1', label: 'Displacement PF', min: 0.01, max: 1, help: 'cos θ₁: the cosine of the angle between the fundamental voltage and current. Equals the power factor for a sinusoidal current (THD = 0). This is what a capacitor corrects.' },
+      { kind: 'number', key: 'pfd', symbol: 'cos θ_1', label: 'Displacement PF', min: 0.01, max: 1, limitNote: 'A power factor is the cosine of the angle between voltage and current, so it lies between 0 and 1.', help: 'cos θ₁: the cosine of the angle between the fundamental voltage and current. Equals the power factor for a sinusoidal current (THD = 0). This is what a capacitor corrects.' },
       { kind: 'select', key: 'loadSide', label: 'Load PF is', options: SIDE_OPTS, visible: (s) => s.pfd < 1 },
       { kind: 'number', key: 'thdPct', symbol: 'THD_I', label: 'Current THD', suffix: '%', min: 0, max: 500, help: 'Total harmonic distortion of the load current, I_H/I₁. 0 for a linear load (motor, ballast); 80–150 % for a rectifier with a capacitor input and no PFC.' },
     ],
@@ -101,7 +102,7 @@ const fields: FieldSpec[] = [
     title: 'Correction capacitor',
     fields: [
       // min 0: an analysis of a huge overcorrection can approach 0; typing 0 while solving C is a typed error.
-      { kind: 'number', key: 'pfTarget', symbol: 'cos θ_2', label: 'Target PF', min: 0, max: 1, solvable: true, help: 'Displacement PF after correction. 0.95 lagging is the usual utility target; correcting to exactly 1 costs disproportionately more capacitance and risks leading PF at light load.' },
+      { kind: 'number', key: 'pfTarget', symbol: 'cos θ_2', label: 'Target PF', min: 0, max: 1, limitNote: 'A power factor is the cosine of the angle between voltage and current, so it lies between 0 and 1.', solvable: true, help: 'Displacement PF after correction. 0.95 lagging is the usual utility target; correcting to exactly 1 costs disproportionately more capacitance and risks leading PF at light load.' },
       { kind: 'select', key: 'targetSide', label: 'Target PF is', options: SIDE_OPTS, visible: (s) => s.solveFor === 'c' && s.pfTarget < 1 },
       { kind: 'number', key: 'c', symbol: 'C', label: 'Capacitance (each)', units: U_CAP_U, unitKey: 'cUnit', min: 0, max: 1, solvable: true, help: 'Capacitance of each unit: one capacitor for single-phase, each of the three for a three-phase bank.' },
       { kind: 'select', key: 'conn', label: 'Bank connection', options: [{ value: 'delta', label: 'Delta (each C across V_L)' }, { value: 'wye', label: 'Wye (each C across V_L/√3)' }], visible: (s) => s.phase === 'three' },
@@ -121,26 +122,38 @@ export function loadOf(s: PfState): Load {
   return loadFrom(s.loadBy, val, s.pfd, s.pfd >= 1 ? 'lag' : s.loadSide, s.thdPct / 100, s.v, s.phase);
 }
 
+const ID = 'power/power-factor';
+const NAME: Record<string, string> = { v: 'Voltage', f: 'Frequency', p: 'Real power', s: 'Apparent power', i: 'Line current', pfd: 'Displacement PF', thdPct: 'Current THD', pfTarget: 'Target PF', c: 'Capacitance', ssc: 'Supply fault level' };
+const PF_IS = 'The power factor is the cosine of the angle between the voltage and the current: 1 when they are in step (a resistive load), smaller the further the current lags or leads. It is always between 0 and 1.';
+
 function validate(st: PfState) {
   const num = ['v', 'f', 'p', 's', 'i', 'pfd', 'thdPct', 'pfTarget', 'c', 'ssc'] as const;
-  for (const k of num) if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new Error(`${k} must be a finite number.`);
-  if (!(st.v > 0)) throw new Error('Voltage must be > 0.');
-  if (!(st.f > 0)) throw new Error('Frequency must be > 0.');
+  for (const k of num) if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new InputError(`${NAME[k]} is not a number.`, [`${NAME[k]} needs a finite number, such as 230, 0.95 or 1k.`]);
+  if (!(st.v > 0)) throw new InputError('Voltage must be more than 0.', ['The capacitor’s reactive power is set by the voltage across it (Q = ω × C × V²); with no voltage it corrects nothing.']);
+  if (!(st.f > 0)) throw new InputError('Frequency must be more than 0.', ['A capacitor passes no current at DC, so power-factor correction needs an AC supply: 50 or 60 Hz mains, 400 Hz on aircraft.']);
   const given = st.loadBy === 'p' ? st.p : st.loadBy === 's' ? st.s : st.i;
-  if (!(given > 0)) throw new Error(`${st.loadBy === 'p' ? 'Real power' : st.loadBy === 's' ? 'Apparent power' : 'Line current'} must be > 0.`);
-  if (!(st.pfd > 0 && st.pfd <= 1)) throw new Error('Displacement PF must be in (0, 1].');
-  if (st.thdPct < 0) throw new Error('THD must be ≥ 0.');
-  if (st.solveFor === 'c' && !(st.pfTarget > 0 && st.pfTarget <= 1)) throw new Error('Target PF must be in (0, 1].');
-  if (st.solveFor === 'pfTarget' && !(st.c >= 0)) throw new Error('Capacitance must be ≥ 0.');
-  if (st.ssc < 0) throw new Error('Fault level must be ≥ 0 (0 = skip).');
+  if (!(given > 0)) throw new InputError(`${NAME[st.loadBy]} must be more than 0.`, ['The load sets how much reactive power the capacitors must supply; with no load there is nothing to correct.']);
+  if (!(st.pfd > 0 && st.pfd <= 1)) throw new InputError(`Displacement PF (${+st.pfd.toPrecision(4)}) must be more than 0 and at most 1.`, [PF_IS, 'At 0 the load would draw only reactive current and no real power at all. Typical motors run at 0.7–0.9.']);
+  if (st.thdPct < 0) throw new InputError('Current THD cannot be negative.', ['THD is the size of the harmonic currents relative to the fundamental: 0 % for a linear load such as a motor, 30–150 % for rectifier loads.']);
+  if (st.solveFor === 'c' && !(st.pfTarget > 0 && st.pfTarget <= 1)) throw new InputError(`Target PF (${+st.pfTarget.toPrecision(4)}) must be more than 0 and at most 1.`, [PF_IS, 'Utilities usually ask for 0.95 lagging or better.']);
+  if (st.solveFor === 'pfTarget' && !(st.c >= 0)) throw new InputError('Capacitance cannot be negative.', ['Enter the capacitance of each unit in the bank, or 0 for no correction.']);
+  if (st.ssc < 0) throw new InputError('Supply fault level cannot be negative.', ['The fault level (short-circuit power) of the supply is used for the resonance check. Enter 0 to skip it.']);
 }
 
 export function compute(st: PfState): CalcReport {
+  try {
+    return run(st);
+  } catch (err) {
+    return errorReport(ID, err);
+  }
+}
+
+function run(st: PfState): CalcReport {
   validate(st);
   const s: PfState = { ...st };
   const warnings: string[] = [];
   const notes: string[] = [];
-  const report: CalcReport = { calc: 'power/power-factor', ok: true, solveFor: s.solveFor, results: [], graphs: [], tables: [], warnings, notes };
+  const report: CalcReport = { calc: ID, ok: true, solveFor: s.solveFor, results: [], graphs: [], tables: [], warnings, notes };
   const load = loadOf(s);
   const conn: BankConn = s.phase === 'three' ? s.conn : 'delta';
 
@@ -154,12 +167,13 @@ export function compute(st: PfState): CalcReport {
     const sideT: Side = s.pfTarget >= 1 ? 'lag' : s.targetSide;
     qcNeed = qcFor(load, s.pfTarget, sideT);
     const c = qcNeed > 0 ? cFor(qcNeed, s.v, s.f, s.phase, conn) : 0;
-    if (c > RANGE_C.hi) {
-      report.status = { text: 'NO SOLUTION', tone: 'fail' };
-      warnings.push(`This correction needs C = ${si(c, 'F', 3)} per unit, above 1 F. Check the voltage and power, or use a higher-voltage bank (C scales with 1/V²).`);
-      report.results.push({ key: 'c', label: 'Capacitance (each)', value: null, display: '—', primary: true, solved: true });
-      return report;
-    }
+    if (c > RANGE_C.hi)
+      return failReport(ID, `This correction needs ${si(c, 'F', 3)} per capacitor, more than the largest value this calculator accepts (1 F).`, [
+        'The capacitors must supply the reactive power the load draws, less what the target still allows. A capacitor’s reactive power grows with the square of the voltage across it:',
+        { eq: 'Q_C = 2π × f × C × V_C²   (for each capacitor, V_C the voltage across it)' },
+        `Here the capacitors must supply ${si(qcNeed, 'var', 3)} at ${si(s.v, 'V', 3)} and ${si(s.f, 'Hz', 3)}.`,
+        'A low voltage with a large load needs an enormous capacitor. To fix it, check the voltage and the load for a missing prefix (k, M), or correct on a higher-voltage bus, where the same reactive power needs far less capacitance.',
+      ], { solveFor: 'c' });
     s.c = c;
   }
 
@@ -291,7 +305,7 @@ function graphs(s: PfState, load: Load, o: Correction, cUnity: number, conn: Ban
 
 export const def: CalcDef<PfState> = {
   id: 'power/power-factor',
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'IEEE 1459-2010 power definitions for a sinusoidal supply: P, Q₁, S₁ = √(P² + Q₁²), distortion power D_I = S₁·THD_I, S = √(S₁² + D_I²), true PF = cos θ₁/√(1 + THD_I²). Shunt correction Q_C = Q₁ − P·tan θ₂ and C = Q_C/(k·ω·V²) (k = 1 single-phase or Y bank on V_L, 3 for a Δ bank), as in Alexander & Sadiku; parallel resonance h_r = √(S_sc/Q_C) per IEEE 1531.',
   fields,

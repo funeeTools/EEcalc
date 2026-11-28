@@ -1,7 +1,7 @@
 /** Via voltage drop — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import { brent } from '@/core/calc/solve';
-import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, emptyReport, errorReport } from '@/core/calc/types';
+import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, type ErrorDetailItem, InputError, emptyReport, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_LEN_PCB, U_ROUGH, U_THICK } from '@/core/unitsets';
@@ -62,6 +62,18 @@ export const defaults = (): DropState => ({
 
 const isTarget = (k: DropSolve) => k !== 'v';
 
+/** Plain-English reasons for the input limits: the field's limitNote and the Notes explanation (style guide §5b). */
+const WHY = {
+  i: 'The current is what makes the drop. With no current there is no drop to calculate.',
+  n: 'Vias come in whole numbers, at least one; the most this page counts is 1000.',
+  d: 'The drill is the hole the barrel is plated into; with no hole there is no via. 0.2–0.3 mm is usual for a through via.',
+  t: 'The plating is the copper on the hole wall that carries the current: IPC-6012 asks for 20 µm (Class 1–2) or 25 µm (Class 3).',
+  h: 'The via length is the barrel the current flows through: the board thickness for a through via.',
+  pad: 'The pad is the copper ring the hole is drilled through, so it must be larger than the drill, with an annular ring left on every side (typically 0.1–0.15 mm).',
+  tPad: 'The pad copper is the foil plus plating on the layers the current enters and leaves: 35 µm is 1 oz.',
+  kCu: 'The thermal conductivity of copper is about 390–400 W/m·K, a little lower for plated copper.',
+} as const;
+
 const fields: FieldSpec[] = [
   {
     kind: 'section',
@@ -69,17 +81,17 @@ const fields: FieldSpec[] = [
     note: 'Click ◎ on N, I, d or t to size the vias for a drop limit V.',
     fields: [
       { kind: 'number', key: 'v', symbol: 'V', label: 'Voltage drop', unit: 'V', min: 1e-9, max: 100, solvable: true, solvedWhen: (_s, r) => r.solveFor === 'v', onSolve: (_s, r) => (r.solveFor = 'v'), onUnsolve: (_s, r) => (r.solveFor = 'n'), help: 'Drop across the via array, pad to pad. Becomes the limit when you solve for the via count, the current, the drill or the plating.' },
-      { kind: 'number', key: 'i', symbol: 'I', label: 'Total current', unit: 'A', min: 1e-4, max: 1000, solvable: true, help: 'Current shared by all the vias. Solving gives the most current that keeps the drop at or below V.' },
-      { kind: 'number', key: 'n', symbol: 'N', label: 'Vias in parallel', min: 1, max: N_MAX, integer: true, solvable: true, help: 'Identical vias side by side, each carrying I/N. Solving gives the smallest whole number that meets the drop limit.' },
+      { kind: 'number', key: 'i', symbol: 'I', label: 'Total current', unit: 'A', min: 1e-4, max: 1000, limitNote: WHY.i, solvable: true, help: 'Current shared by all the vias. Solving gives the most current that keeps the drop at or below V.' },
+      { kind: 'number', key: 'n', symbol: 'N', label: 'Vias in parallel', min: 1, max: N_MAX, integer: true, limitNote: WHY.n, solvable: true, help: 'Identical vias side by side, each carrying I/N. Solving gives the smallest whole number that meets the drop limit.' },
     ],
   },
   {
     kind: 'section',
     title: 'Via',
     fields: [
-      { kind: 'number', key: 'd', symbol: 'd', label: 'Drill diameter', units: U_LEN_PCB, unitKey: 'dUnit', min: 50e-6, max: 6e-3, solvable: true, help: 'Drilled hole: the outside of the plating.' },
-      { kind: 'number', key: 't', symbol: 't', label: 'Plating thickness', units: U_ROUGH, unitKey: 'tUnit', min: 1e-6, max: 150e-6, solvable: true, visible: (_s, r) => r.fill !== 'cu', help: 'Copper on the hole wall. IPC-6012 minimum average: 20 µm (Class 1 and 2), 25 µm (Class 3).' },
-      { kind: 'number', key: 'h', symbol: 'h', label: 'Via length', units: U_LEN_PCB, unitKey: 'hUnit', min: 25e-6, max: 10e-3, help: 'Length of barrel the current flows through: the board thickness for a through via, the layer span for a blind or buried one.' },
+      { kind: 'number', key: 'd', symbol: 'd', label: 'Drill diameter', units: U_LEN_PCB, unitKey: 'dUnit', min: 50e-6, max: 6e-3, limitNote: WHY.d, solvable: true, help: 'Drilled hole: the outside of the plating.' },
+      { kind: 'number', key: 't', symbol: 't', label: 'Plating thickness', units: U_ROUGH, unitKey: 'tUnit', min: 1e-6, max: 150e-6, limitNote: WHY.t, solvable: true, visible: (_s, r) => r.fill !== 'cu', help: 'Copper on the hole wall. IPC-6012 minimum average: 20 µm (Class 1 and 2), 25 µm (Class 3).' },
+      { kind: 'number', key: 'h', symbol: 'h', label: 'Via length', units: U_LEN_PCB, unitKey: 'hUnit', min: 25e-6, max: 10e-3, limitNote: WHY.h, help: 'Length of barrel the current flows through: the board thickness for a through via, the layer span for a blind or buried one.' },
       {
         kind: 'select',
         key: 'fill',
@@ -105,17 +117,17 @@ const fields: FieldSpec[] = [
     fields: [
       // switching the pads on with a pad no larger than the drill (possible while they were off) widens it to 2·d
       { kind: 'toggle', key: 'pads', label: 'Pad spreading', on: 'Include (top + bottom)', off: 'Barrel only', apply: (v, _s, r) => { if (v && !(r.pad > r.d)) r.pad = Math.min(20e-3, 2 * r.d); }, help: 'Adds the radial resistance of the pad at each end, from the drill edge out to the pad edge where the pour or plane takes over.' },
-      { kind: 'number', key: 'pad', symbol: 'D_pad', label: 'Pad diameter', units: U_LEN_PCB, unitKey: 'padUnit', min: 0.1e-3, max: 20e-3, help: 'Land around the hole on the layers the current enters and leaves.' },
-      { kind: 'number', key: 'tPad', symbol: 't_pad', label: 'Pad copper', units: U_THICK, unitKey: 'tPadUnit', min: 5e-6, max: 210e-6, visible: (_s, r) => !!r.pads, help: 'Copper thickness of the pads: base foil plus plating on outer layers (35 µm = 1 oz).' },
+      { kind: 'number', key: 'pad', symbol: 'D_pad', label: 'Pad diameter', units: U_LEN_PCB, unitKey: 'padUnit', min: 0.1e-3, max: 20e-3, limitNote: WHY.pad, help: 'Land around the hole on the layers the current enters and leaves.' },
+      { kind: 'number', key: 'tPad', symbol: 't_pad', label: 'Pad copper', units: U_THICK, unitKey: 'tPadUnit', min: 5e-6, max: 210e-6, limitNote: WHY.tPad, visible: (_s, r) => !!r.pads, help: 'Copper thickness of the pads: base foil plus plating on outer layers (35 µm = 1 oz).' },
     ],
   },
   {
     kind: 'section',
     title: 'Temperature',
     fields: [
-      { kind: 'number', key: 'tOp', symbol: 'T_op', label: 'Board temperature', suffix: '°C', min: -60, max: 200, help: 'Temperature of the board and the pads at each end of the via. Copper resistivity rises 0.393 %/K above 20 °C.' },
+      { kind: 'number', key: 'tOp', symbol: 'T_op', label: 'Board temperature', suffix: '°C', min: -60, max: 200, limitNote: 'Copper resistivity follows a straight-line law that is good from about −50 °C up; above about 200 °C FR-4 boards delaminate.', help: 'Temperature of the board and the pads at each end of the via. Copper resistivity rises 0.393 %/K above 20 °C.' },
       { kind: 'select', key: 'heat', label: 'Barrel temperature', options: [{ value: 'self', label: 'T_op + self-heating' }, { value: 'fixed', label: 'T_op only' }], help: 'Self-heating evaluates the barrel at its mean temperature: T_op plus the rise from its own I²R, conducted out to both pads.' },
-      { kind: 'number', key: 'kCu', symbol: 'k_Cu', label: 'Copper conductivity', suffix: 'W/m·K', min: 50, max: 420, help: 'Thermal conductivity of the plated copper (pure copper ≈ 390–400 W/m·K, electroplated a little lower).' },
+      { kind: 'number', key: 'kCu', symbol: 'k_Cu', label: 'Copper conductivity', suffix: 'W/m·K', min: 50, max: 420, limitNote: WHY.kCu, help: 'Thermal conductivity of the plated copper (pure copper ≈ 390–400 W/m·K, electroplated a little lower).' },
     ],
   },
 ];
@@ -124,15 +136,22 @@ const fLen = (m: number) => si(m, 'm', 4);
 const fV = (v: number) => si(v, 'V', 4);
 const fR = (r: number) => si(r, 'Ω', 4);
 
-function num(name: string, v: unknown, positive = true): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
-  if (positive && !(v > 0)) throw new Error(`${name} must be > 0.`);
+function num(name: string, v: unknown, why?: string): number {
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 2, 0.3m or 25u.`]);
+  if (why != null && !(v > 0)) throw new InputError(`${name} must be more than 0.`, [why]);
   return v;
 }
 
-function fail(msg: string, s: DropState): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
+function fail(msg: string, detail: ErrorDetailItem[], s: DropState, status?: 'OUT OF RANGE'): CalcReport {
+  return failReport(ID, msg, detail, { solveFor: s.solveFor, status });
 }
+
+const fI = (i: number) => si(i, 'A', 4);
+const DROP = 'Each via is a short copper tube; the vias share the current, so their resistances combine in parallel:';
+const DROP_EQ = { eq: 'V = I × (R_barrel + 2 R_pad) / N,   R_barrel = ρ × h / (π × t × (d − t))' };
+const RUNAWAY = 'Each barrel heats itself by I²R and loses that heat only by conduction along its length into the pads. Copper resistance rises as it warms, so above a certain current the heating grows faster than the barrel can conduct it away and the temperature never settles (thermal runaway):';
+const RUNAWAY_EQ = { eq: 'I_runaway = N × A × (π / h) × √(k_Cu / (ρ₂₀ × α))' };
+const FILLS_HOLE = 'The plating grows inward from the hole wall on every side, so the hole left inside is the drill minus twice the plating. Plating of half the drill or more would close the hole completely.';
 
 export const input = (s: DropState): DropInput => ({ i: s.i, n: s.n, d: s.d, t: s.t, h: s.h, fill: s.fill, pads: s.pads, pad: s.pad, tPad: s.tPad, tOp: s.tOp, selfHeat: s.heat === 'self', kCu: s.kCu });
 
@@ -177,23 +196,23 @@ export function compute(st: DropState): CalcReport {
 function run(st: DropState): CalcReport {
   const s: DropState = { ...st };
   const k = s.solveFor;
-  if (!['v', 'n', 'i', 'd', 't'].includes(k)) throw new Error('solveFor must be v, n, i, d or t.');
-  if (!['none', 'resin', 'cu'].includes(s.fill)) throw new Error('Fill must be none, resin or cu.');
-  if (s.heat !== 'self' && s.heat !== 'fixed') throw new Error('Barrel temperature must be self or fixed.');
-  if (k !== 'i') num('Current', s.i);
+  if (!['v', 'n', 'i', 'd', 't'].includes(k)) throw new InputError(`Unknown solve-for choice "${String(k)}".`, ['Click ◎ beside the voltage drop, the current, the via count, the drill or the plating to choose what to solve for.']);
+  if (!['none', 'resin', 'cu'].includes(s.fill)) throw new InputError(`Unknown via fill "${String(s.fill)}".`, ['Choose one of the fills in the Via fill box.']);
+  if (s.heat !== 'self' && s.heat !== 'fixed') throw new InputError(`Unknown barrel temperature choice "${String(s.heat)}".`, ['Choose self-heated or fixed in the Barrel temperature box.']);
+  if (k !== 'i') num('Total current', s.i, WHY.i);
   if (k !== 'n') {
-    num('Number of vias', s.n);
+    num('Vias in parallel', s.n, WHY.n);
     s.n = Math.max(1, Math.round(s.n));
   }
-  if (k !== 'd') num('Drill diameter', s.d);
-  if (k !== 't' && s.fill !== 'cu') num('Plating thickness', s.t);
-  num('Via length', s.h);
-  num('Pad diameter', s.pad);
-  if (s.pads) num('Pad copper thickness', s.tPad);
-  num('Board temperature', s.tOp, false);
-  if (s.tOp < -200) throw new Error('Board temperature must be above −200 °C.');
-  num('Copper conductivity', s.kCu);
-  if (isTarget(k)) num('Voltage drop limit', s.v);
+  if (k !== 'd') num('Drill diameter', s.d, WHY.d);
+  if (k !== 't' && s.fill !== 'cu') num('Plating thickness', s.t, WHY.t);
+  num('Via length', s.h, WHY.h);
+  num('Pad diameter', s.pad, WHY.pad);
+  if (s.pads) num('Pad copper', s.tPad, WHY.tPad);
+  num('Board temperature', s.tOp);
+  if (s.tOp < -200) throw new InputError(`Board temperature (${+s.tOp.toPrecision(4)} °C) must be above −200 °C.`, ['The copper resistivity is worked out with a straight-line temperature law, which reaches zero near −234 °C, a resistivity no real copper has. The law is good only down to about −50 °C; this page accepts −60 °C.']);
+  num('Copper conductivity', s.kCu, WHY.kCu);
+  if (isTarget(k)) num('Voltage drop', s.v, 'The voltage drop is the limit the vias are sized for. Every real via drops some voltage, so 0 V cannot be met: enter the largest drop you can accept.');
   const self = s.heat === 'self';
   const plated = s.fill !== 'cu';
 
@@ -209,7 +228,14 @@ function run(st: DropState): CalcReport {
         break;
       }
     }
-    if (!n) return fail(`Even ${N_MAX} vias drop ${fV(dropWith(s, { n: N_MAX }))} at ${si(s.i, 'A', 4)}, above the ${fV(s.v)} limit. Use a larger drill, thicker plating, copper fill, or a shorter path.`, s);
+    if (!n) {
+      const vMax = dropWith(s, { n: N_MAX });
+      if (vMax >= 1e30) {
+        const iRun = runawayCurrent({ ...input(s), n: N_MAX });
+        return fail(`Even ${N_MAX} vias cannot carry the total current (${fI(s.i)}) without thermal runaway.`, [RUNAWAY, RUNAWAY_EQ, `${N_MAX} of these vias run away above ${si(iRun, 'A', 3)}. To fix it, use a larger drill, thicker plating or copper fill, a shorter via, or a lower current.`], s);
+      }
+      return fail(`Even ${N_MAX} vias drop more (${fV(vMax)}) than the voltage drop limit (${fV(s.v)}).`, [DROP, DROP_EQ, `This page counts up to ${N_MAX} vias. To fix it, use a larger drill, thicker plating or copper fill, a shorter via, or allow a larger drop.`], s);
+    }
     s.n = n;
   } else if (k === 'i') {
     const hi = Math.min(1000, runawayCurrent(input(s)) * (1 - 1e-9));
@@ -219,48 +245,65 @@ function run(st: DropState): CalcReport {
       r = hi;
       solvedNote = hi < 1000 ? 'the limit is met right up to thermal runaway' : 'every current up to 1 kA meets the limit';
     }
-    if (r == null) return fail(`No current between 0.1 mA and ${si(hi, 'A', 3)} gives a drop of ${fV(s.v)} through ${s.n} × ${fLen(s.d)} via${s.n > 1 ? 's' : ''} (range ${fV(dropWith(s, { i: lo }))} … ${fV(dropWith(s, { i: hi }))}).`, s);
+    if (r == null) {
+      if (!(hi > lo)) return fail(`These vias run away thermally at any current above ${si(hi, 'A', 3)}, below the 0.1 mA this calculator accepts.`, [RUNAWAY, RUNAWAY_EQ, 'A runaway current this low is usually a typing slip in the drill, the plating, the via length or the copper conductivity. Check those inputs.'], s);
+      return fail(`Even the smallest current (0.1 mA) drops more (${fV(dropWith(s, { i: lo }))}) than the voltage drop limit (${fV(s.v)}).`, [DROP, DROP_EQ, 'A limit this tight is usually a typing slip (µV for mV). To fix it, allow a larger drop, or use more, larger or copper-filled vias.'], s);
+    }
     s.i = r;
   } else if (k === 'd') {
     const lo = plated ? Math.max(2 * s.t * (1 + 1e-9), 50e-6) : 50e-6;
     const hi = 6e-3;
-    if (!(hi > lo)) return fail(`Plating ${fLen(s.t)} leaves no drill size up to 6 mm with an open hole.`, s);
+    if (!(hi > lo)) return fail(`The plating (${fLen(s.t)}) is too thick for any drill up to 6 mm.`, [FILLS_HOLE, 'To fix it, use a plating below 3 mm; 20–25 µm is normal (IPC-6012), or choose a copper-filled via.'], s);
     let r = solveLog((d) => dropWith(s, { d }), s.v, lo, hi);
     if (r == null && dropWith(s, { d: lo }) <= s.v) {
       r = lo;
       solvedNote = 'every drill in range meets the limit: the smallest is shown';
     }
-    if (r == null) return fail(`No drill between ${fLen(lo)} and 6 mm keeps the drop at ${fV(s.v)} with ${s.n} via${s.n > 1 ? 's' : ''} at ${si(s.i, 'A', 4)} (range ${fV(dropWith(s, { d: hi }))} … ${fV(dropWith(s, { d: lo }))}). Add vias, use thicker plating or copper fill, or allow a larger drop.`, s);
+    if (r == null) {
+      const vHi = dropWith(s, { d: hi });
+      return fail(`No drill up to 6 mm keeps the drop within the voltage drop limit (${fV(s.v)}).`, [
+        ...(vHi >= 1e30 ? [RUNAWAY, RUNAWAY_EQ, `Even with a 6 mm drill, ${s.n} via${s.n > 1 ? 's' : ''} run away at ${fI(s.i)}.`] : [DROP, DROP_EQ, `Even with a 6 mm drill, ${s.n} via${s.n > 1 ? 's' : ''} drop ${fV(vHi)} at ${fI(s.i)}.`]),
+        'To fix it, add vias, use thicker plating or copper fill, or allow a larger drop.',
+      ], s);
+    }
     s.d = r;
   } else if (k === 't') {
-    if (!plated) return fail('The plating does not set the resistance of a copper-filled via: solve for the drill or the via count instead.', s);
+    if (!plated) return fail('The plating does not matter in a copper-filled via, so it cannot be solved for.', ['A copper-filled via conducts through the whole hole, so its resistance depends on the drill, not on the plating on the wall.', 'To fix it, solve for the drill or the number of vias instead, or choose an open or resin-plugged via.'], s);
     const hi = Math.min(150e-6, (s.d / 2) * (1 - 1e-9));
     const lo = 1e-6;
-    if (!(hi > lo)) return fail(`A ${fLen(s.d)} drill leaves no room for plating.`, s);
+    if (!(hi > lo)) return fail(`The drill (${fLen(s.d)}) is too small to hold any plating.`, [FILLS_HOLE, 'To fix it, use a drill of at least 50 µm; 0.2–0.3 mm is usual for a through via.'], s);
     let r = solveLog((t) => dropWith(s, { t }), s.v, lo, hi);
     if (r == null && dropWith(s, { t: lo }) <= s.v) {
       r = lo;
       solvedNote = 'every plating in range meets the limit: the thinnest is shown';
     }
-    if (r == null) return fail(`No plating between 1 µm and ${fLen(hi)} keeps the drop at ${fV(s.v)} with ${s.n} × ${fLen(s.d)} via${s.n > 1 ? 's' : ''} at ${si(s.i, 'A', 4)} (range ${fV(dropWith(s, { t: hi }))} … ${fV(dropWith(s, { t: lo }))}). Use a larger drill, copper fill or more vias.`, s);
+    if (r == null) {
+      const vHi = dropWith(s, { t: hi });
+      return fail(`No plating up to ${fLen(hi)} keeps the drop within the voltage drop limit (${fV(s.v)}).`, [
+        ...(vHi >= 1e30 ? [RUNAWAY, RUNAWAY_EQ, `Even with ${fLen(hi)} plating, ${s.n} via${s.n > 1 ? 's' : ''} of ${fLen(s.d)} run away at ${fI(s.i)}.`] : [DROP, DROP_EQ, `Even with ${fLen(hi)} plating, ${s.n} via${s.n > 1 ? 's' : ''} of ${fLen(s.d)} drop ${fV(vHi)} at ${fI(s.i)}.`]),
+        'To fix it, use a larger drill, copper fill, more vias, or allow a larger drop.',
+      ], s);
+    }
     s.t = r;
   }
 
   // ── geometry checks (typed values the via cannot have)
-  if (plated && !(s.d > 2 * s.t)) throw new Error(`Plating ${fLen(s.t)} fills a ${fLen(s.d)} drill: the plating must be thinner than half the drill (or choose a copper-filled via).`);
+  if (plated && !(s.d > 2 * s.t)) throw new InputError(`The plating (${fLen(s.t)}) is too thick for the drill (${fLen(s.d)}): it would fill the hole.`, [FILLS_HOLE, `To fix it, use a plating below ${fLen(s.d / 2)} (20–25 µm is normal), a larger drill, or choose a copper-filled via.`]);
   if (s.pads && !(s.pad > s.d)) {
-    if (k === 'd') return fail(`The drop limit needs a ${fLen(s.d)} drill, which does not fit the ${fLen(s.pad)} pad. Enlarge the pad, add vias or plate thicker.`, s);
-    throw new Error(`Pad ${fLen(s.pad)} must be larger than the drill ${fLen(s.d)}.`);
+    const detail = [WHY.pad, `To fix it, use a pad of at least ${fLen(s.d + 0.2e-3)} (a 0.1 mm ring each side of the drill)${k === 'd' ? ', more vias, or thicker plating' : ', or a smaller drill'}.`];
+    if (k === 'd') return fail(`The drill this drop limit needs (${fLen(s.d)}) is larger than the pad (${fLen(s.pad)}).`, detail, s);
+    throw new InputError(`The pad (${fLen(s.pad)}) must be larger than the drill (${fLen(s.d)}).`, detail);
   }
 
   const r = viaDrop(input(s));
   if (r.runaway) {
     const iRun = runawayCurrent(input(s));
-    if (k === 'v') throw new Error(`${si(s.i, 'A', 4)} through ${s.n} × ${fLen(s.d)} via${s.n > 1 ? 's' : ''} has no steady state: the barrel heats faster than it conducts heat to the pads (runaway above ${si(iRun, 'A', 3)}). Add vias or use a larger drill.`);
-    return fail(`No steady state: the barrel runs away thermally above ${si(iRun, 'A', 3)}.`, s);
+    const detail = [RUNAWAY, RUNAWAY_EQ, `${s.n} via${s.n > 1 ? 's' : ''} of ${fLen(s.d)} run away above ${si(iRun, 'A', 3)}. To fix it, use a current below that, ${Math.ceil((s.n * s.i) / iRun)} or more vias, a larger drill, thicker plating or copper fill. (The IPC-2221 chart rates them far lower still.)`];
+    if (k === 'v') throw new InputError(`The total current (${fI(s.i)}) is above the thermal runaway current of these vias (${si(iRun, 'A', 3)}).`, detail);
+    return fail(`The total current (${fI(s.i)}) is above the thermal runaway current of these vias (${si(iRun, 'A', 3)}).`, detail, s);
   }
   if (k === 'v') {
-    if (!(r.v >= 1e-9 && r.v <= 100)) return fail(`V = ${fV(r.v)} is outside the 1 nV – 100 V range of the field.`, s);
+    if (!(r.v >= 1e-9 && r.v <= 100)) return fail(`The voltage drop (${fV(r.v)}) is outside the 1 nV to 100 V this calculator accepts.`, [DROP, DROP_EQ, 'A drop this far outside the range is usually a typing slip in the current, the drill or the plating (a missing m or k). Check those inputs.'], s, 'OUT OF RANGE');
     s.v = r.v;
   }
   return report(s, r, self, solvedNote);
@@ -386,7 +429,7 @@ function graphs(s: DropState, r: DropResult): GraphSpec[] {
 
 export const def: CalcDef<DropState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Copper cross-section π·t·(d − t) (or π·d²/4 copper filled); R = ρ(T)·h/A with IEC 60028 annealed copper (ρ20 = 1.724 µΩ·cm, α = 0.00393 /K); optional radial pad resistance ρ·ln(D_pad/d)/(2π·t_pad) (Griffiths §7.1); N vias in parallel; barrel rise P·h/(8kA) from 1-D conduction with uniform heating to isothermal pads (Incropera §3.5), with the exact self-heated rod solution R_op·tan(u)/u (ρ linear in T); IPC-2221A chart rise as a second opinion. N by scan, I, d and t by Brent root finding on the same equations.',
   fields,

@@ -42,7 +42,8 @@ export function stubResonances(len: number, er: number, zVia: number, c: number,
     const g = (f: number) => Math.tan(k * f) * 2 * Math.PI * f * c * zVia - 1;
     const a = lo + hi * 1e-9;
     const b = hi * (1 - 1e-12);
-    out.push(brent(g, a, b, hi * 1e-14));
+    // a capacitance so small that the root sits within 1e-12 of the open-stub value: no sign change left to bracket
+    out.push(g(b) <= 0 ? hi : brent(g, a, b, hi * 1e-14));
   }
   return out;
 }

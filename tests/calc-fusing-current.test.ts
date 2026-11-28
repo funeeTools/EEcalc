@@ -176,12 +176,44 @@ describe('fusing current — physics', () => {
 describe('fusing current — validity', () => {
   it('beyond ~1.5 s: Brooks & Adam warning', () => expect(run({ dur: 5 }).warnings.join()).toMatch(/Brooks & Adam/));
   it('a limit temperature below melting is noted', () => expect(run({ tm: 300 }).notes.join()).toMatch(/not for melting/));
-  it('review fix: T_m above copper’s melting point is refused (the model has no liquid copper)', () => expect(() => def.compute({ ...def.defaults(), tm: 1500 })).toThrow(/melting point/));
+  it('review fix: T_m above copper’s melting point is refused (the model has no liquid copper)', () => expect(def.compute({ ...def.defaults(), tm: 1500 }).error).toBe('Melting / limit temperature (1500 °C) cannot be above copper’s melting point (1083 °C).'));
   it('fabrication minimum', () => expect(run({ w: 50e-6 }).warnings.join()).toMatch(/fabrication/));
   it('hot start above laminate rating', () => expect(run({ ta: 200 }).warnings.join()).toMatch(/laminates/));
   it('a current too small to fuse within an hour: NO SOLUTION', () => {
     const r = run({ solveFor: 'dur', i: 0.02 });
     expect(r.status?.text).toBe('NO SOLUTION');
+    expect(r.ok).toBe(false);
+    expect(r.error).toBe('The current (20 mA) would take more than an hour to heat this conductor to 1083 °C.');
+  });
+  it('every failure path gives the §5b short message and a Notes explanation', () => {
+    const cases: [Partial<FuseState>, string][] = [
+      [{ i: NaN }, 'Current is not a number.'],
+      [{ conductor: 'x' as any }, 'Unknown conductor "x".'],
+      [{ solveFor: 'x' as any }, 'Unknown solve-for choice "x".'],
+      [{ ef: -1 }, 'Etch factor cannot be negative.'],
+      [{ t: 0 }, 'Copper thickness must be more than 0.'],
+      [{ ta: -300 }, 'Starting temperature (-300 °C) must be above −234 °C.'],
+      [{ ta: 300, tm: 250 }, 'The melting / limit temperature (250 °C) must be above the starting temperature (300 °C).'],
+      [{ solveFor: 'dur', i: 0 }, 'Current must be more than 0.'],
+      [{ dur: 0 }, 'Pulse duration must be more than 0.'],
+      [{ w: 0 }, 'Trace width must be more than 0.'],
+      [{ conductor: 'wire', d: 0 }, 'Wire diameter must be more than 0.'],
+      [{ solveFor: 'w', i: 1e-6 }, 'The current (1 µA) is too small to melt even the thinnest trace this page allows (1 µm) in 100 ms.'],
+      [{ solveFor: 'w', i: 1e7 }, 'The current (10 MA) melts even a 100 mm wide trace in 100 ms.'],
+      [{ conductor: 'wire', solveFor: 'd', i: 1e7 }, 'The current (10 MA) melts even a 100 mm diameter wire in 100 ms.'],
+      [{ solveFor: 'i', w: 0.1, t: 1e-3, dur: 1e-6 }, 'This conductor would need 28.9 MA to melt in 1 µs, more than any real fault (10 MA).'],
+      [{ solveFor: 'i', w: 1e-7, t: 1e-6, dur: 3600, tm: 50 }, 'This conductor would melt at 115 nA in 3.6 ks, less than the 1 µA this page shows.'],
+      [{ solveFor: 'dur', i: 1e7 }, 'The current (10 MA) melts this conductor in under 1 µs (63.1 fs).'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length, r.error).toBeGreaterThan(0);
+    }
+  });
+  it('regression: a current too small to melt the thinnest trace no longer suggests "a shorter-lived fault" (a shorter pulse needs more current)', () => {
+    expect(run({ solveFor: 'w', i: 1e-6 }).errorDetail?.join(' ')).toMatch(/allow a longer pulse/);
   });
   it('a trace narrower than 2T/EF becomes a ridge: area ef·W²/4, continuous at W = 2T/EF, with a warning', () => {
     const t = 3 * OZ;

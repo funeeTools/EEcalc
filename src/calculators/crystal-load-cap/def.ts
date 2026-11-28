@@ -1,7 +1,7 @@
 /** Crystal load capacitance (Pierce oscillator) — calculator definition. DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport, type ErrorDetailItem } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_CAP, U_FREQ, U_OHM, withDefault } from '@/core/unitsets';
@@ -136,14 +136,14 @@ const fields: FieldSpec[] = [
     note: 'Click ◎ on C_L1 or C_L2 to size the capacitors for the specified load.',
     fields: [
       { kind: 'number', key: 'cload', symbol: 'C_L,circ', label: 'Circuit load', units: U_C, unitKey: 'cloadUnit', output: true, min: 0, max: 1e-6, help: 'What the crystal sees: C_L1·C_L2/(C_L1 + C_L2) + C_s. In analysis it is calculated from the capacitors; when solving it equals the specified C_L.' },
-      { kind: 'number', key: 'cl1', symbol: 'C_L1', label: 'XIN capacitor', units: U_C, unitKey: 'cl1Unit', solvable: true, min: 0.1e-12, max: 10e-9, onUnsolve: (_s, r) => (r.solveFor = 'cload'), help: 'Capacitor from the oscillator input (XIN / OSC_IN) to ground. With “equal” on, both capacitors take this value.' },
+      { kind: 'number', key: 'cl1', symbol: 'C_L1', label: 'XIN capacitor', units: U_C, unitKey: 'cl1Unit', solvable: true, min: 0.1e-12, max: 10e-9, limitNote: 'Below 0.1 pF a capacitor is smaller than the capacitance of its own pads, so the layout, not the part, would set the load.', onUnsolve: (_s, r) => (r.solveFor = 'cload'), help: 'Capacitor from the oscillator input (XIN / OSC_IN) to ground. With “equal” on, both capacitors take this value.' },
       { kind: 'toggle', key: 'equal', label: 'Equal capacitors', on: 'C_L1 = C_L2', off: 'separate', apply: (v, _s, r) => {
         // equal on: the pair is one unknown (C_L1); off again: C_L2 for the entered C_L1 gives the same values (2x each)
         if (v && r.solveFor === 'cl2') r.solveFor = 'cl1';
         else if (!v && r.solveFor === 'cl1') r.solveFor = 'cl2';
       } },
-      { kind: 'number', key: 'cl2', symbol: 'C_L2', label: 'XOUT capacitor', units: U_C, unitKey: 'cl2Unit', solvable: true, min: 0.1e-12, max: 10e-9, visible: (_s, r) => !r.equal, onUnsolve: (_s, r) => (r.solveFor = 'cload'), help: 'Capacitor from the oscillator output (XOUT / OSC_OUT) to ground. A larger C_L2 than C_L1 lowers the drive level a little.' },
-      { kind: 'number', key: 'cs', symbol: 'C_s', label: 'Stray capacitance', units: U_C, unitKey: 'csUnit', min: 0, max: 50e-12, help: 'Pin capacitance of both oscillator pins in series plus PCB traces, as it appears across the crystal: typically 2–5 pF (AN826); see the MCU data sheet for the pin capacitance.' },
+      { kind: 'number', key: 'cl2', symbol: 'C_L2', label: 'XOUT capacitor', units: U_C, unitKey: 'cl2Unit', solvable: true, min: 0.1e-12, max: 10e-9, limitNote: 'Below 0.1 pF a capacitor is smaller than the capacitance of its own pads, so the layout, not the part, would set the load.', visible: (_s, r) => !r.equal, onUnsolve: (_s, r) => (r.solveFor = 'cload'), help: 'Capacitor from the oscillator output (XOUT / OSC_OUT) to ground. A larger C_L2 than C_L1 lowers the drive level a little.' },
+      { kind: 'number', key: 'cs', symbol: 'C_s', label: 'Stray capacitance', units: U_C, unitKey: 'csUnit', min: 0, max: 50e-12, limitNote: 'The stray capacitance is the real pin and trace capacitance across the crystal, so it cannot be negative; enter 0 to leave it out.', help: 'Pin capacitance of both oscillator pins in series plus PCB traces, as it appears across the crystal: typically 2–5 pF (AN826); see the MCU data sheet for the pin capacitance.' },
       { kind: 'select', key: 'eseries', label: 'Capacitor values', options: ['E6', 'E12', 'E24'], help: 'IEC 60063 series for the standard-value search (C0G/NP0 capacitors come in E12 and often E24).' },
     ],
   },
@@ -171,9 +171,23 @@ const fields: FieldSpec[] = [
 const fC = (c: number, d = 4) => si(c, 'F', d);
 const ppmStr = (x: number, d = 1) => `${x >= 0 ? '+' : '−'}${Math.abs(x * 1e6).toFixed(d)} ppm`;
 
-function fail(msg: string, s: XtalState): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
+/** No answer for these (valid) inputs: short message + Notes explanation (style guide §5b). */
+function fail(msg: string, detail: ErrorDetailItem[], s: XtalState): CalcReport {
+  return failReport(ID, msg, detail, { solveFor: s.solveFor });
 }
+
+const LABEL: Record<string, string> = { f: 'Frequency', cl: 'Specified load', c0: 'Shunt capacitance', esr: 'Series resistance', ftol: 'Crystal tolerance', cl1: 'XIN capacitor', cl2: 'XOUT capacitor', cs: 'Stray capacitance', gm: 'Oscillator gm' };
+const WHY_POSITIVE: Record<string, string> = {
+  f: 'The frequency sets the reactances and the critical transconductance; a crystal at 0 Hz does not oscillate. Enter the nominal frequency from the crystal data sheet.',
+  cl: 'The specified load is the capacitance the crystal was calibrated at, printed on its data sheet (6, 9, 12.5, 18 or 20 pF are common). It is never 0.',
+  c0: 'Every crystal has a shunt capacitance from its electrodes and holder, 1–7 pF. Take the maximum from the data sheet.',
+  esr: 'Every crystal has some loss, which the series resistance (ESR) represents: 30–100 Ω for MHz crystals, 35–90 kΩ for 32.768 kHz tuning forks. Take the maximum from the data sheet.',
+  gm: 'The oscillator gm is the drive strength of the oscillator, from the MCU data sheet. With 0 the oscillator has no gain and cannot start.',
+  cl1: 'A Pierce oscillator needs a capacitor from each pin to ground. With 0 pF on one pin the series pair is 0 and the crystal sees only the stray capacitance.',
+  cl2: 'A Pierce oscillator needs a capacitor from each pin to ground. With 0 pF on one pin the series pair is 0 and the crystal sees only the stray capacitance.',
+};
+const SERIES = 'The crystal sees the two load capacitors in series, plus the stray capacitance in parallel. Two capacitors in series always add up to less than the smaller one:';
+const SERIES_EQ = { eq: 'C_L = C_L1 × C_L2 / (C_L1 + C_L2) + C_s' };
 
 export function compute(st: XtalState): CalcReport {
   try {
@@ -186,12 +200,16 @@ export function compute(st: XtalState): CalcReport {
 function run(st: XtalState): CalcReport {
   const s: XtalState = { ...st };
   for (const k of ['f', 'cl', 'c0', 'esr', 'ftol', 'cl1', 'cl2', 'cs', 'gm'] as const) {
-    if (typeof s[k] !== 'number' || !Number.isFinite(s[k])) throw new Error(`${k} must be a finite number.`);
+    if (typeof s[k] !== 'number' || !Number.isFinite(s[k])) throw new InputError(`${LABEL[k]} is not a number.`, [`${LABEL[k]} needs a finite number, such as 12.5p, 8M or 100.`]);
   }
-  if (!(s.f > 0 && s.cl > 0 && s.c0 > 0 && s.esr > 0 && s.gm > 0)) throw new Error('Frequency, C_L, C₀, ESR and G_m must be > 0.');
-  if (s.cs < 0) throw new Error('Stray capacitance must be ≥ 0.');
-  if (s.cm != null && !(s.cm > 0)) throw new Error('C_m must be > 0 (leave it blank if unknown).');
   if (s.equal && s.solveFor === 'cl2') s.solveFor = 'cl1';
+  for (const k of ['f', 'cl', 'c0', 'esr', 'gm', 'cl1', 'cl2'] as const) {
+    // a capacitor being solved for is not an input (with "equal" on, C_L2 is C_L1)
+    if (s.solveFor === k || (k === 'cl2' && s.equal)) continue;
+    if (!(s[k] > 0)) throw new InputError(`${LABEL[k]} must be more than 0.`, [WHY_POSITIVE[k]]);
+  }
+  if (s.cs < 0) throw new InputError('Stray capacitance cannot be negative.', ['The stray capacitance is the pin and trace capacitance across the crystal: typically 2–5 pF, never less than 0. Enter 0 to ignore it.']);
+  if (s.cm != null && !(s.cm > 0)) throw new InputError('Motional capacitance must be more than 0.', ['The motional capacitance of a crystal is tiny but never 0: a few fF (femtofarads) for most crystals. If you do not know it, leave the box blank: only the frequency pulling needs it.']);
   const x = s.cl - s.cs;
 
   // ── solve: the series-capacitor equation has exact inverses.
@@ -202,24 +220,45 @@ function run(st: XtalState): CalcReport {
   switch (s.solveFor) {
     case 'cload':
       break;
-    case 'cl1': {
-      if (!(x > 0)) return fail(`The stray capacitance (${fC(s.cs, 3)}) already reaches the specified load (${fC(s.cl, 3)}): no external capacitors can lower it. Choose a crystal with a larger C_L, or reduce the stray.`, s);
-      const v = s.equal ? equalFor(s.cl, s.cs) : c2For(s.cl, s.cl2, s.cs);
-      if (!Number.isFinite(v)) return fail(`C_L2 = ${fC(s.cl2, 3)} is too small: with C_L1 → ∞ the load only reaches ${fC(s.cl2 + s.cs, 3)}. Raise C_L2 above ${fC(x, 3)}.`, s);
-      if (v < 0.1e-12 || v > 10e-9) return fail(`This needs C_L1 = ${fC(v, 3)}, outside 0.1 pF … 10 nF. Change C_L2.`, s);
-      s.cl1 = v;
-      break;
-    }
+    case 'cl1':
     case 'cl2': {
-      if (!(x > 0)) return fail(`The stray capacitance (${fC(s.cs, 3)}) already reaches the specified load (${fC(s.cl, 3)}). Choose a crystal with a larger C_L, or reduce the stray.`, s);
-      const v = c2For(s.cl, s.cl1, s.cs);
-      if (!Number.isFinite(v)) return fail(`C_L1 = ${fC(s.cl1, 3)} is too small: with C_L2 → ∞ the load only reaches ${fC(s.cl1 + s.cs, 3)}. Raise C_L1 above ${fC(x, 3)}.`, s);
-      if (v < 0.1e-12 || v > 10e-9) return fail(`This needs C_L2 = ${fC(v, 3)}, outside 0.1 pF … 10 nF. Change C_L1.`, s);
-      s.cl2 = v;
+      const mine = s.solveFor === 'cl1' ? 'XIN capacitor' : 'XOUT capacitor';
+      const otherKey = s.solveFor === 'cl1' ? 'cl2' : 'cl1';
+      const other = otherKey === 'cl1' ? 'XIN capacitor' : 'XOUT capacitor';
+      if (!(x > 0))
+        return fail(`The stray capacitance (${fC(s.cs, 3)}) is already ${s.cs === s.cl ? 'equal to' : 'more than'} the specified load (${fC(s.cl, 3)}).`, [
+          SERIES,
+          SERIES_EQ,
+          `So the load is always more than the stray capacitance alone (${fC(s.cs, 3)}), whatever capacitors you fit. A crystal specified at ${fC(s.cl, 3)} will run slow on this board.`,
+          `To fix it, choose a crystal with a larger specified load (above ${fC(s.cs, 3)}, ideally twice it), or reduce the stray: shorter traces, and the real pin capacitance from the MCU data sheet instead of a guess.`,
+        ], s);
+      const v = s.equal ? equalFor(s.cl, s.cs) : c2For(s.cl, s[otherKey], s.cs);
+      if (!Number.isFinite(v))
+        return fail(`The ${other} (${fC(s[otherKey], 3)}) is too small to reach the specified load (${fC(s.cl, 3)}).`, [
+          SERIES,
+          SERIES_EQ,
+          `The two capacitors must add up to ${fC(s.cl, 3)} − ${fC(s.cs, 3)} = ${fC(x, 3)} in series. Even with an infinitely large ${mine}, the pair can only reach the ${fC(s[otherKey], 3)} of the ${other}.`,
+          `To fix it, use an ${other} above ${fC(x, 3)}; equal capacitors of ${fC(equalFor(s.cl, s.cs), 3)} each are the usual choice.`,
+        ], s);
+      if (v < 0.1e-12)
+        return fail(`The specified load (${fC(s.cl, 3)}) is barely above the stray capacitance (${fC(s.cs, 3)}), so the ${mine} would have to be ${fC(v, 3)}.`, [
+          SERIES,
+          SERIES_EQ,
+          `The capacitors only have to add ${fC(x, 3)}, which needs an ${mine} of ${fC(v, 3)}. That is below the 0.1 pF this calculator accepts: smaller than a pad's own capacitance, so the board layout would set the frequency.`,
+          'To fix it, choose a crystal with a larger specified load, or reduce the stray capacitance.',
+        ], s);
+      if (v > 10e-9)
+        return fail(`The ${mine} would have to be ${fC(v, 3)}, more than the largest value this calculator accepts (10 nF).`, [
+          SERIES,
+          SERIES_EQ,
+          `The pair must add up to ${fC(x, 3)} in series. The ${other} (${fC(s[otherKey], 3)}) is only just above that, so the ${mine} has to be huge to make up the difference, and the oscillator would barely start with it.`,
+          `To fix it, raise the ${other}: equal capacitors of ${fC(equalFor(s.cl, s.cs), 3)} each give the specified load.`,
+        ], s);
+      s[s.solveFor] = v;
       break;
     }
     default:
-      throw new Error(`Unknown solve-for key "${String(s.solveFor)}".`);
+      throw new InputError(`Unknown solve-for choice "${String(s.solveFor)}".`, ['Click ◎ beside the XIN or the XOUT capacitor to size the capacitors, or turn it off to analyse the circuit load.']);
   }
   if (s.equal) s.cl2 = s.cl1;
   const cload = loadCap(s.cl1, s.cl2, s.cs);
@@ -363,7 +402,7 @@ function graphs(s: XtalState, cload: number, pull: number | null, gmc: number, m
 
 export const def: CalcDef<XtalState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Pierce load C_L = C_L1·C_L2/(C_L1 + C_L2) + C_s with exact inverses (Microchip AN826); frequency pulling from the Butterworth–Van Dyke model f_L = f_s√(1 + C_m/(C₀ + C_L)) (first order as AN826); critical transconductance g_m,crit = 4·ESR·(2πf)²(C₀ + C_L)², gain margin ≥ 5 and drive level ESR(πfC_totV_pp)²/2 (ST AN2867); IEC 60063 capacitor pair search.',
   fields,

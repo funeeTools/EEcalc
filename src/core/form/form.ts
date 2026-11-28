@@ -49,9 +49,15 @@ export function lowerFirst(label: string): string {
 
 /** A limit or value of a number field in readable units: "1 mΩ" rather than "1e-6 kΩ". */
 export function fieldValueText(f: NumberField, v: number, unitChoice?: string): string {
+  const base = f.units ? Object.keys(f.units).find((u) => f.units![u] === 1) : undefined;
+  // beyond the SI prefixes (above 1e15 or below 1e-15): plain exponent with the base unit
+  if (v !== 0 && Number.isFinite(v) && (Math.abs(v) >= 1e15 || Math.abs(v) < 1e-15)) {
+    const u = f.unit ?? base ?? (f.units ? Object.keys(f.units)[0] : f.suffix);
+    const k = !f.unit && !base && f.units ? f.units[u!] : 1;
+    return `${(v / k).toPrecision(3)}${u ? ` ${u}` : ''}`;
+  }
   if (f.unit && !f.units) return si(v, f.unit, 4);
   if (f.units) {
-    const base = Object.keys(f.units).find((u) => f.units![u] === 1);
     // An SI base unit (Ω, m, Hz, A, F …) gets an auto prefix; otherwise use the unit shown in the box.
     if (base && /^[A-Za-zΩµ°]{1,3}$/.test(base) && !['in', 'mil', 'ft', 'oz', 'mi'].includes(base)) return si(v, base, 4);
     const u = unitChoice && f.units[unitChoice] ? unitChoice : Object.keys(f.units)[0];

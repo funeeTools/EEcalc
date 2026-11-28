@@ -56,20 +56,28 @@ export function designPad(top: Topology, aDb: number, z1: number, z2: number): P
     return { r1: Math.sqrt(hi * (hi - lo)), r2: lo * Math.sqrt(hi / (hi - lo)), r3: NaN };
   }
   if (!(aDb > 0)) return null;
-  const K = 10 ** (aDb / 20);
+  // K − 1 and N − 1 from expm1, and the arm formulas rearranged so no two nearly equal numbers are
+  // subtracted: the direct forms lost all precision below about 1e-6 dB (a 1e-11 dB Pi pad gave ∞ shunts,
+  // a 1e-15 dB T pad 32 Ω series arms instead of 3 fΩ).
+  const x = (aDb * Math.LN10) / 20;
+  const K = Math.exp(x);
+  const km1 = Math.expm1(x);
   const N = K * K;
-  if (top === 'bridgedT') return { r1: z1 * (K - 1), r2: z1 / (K - 1), r3: z1 };
+  const nm1 = Math.expm1(2 * x);
+  if (top === 'bridgedT') return { r1: z1 * km1, r2: z1 / km1, r3: z1 };
   if (aDb <= minLossDb(z1, z2) * (1 + 1e-12)) return null;
+  // z·(N + 1 − 2K·r)/(N − 1) written as z·((K − r)² + 1 − r²)/(N − 1), with K − r = (K − 1) + (1 − r)
+  const arm = (z: number, r: number) => (z * ((km1 + (1 - r)) ** 2 + (1 - r) * (1 + r))) / nm1;
   if (top === 't') {
-    const sh = (2 * Math.sqrt(N * z1 * z2)) / (N - 1);
-    const r1 = (z1 * (N + 1)) / (N - 1) - sh;
-    const r3 = (z2 * (N + 1)) / (N - 1) - sh;
+    const sh = (2 * Math.sqrt(N * z1 * z2)) / nm1;
+    const r1 = arm(z1, Math.sqrt(z2 / z1));
+    const r3 = arm(z2, Math.sqrt(z1 / z2));
     if (!(r1 >= 0 && r3 >= 0)) return null;
     return { r1, r2: sh, r3 };
   }
-  const se = ((N - 1) / 2) * Math.sqrt((z1 * z2) / N);
-  const g1 = (N + 1) / (z1 * (N - 1)) - 1 / se;
-  const g3 = (N + 1) / (z2 * (N - 1)) - 1 / se;
+  const se = (nm1 / 2) * Math.sqrt((z1 * z2) / N);
+  const g1 = arm(1 / z1, Math.sqrt(z1 / z2));
+  const g3 = arm(1 / z2, Math.sqrt(z2 / z1));
   if (!(g1 >= 0 && g3 >= 0)) return null;
   return { r1: 1 / g1, r2: se, r3: 1 / g3 };
 }

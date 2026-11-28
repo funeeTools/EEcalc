@@ -1,7 +1,7 @@
 /** I²C pull-up resistor — calculator definition (inputs, solve-for, report). DOM-free. */
 
-import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import type { CalcDef, CalcReport, ErrorDetailItem, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_OHM, withDefault } from '@/core/unitsets';
@@ -153,9 +153,12 @@ const fT = (t: number, d = 3) => si(t, 's', d);
 const fI = (i: number, d = 3) => si(i, 'A', d);
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 3.3, 100p or 2.2k.`]);
   return v;
 }
+
+const WINDOW = 'The pull-up resistor must be small enough for the bus to rise within the spec’s rise time against the bus capacitance, yet large enough that the weakest driver can still pull the line down to the low level:';
+const WINDOW_EQ = { eq: '(V_DD,max − V_OL) / I_OL ≤ R_p ≤ t_r,max / (0.8473 × C_b)' };
 
 export function compute(st: I2cState): CalcReport {
   try {
@@ -180,29 +183,32 @@ function pickE(series: string, w: Window, tol: number, largest = true): number |
 function run(st: I2cState): CalcReport {
   const s: I2cState = { ...st };
   const spec = MODES[s.mode];
-  if (!spec) throw new Error(`Unknown bus mode "${String(s.mode)}".`);
-  const vdd = finite('VDD', s.vdd);
-  if (!(vdd > 0)) throw new Error('VDD must be > 0.');
+  if (!spec) throw new InputError(`Unknown bus mode "${String(s.mode)}".`, ['Choose Standard-mode (100 kHz), Fast-mode (400 kHz) or Fast-mode Plus (1 MHz).']);
+  const vdd = finite('Pull-up supply', s.vdd);
+  if (!(vdd > 0)) throw new InputError('Pull-up supply must be more than 0.', ['The pull-up resistors pull the bus up to this supply; with 0 V the bus can never go high.']);
   const vddMax = vdd * (1 + finite('Supply tolerance', s.vddTol) / 100);
   const rTol = finite('Resistor tolerance', s.rTol) / 100;
   const margin = finite('Margin', s.margin) / 100;
-  if (rTol < 0 || rTol >= 0.5 || margin < 0 || margin >= 1) throw new Error('Tolerance must be 0–50 % and margin 0–99 %.');
-  if (!['spec', 'fm6', 'custom'].includes(s.sink)) throw new Error(`Unknown sink condition "${String(s.sink)}".`);
-  if (s.sink === 'fm6' && s.mode !== 'fm') throw new Error('The 6 mA at 0.6 V sink condition is defined for Fast-mode only (UM10204 Table 10). Choose Fast-mode or another sink condition.');
-  const sink = s.sink === 'spec' ? specSink(s.mode, vdd) : s.sink === 'fm6' ? { ...FM6 } : { vol: finite('VOL', s.vol), iol: finite('IOL', s.iol) };
-  const nDev = finite('Number of devices', s.nDev);
-  if (!(nDev >= 1) || !Number.isInteger(nDev)) throw new Error('Number of devices must be a whole number ≥ 1.');
+  if (rTol < 0 || rTol >= 0.5) throw new InputError(`Resistor tolerance (${+(rTol * 100).toPrecision(4)} %) must be from 0 % to less than 50 %.`, ['Tolerance is how far a real resistor may be from its marked value: 1 % and 5 % are the usual grades. At 50 % or more the resistor could be anything from half to one and a half times its value.']);
+  if (margin < 0 || margin >= 1) throw new InputError(`Rise-time margin (${+(margin * 100).toPrecision(4)} %) must be from 0 % to less than 100 %.`, ['The margin keeps the rise time this far below the spec limit, for capacitance you did not count. 100 % would ask for a zero rise time. 20 % is usual.']);
+  if (!['spec', 'fm6', 'custom'].includes(s.sink)) throw new InputError(`Unknown sink condition "${String(s.sink)}".`, ['Choose the spec sink condition, the Fast-mode 6 mA at 0.6 V condition, or your own values.']);
+  if (s.sink === 'fm6' && s.mode !== 'fm')
+    throw new InputError('The 6 mA at 0.6 V sink condition is only defined for Fast-mode.', ['UM10204 Table 10 allows Fast-mode drivers to be specified at 6 mA with the low level at 0.6 V; Standard-mode and Fast-mode Plus have their own sink currents (3 mA and 20 mA at 0.4 V).', 'To fix it, choose Fast-mode, or the spec or custom sink condition.']);
+  const sink = s.sink === 'spec' ? specSink(s.mode, vdd) : s.sink === 'fm6' ? { ...FM6 } : { vol: finite('Low-level output', s.vol), iol: finite('Sink current', s.iol) };
+  const nDev = finite('Devices on the bus', s.nDev);
+  if (!(nDev >= 1) || !Number.isInteger(nDev)) throw new InputError(`Devices on the bus must be a whole number of 1 or more (not ${nDev}).`, ['Count every chip connected to the line, including the controller; their input leakage currents add up and limit the largest pull-up.']);
   const vddMin = vdd * (1 - finite('Supply tolerance', s.vddTol) / 100);
   const leak = rpMaxLeak(vddMin, nDev);
-  if (!(sink.iol > 0)) throw new Error('Sink current must be > 0.');
-  if (!(sink.vol >= 0) || sink.vol >= vddMax) throw new Error('VOL must be between 0 and VDD.');
-  if (s.solveFor !== 'cb' && !(finite('Bus capacitance', s.cb) > 0)) throw new Error('Bus capacitance must be > 0.');
-  if (s.solveFor !== 'rp' && !(finite('Rp', s.rp) > 0)) throw new Error('Rp must be > 0.');
+  if (!(sink.iol > 0)) throw new InputError('Sink current must be more than 0.', ['The sink current is what the weakest driver can pull down while holding the low level; it sets the smallest pull-up. 3 mA is the Standard- and Fast-mode spec value.']);
+  if (!(sink.vol >= 0) || sink.vol >= vddMax)
+    throw new InputError(`Low-level output (${si(sink.vol, 'V', 3)}) must be from 0 V to below the pull-up supply (${si(vddMax, 'V', 3)}).`, ['The low-level output is the voltage a driver holds the line at while sinking its current: 0.4 V in the spec. It must be below the supply, or the line never goes low.']);
+  if (s.solveFor !== 'cb' && !(finite('Bus capacitance', s.cb) > 0)) throw new InputError('Bus capacitance must be more than 0.', ['Every bus has capacitance: each device pin (up to 10 pF), the traces and the cable. It sets how fast the pull-up can raise the line. 50–200 pF is typical on a board.']);
+  if (s.solveFor !== 'rp' && !(finite('Pull-up resistor', s.rp) > 0)) throw new InputError('Pull-up resistor must be more than 0.', ['A 0 Ω pull-up ties the line straight to the supply, so no driver could ever pull it low.']);
   s.vol = sink.vol;
   s.iol = sink.iol;
 
   const lo = rpMin(vddMax, sink.vol, sink.iol);
-  const fail = (msg: string): CalcReport => ({ ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' }, results: sinkResults(s) });
+  const fail = (msg: string, detail: ErrorDetailItem[]): CalcReport => ({ ...failReport(ID, msg, detail, { solveFor: s.solveFor }), results: sinkResults(s) });
   let recommendedNote = '';
   let noFitWarning = '';
   switch (s.solveFor) {
@@ -217,9 +223,9 @@ function run(st: I2cState): CalcReport {
         if (s.mode !== 'sm') tips.push('run slower');
         const why =
           leak < hiT
-            ? `Rp(min) = ${fR(lo, 3)} (sink current) is above the input-leakage limit ${fR(leak, 3)} for ${nDev} devices (§7.4)`
-            : `Rp(min) = ${fR(lo, 3)} (sink current) is above Rp(max) = ${fR(hiT, 3)} (rise time). At this supply the bus can carry at most ${fC(cbLim)}`;
-        return fail(`No pull-up meets ${spec.label} with C_b = ${fC(s.cb)}: ${why}. Options: ${tips.join(', ')}.`);
+            ? `Here the smallest pull-up the drivers can pull low (${fR(lo, 3)}) is above the largest one the input leakage of ${nDev} devices allows (${fR(leak, 3)}, UM10204 §7.4).`
+            : `Here the smallest pull-up the drivers can pull low (${fR(lo, 3)}) is above the largest one that meets the rise time (${fR(hiT, 3)}). At this supply the bus can carry at most ${fC(cbLim)}.`;
+        return fail(`No pull-up resistor meets ${spec.label} with this bus capacitance (${fC(s.cb)}).`, [WINDOW, WINDOW_EQ, why, `To fix it: ${tips.join(', ')}.`]);
       }
       let v = pickE(s.eseries, { lo, hi: Math.min(hiT * (1 - margin), leak) }, rTol);
       if (v == null) {
@@ -256,7 +262,7 @@ function run(st: I2cState): CalcReport {
     case 'tr':
       break;
     default:
-      throw new Error(`Unknown solve-for key "${String(s.solveFor)}".`);
+      throw new InputError(`Unknown solve-for choice "${String(s.solveFor)}".`, ['Click ◎ beside the pull-up resistor, the bus capacitance or the rise time to choose what to solve for.']);
   }
   const hiT = rpMax(spec.trMax, s.cb);
   const hi = Math.min(hiT, leak);
@@ -445,7 +451,7 @@ function waveform(s: I2cState, tr: number): GraphSpec {
 
 export const def: CalcDef<I2cState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'NXP UM10204 Rev. 7.0 §7.1: Rp(max) = t_r/(0.8473·C_b) (30→70 % RC charge), Rp(min) = (VDD_max − VOL)/IOL, with t_r, C_b, VOL and IOL limits from Tables 10–11 for Standard, Fast and Fast-mode Plus; the recommendation is the largest IEC 60063 value whose tolerance band keeps a chosen rise-time margin.',
   fields,

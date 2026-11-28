@@ -113,10 +113,31 @@ describe('boost — solve → forward round trips', () => {
 
 describe('boost — limits and warnings', () => {
   it('Vout ≤ Vin and an unreachable gain are input errors with a reason', () => {
-    expect(() => run({ vout: 4 })).toThrow(/steps up/);
-    expect(() => run({ vout: 60, iout: 5, dcr: 0.2 })).toThrow(/at most/);
-    expect(() => run({ solveFor: 'ripplePct', l: 1e-9, fsw: 1e3, rect: 'sync' })).toThrow(/far too small/);
-    expect(() => run({ solveFor: 'ripplePct', cout: 1e-9, fsw: 1e3, l: 1e-3 })).toThrow(/exceed Vout/);
+    const cases: [Partial<BoostState>, string | RegExp][] = [
+      [{ vout: 4 }, 'Output voltage (4 V) must be above the input voltage (5 V): a boost converter only steps up.'],
+      [{ vout: 5 }, 'Output voltage (5 V) cannot equal the input voltage.'],
+      [{ vout: 60, iout: 5, dcr: 0.2 }, /^The output current \(5 A\) is more than this boost can deliver at 60 V with these losses \(at most .*\)\.$/],
+      [{ solveFor: 'ripplePct', l: 1e-9, fsw: 1e3, rect: 'sync' }, /^The inductor ripple \(.*\) is over 10 000 times the average inductor current: the inductance \(1 nH\) or the switching frequency \(1 kHz\) is far too small\.$/],
+      [{ solveFor: 'ripplePct', cout: 1e-9, fsw: 1e3, l: 1e-3 }, /^The output ripple \(.*\) would be larger than the output voltage \(12 V\)\.$/],
+      [{ vin: 0 }, 'Input voltage must be more than 0.'],
+      [{ vout: -1 }, 'Output voltage must be more than 0.'],
+      [{ iout: 0 }, 'Output current must be more than 0.'],
+      [{ fsw: 0 }, 'Switching frequency must be more than 0.'],
+      [{ solveFor: 'ripplePct', l: 0 }, 'Inductance must be more than 0.'],
+      [{ cout: 0 }, 'Output capacitance must be more than 0.'],
+      [{ solveFor: 'l', ripplePct: 0 }, 'Ripple ratio must be more than 0.'],
+      [{ solveFor: 'cout', dvOut: 0 }, 'Output ripple (p-p) must be more than 0.'],
+      [{ cin: 0 }, 'Input capacitance must be more than 0.'],
+      [{ dcr: -1 }, 'Winding resistance cannot be negative.'],
+      [{ qg: NaN }, 'Total gate charge is not a number.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      if (typeof msg === 'string') expect(r.error).toBe(msg);
+      else expect(r.error).toMatch(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    }
   });
   it('high duty, near-peak gain, DCM, low efficiency and short on-time warn', () => {
     expect(run({ vin: 5, vinMin: 5, vout: 48 }).warnings.some((w) => /Duty cycle/.test(w))).toBe(true);
@@ -133,7 +154,8 @@ describe('boost — limits and warnings', () => {
   });
   it('a diode boost with huge drops and ripple has no self-consistent waveform (error, not a fake CCM)', () => {
     const p = { vin: 22.09, vout: 144.7, iout: 6.69, fsw: 7400, l: 1.28e-6, dcr: 0.0074, rSw: 0.0785, vf: 0.64, rect: 'diode' as const, vinMin: 22.09, solveFor: 'ripplePct' as const };
-    expect(() => run(p)).toThrow(/self-consistent/);
+    expect(run(p).error).toBe('The inductance (1.28 µH) is far too small at this switching frequency (7.4 kHz): no consistent waveform exists.');
+    expect(run(p).errorDetail?.length).toBeGreaterThan(1);
     expect(analyzeBoost({ ...(run({ ...p, fsw: 7600 }).details as any).inputs, fsw: 7400 })).toBeNull();
   });
 });

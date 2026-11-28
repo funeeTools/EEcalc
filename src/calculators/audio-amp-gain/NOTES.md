@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `audio/power-amplifier-gain` (directory `audio-amp-gain`) · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts` (circuit drawn there; no `diagram.ts`), `tests/calc-audio-amp-gain.test.ts`
+**Id:** `audio/power-amplifier-gain` (directory `audio-amp-gain`) · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts` (circuit drawn there; no `diagram.ts`), `tests/calc-audio-amp-gain.test.ts`
 
 ## Purpose and scope
 Gain, sensitivity and output power for a rated power into a speaker, single-ended or BTL, split or single supply: peak voltage and current, required supply rails, class-B supply power and dissipation, the gain-network R_g. Sensitivity can be typed in V, dBu or dBV; gain in V/V or dB. It is a sizing tool for a sine rating, not a distortion or thermal simulator.
@@ -44,3 +44,4 @@ Gain, sensitivity and output power for a rated power into a speaker, single-ende
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed and fixed 2026-11-23 (BTL attenuator, available rails, limits), second review fixes 2026-11-23 (worst-case dissipation, LM3886 note), mode-switch harness 2026-11-23 (comment only).
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).

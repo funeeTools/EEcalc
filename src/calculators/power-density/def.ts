@@ -1,7 +1,7 @@
 /** RF power density & MPE — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport, type ErrorDetailItem } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_FREQ } from '@/core/unitsets';
@@ -100,7 +100,7 @@ const fields: FieldSpec[] = [
     collapsed: true,
     note: 'Duty factor, ground reflection and antenna size (for the near-field check).',
     fields: [
-      { kind: 'number', key: 'duty', symbol: 'δ', label: 'Duty factor', suffix: '%', min: 0.001, max: 100, help: 'Fraction of time the transmitter is on, averaged over the limit’s averaging time (6 or 30 min). 100 % for broadcast, base stations and worst-case push-to-talk assessments.' },
+      { kind: 'number', key: 'duty', symbol: 'δ', label: 'Duty factor', suffix: '%', min: 0.001, max: 100, limitNote: 'The duty factor is the share of the averaging time the transmitter is on: it cannot exceed 100 %, and 0 % would mean it never transmits.', help: 'Fraction of time the transmitter is on, averaged over the limit’s averaging time (6 or 30 min). 100 % for broadcast, base stations and worst-case push-to-talk assessments.' },
       { kind: 'select', key: 'ground', label: 'Ground reflection', options: [{ value: 'free', label: 'None (×1)' }, { value: 'ground', label: 'Ground (×2.56)' }], help: 'FCC OET-65: near ground, a reflected wave can add in phase with field factor 1.6, multiplying the density by 1.6² = 2.56. Use it for antennas above people standing on the ground.' },
       { kind: 'number', key: 'd', symbol: 'D', label: 'Antenna size', units: U_ANT, unitKey: 'dUnit', unitFamily: 'none', min: 0, max: 1000, zeroHint: 'not given', help: 'Largest dimension of the antenna, for the far-field distance 2D²/λ. Leave 0 to skip that check.' },
     ],
@@ -126,7 +126,7 @@ const exceeds = (ratio: number) => ratio > 1 + 1e-9;
 const toneOf = (ratio: number): 'pass' | 'warn' | 'fail' => (exceeds(ratio) ? 'fail' : ratio > 0.5 ? 'warn' : 'pass');
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 10, 2.4G or 0.5.`]);
   return v;
 }
 
@@ -140,7 +140,7 @@ export function compute(st: PdState): CalcReport {
 
 function run(st: PdState): CalcReport {
   const s: PdState = { ...st };
-  if (!['s', 'r', 'p'].includes(s.solveFor)) throw new Error(`Unknown solve-for key "${String(s.solveFor)}".`);
+  if (!['s', 'r', 'p'].includes(s.solveFor)) throw new InputError(`Unknown solve-for choice "${String(s.solveFor)}".`, ['Click ◎ beside the Tx power, the distance or the density to choose what to solve for.']);
   const need = (k: 'p' | 'r' | 's') => (s.solveFor === k ? 0 : finite(k === 'p' ? 'Transmit power' : k === 'r' ? 'Distance' : 'Power density', s[k]));
   const p = need('p');
   const r = need('r');
@@ -149,35 +149,65 @@ function run(st: PdState): CalcReport {
   const duty = finite('Duty factor', s.duty) / 100;
   const f = finite('Frequency', s.f);
   const dAnt = finite('Antenna size', s.d);
-  if (s.solveFor !== 'p' && !(p > 0)) throw new Error('Transmit power must be > 0.');
-  if (s.solveFor !== 'r' && !(r > 0)) throw new Error('Distance must be > 0.');
-  if (s.solveFor !== 's' && !(sT > 0)) throw new Error('The target power density must be > 0.');
-  if (!(duty > 0 && duty <= 1)) throw new Error('Duty factor must be between 0 and 100 %.');
-  if (!(f > 0)) throw new Error('Frequency must be > 0.');
-  if (dAnt < 0) throw new Error('Antenna size must be ≥ 0 (0 = not given).');
-  if (!['free', 'ground'].includes(s.ground)) throw new Error('Ground reflection must be "free" or "ground".');
-  if (!['fcc', 'icnirp'].includes(s.std) || !['general', 'occupational'].includes(s.cls)) throw new Error('Unknown standard or exposure class.');
+  if (s.solveFor !== 'p' && !(p > 0)) throw new InputError('Tx power must be more than 0.', ['With no power reaching the antenna there is no field to assess. Enter the average power delivered to the antenna, after cable loss.']);
+  if (s.solveFor !== 'r' && !(r > 0)) throw new InputError('Distance must be more than 0.', ['The density is the power spread over a sphere around the antenna, so at 0 m it would be infinite. Enter the distance from the antenna to the person or point you are checking.']);
+  if (s.solveFor !== 's' && !(sT > 0)) throw new InputError('Density must be more than 0.', ['The density falls with distance but never reaches 0, so a 0 W/m² target is reached only infinitely far away. Enter the target density, for example the exposure limit.']);
+  if (!(duty > 0 && duty <= 1)) throw new InputError(`Duty factor (${+(duty * 100).toPrecision(4)} %) must be more than 0 and at most 100 %.`, ['The duty factor is the fraction of the averaging time the transmitter is on: 100 % for a broadcast or base station, less for push-to-talk. 0 % would mean it never transmits.']);
+  if (!(f > 0)) throw new InputError('Frequency must be more than 0.', ['The exposure limits and the near-field boundaries both depend on the frequency. Enter the transmit frequency.']);
+  if (dAnt < 0) throw new InputError('Antenna size cannot be negative.', ['The antenna size is its largest dimension, used for the far-field distance 2D²/λ. Enter 0 to skip that check.']);
+  if (!['free', 'ground'].includes(s.ground)) throw new InputError(`Unknown ground reflection choice "${String(s.ground)}".`, ['Choose free space or ground reflection from the list.']);
+  if (!['fcc', 'icnirp'].includes(s.std) || !['general', 'occupational'].includes(s.cls)) throw new InputError('Unknown standard or exposure class.', ['Choose FCC or ICNIRP, and general public or occupational, from the lists.']);
 
   const k = s.ground === 'ground' ? GROUND_FACTOR : 1;
   const gLin = 10 ** (g / 10);
   const report: CalcReport = { ...emptyReport(ID), solveFor: s.solveFor };
-  const noSolution = (why: string): CalcReport => ({ ...emptyReport(ID), ok: false, error: why, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } });
+  const noSolution = (why: string, detail: ErrorDetailItem[]): CalcReport => failReport(ID, why, detail, { solveFor: s.solveFor });
+  const SPREADS = 'In the far field the transmitter’s power spreads over a sphere, so the density falls with the square of the distance:';
 
   // ── solve (closed-form inverses of the one forward equation density())
   switch (s.solveFor) {
     case 's':
       s.s = density(p * gLin, r, k, duty);
-      if (!(s.s >= S_MIN && s.s <= S_MAX)) return noSolution(`S = ${fS(s.s)} is outside the ${fS(S_MIN)} … ${fS(S_MAX)} range of the density field.`);
+      // Cannot happen with in-range inputs (the field covers every P, G, δ, F and r allowed); kept as a guard.
+      if (!(s.s >= S_MIN && s.s <= S_MAX))
+        return noSolution(`The density (${fS(s.s)}) is outside the range this calculator shows (${fS(S_MIN)} to ${fS(S_MAX)}).`, [SPREADS, { eq: 'S = F × δ × P_t × G_t / (4π × r²)' }, 'To fix it, check the power, gain and distance for a missing or extra prefix.']);
       break;
     case 'r': {
       const rr = distanceFor(p * gLin, sT, k, duty);
-      if (!(rr >= R_MIN && rr <= R_MAX)) return noSolution(`S = ${fS(sT)} is reached at ${fDist(rr)}, outside the ${fDist(R_MIN)} … ${fDist(R_MAX)} distance range. Change the target density or the power.`);
+      if (!(rr >= R_MIN && rr <= R_MAX)) {
+        const near = rr < R_MIN;
+        const sEdge = density(p * gLin, near ? R_MIN : R_MAX, k, duty);
+        return noSolution(
+          near
+            ? `The density (${fS(sT)}) is higher than this transmitter gives even ${fDist(R_MIN)} from the antenna (${fS(sEdge)}).`
+            : `The density (${fS(sT)}) is so low that this transmitter reaches it only beyond ${fDist(R_MAX)}.`,
+          [
+            SPREADS,
+            { eq: `r = √(F × δ × P_t × G_t / (4π × S)) = ${fDist(rr)}` },
+            near
+              ? `So the target is only reached ${fDist(rr)} from the antenna, closer than this calculator accepts, and deep in the near field where the formula no longer applies anyway. To fix it, lower the target density below ${fS(sEdge)} or raise the Tx power.`
+              : `${fDist(rr)} is more than this calculator accepts. To fix it, raise the target density above ${fS(sEdge)} or lower the Tx power.`,
+          ],
+        );
+      }
       s.r = rr;
       break;
     }
     case 'p': {
       const pp = eirpFor(sT, r, k, duty) / gLin;
-      if (!(pp >= P_MIN && pp <= P_MAX)) return noSolution(`S = ${fS(sT)} at ${fDist(r)} needs P_t = ${sx(pp, 'W', 3)}, outside the ${sx(P_MIN, 'W')} … ${sx(P_MAX, 'W')} range.`);
+      if (!(pp >= P_MIN && pp <= P_MAX)) {
+        const lo = pp < P_MIN;
+        const sLo = density(P_MIN * gLin, r, k, duty);
+        const sHi = density(P_MAX * gLin, r, k, duty);
+        return noSolution(
+          `The Tx power for this density (${fS(sT)}) at ${fDist(r)} would be ${sx(pp, 'W', 3)}, ${lo ? 'less than the smallest' : 'more than the largest'} power this calculator accepts (${sx(lo ? P_MIN : P_MAX, 'W')}).`,
+          [
+            SPREADS,
+            { eq: `P_t = 4π × r² × S / (F × δ × G_t) = ${sx(pp, 'W', 3)}` },
+            `At ${fDist(r)} the Tx powers this calculator accepts (${sx(P_MIN, 'W')} to ${sx(P_MAX, 'W')}) give ${fS(sLo)} to ${fS(sHi)}. To fix it, choose a target density in that range, or change the distance.`,
+          ],
+        );
+      }
       s.p = pp;
       break;
     }
@@ -368,7 +398,7 @@ function graphs(s: PdState, eirp: number, k: number, duty: number, S: number, ff
 
 export const def: CalcDef<PdState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method: 'Far-field S = F·EIRP/(4πr²) (F = 2.56 with ground reflection), E = √(Sη₀), H = E/η₀ (FCC OET Bulletin 65, 1997); limits from FCC 47 CFR §1.1310 Table 1 and ICNIRP 2020 Table 5; zones λ/2π and 2D²/λ (ICNIRP 2020 App. A).',
   fields,
   defaults,

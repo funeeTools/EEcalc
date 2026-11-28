@@ -216,7 +216,7 @@ describe('audio SNR: warnings and errors at the limits', () => {
   it('EIN below the thermal noise of R_s is rejected', () => {
     const r = run({ ein: -135 });
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/below the thermal noise/);
+    expect(r.error).toBe('The input noise (−135.0 dBu) is below the thermal noise of the source resistance alone (−130.8 dBu).');
   });
   it('band above fs/2, bits solve without a converter, unreachable targets', () => {
     expect(run({ fhi: 30e3 }).ok).toBe(false);
@@ -261,12 +261,12 @@ describe('audio SNR: review fixes', () => {
     const r = run({ solveFor: 'noise', noiseAs: 'en', sigAs: 'dbu', sigDbu: 20, snr: 20, gainDb: 0, adc: false });
     expect(r.ok).toBe(false);
     expect(r.status?.text).toBe('OUT OF RANGE');
-    expect(r.error).toMatch(/e_n/);
+    expect(r.error).toBe('The noise density would have to be 5.48 mV/√Hz, more than the largest value this calculator accepts (100 µV/√Hz).');
   });
   it('OUT OF RANGE: solving the signal for SNR 250 dB (+173 dBu) is refused', () => {
     const r = run({ solveFor: 'sig', snr: 250 });
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/L_sig/);
+    expect(r.error).toMatch(/^The signal level would have to be 17\d\.\d\d dBu, more than the largest value this calculator accepts \(62\.2 dBu\)\.$/);
   });
   it('UX: the sub-LSB warning follows the dither mode', () => {
     const p = { sigAs: 'dbfs' as const, sigDbfs: -150, noiseAs: 'en' as const, en: 0, rs: 0 };
@@ -320,5 +320,37 @@ describe('mode-switch review: ◎ on the noise at the thermal limit', () => {
       expect(Math.abs(st.ein - p2dbu(johnson2(150, 20) * 19980))).toBeLessThan(1e-6);
       expect(st.snr).toBeCloseTo(snr, 9);
     }
+  });
+});
+
+describe('audio SNR: error messages (style guide §5b)', () => {
+  const err = (p: Partial<SnrState>) => {
+    const r = run(p);
+    expect(r.ok, JSON.stringify(p)).toBe(false);
+    expect(r.errorDetail?.length).toBeGreaterThan(0);
+    return r.error;
+  };
+  it('every failure path has a short message and an explanation', () => {
+    expect(err({ gainDb: NaN })).toBe('Gain is not a number.');
+    expect(err({ flo: 0 })).toBe('Lower band edge must be more than 0.');
+    expect(err({ flo: 30e3 })).toBe('The upper band edge (20 kHz) must be above the lower band edge (30 kHz).');
+    expect(err({ rs: -1 })).toBe('Source resistance cannot be negative.');
+    expect(err({ temp: -300 })).toBe('Temperature (-300 °C) must be above absolute zero (−273.15 °C).');
+    expect(err({ fsamp: 0 })).toBe('Sample rate must be more than 0.');
+    expect(err({ fhi: 30e3 })).toBe('The upper band edge (30 kHz) is above half the sample rate (24 kHz).');
+    expect(run({ solveFor: 'bits', adc: false }).error).toBe('Solving for the resolution needs the converter switched on.');
+    expect(err({ bits: 40 })).toBe('Resolution (40 bits) must be between 1 and 32 bits.');
+    expect(err({ noiseAs: 'en', en: -1e-9 })).toBe('Noise density cannot be negative.');
+    expect(err({ solveFor: 'sig', noiseAs: 'en', en: 0, rs: 0, adc: false })).toBe('There is no noise in the chain, so every signal level gives an infinite S/N ratio.');
+    expect(err({ noiseAs: 'en', en: 0, rs: 0, adc: false })).toBe('There is no noise in the chain, so the S/N ratio would be infinite.');
+    expect(err({ solveFor: 'noise', snr: 200, sigAs: 'dbfs', sigDbfs: 0, bits: 16 })).toBe('The 16-bit converter alone limits the S/N ratio to 98.9 dB, below the target (200.0 dB).');
+    expect(err({ solveFor: 'noise', snr: 140, adc: false })).toBe('The thermal noise of the source resistance alone (−130.8 dBu) is more than the target S/N ratio allows (−190.0 dBu).');
+    expect(err({ solveFor: 'bits', snr: 120 })).toBe('The analog noise alone limits the S/N ratio to 77.0 dB, below the target (120.0 dB).');
+    expect(err({ solveFor: 'bits', snr: 200, sigAs: 'dbfs', sigDbfs: 0, noiseAs: 'en', en: 0, rs: 0 })).toBe('Even a 32-bit converter falls short of the target S/N ratio (200.0 dB) at this signal level.');
+  });
+  it('no source resistance: the thermal-noise result has no value instead of −∞ (regression)', () => {
+    const r = run({ rs: 0 });
+    expect(r.ok).toBe(true);
+    expect(r.results.find((x) => x.key === 'johnson')?.value).toBeNull();
   });
 });

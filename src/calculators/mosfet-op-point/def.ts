@@ -1,7 +1,7 @@
 /** MOSFET operating point — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport, type ErrorDetailItem } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_OHM } from '@/core/unitsets';
@@ -108,8 +108,8 @@ const fields: FieldSpec[] = [
       { kind: 'number', key: 'vgs', symbol: 'V_GS', label: 'Gate–source voltage', unit: 'V', solvable: true, min: 0, max: 100, visible: (_s, r) => r.bias === 'vgs', solvedWhen: solvedIn('gate'), onSolve: (_s, r) => (r.solveFor = 'gate'), onUnsolve: (_s, r) => (r.solveFor = 'id') },
       { kind: 'number', key: 'r1', symbol: 'R₁', label: 'Gate resistor to V_DD', units: U_OHM, unitKey: 'r1Unit', min: 1, max: 1e10, visible: isDiv },
       { kind: 'number', key: 'r2', symbol: 'R₂', label: 'Gate resistor to ground', units: U_OHM, unitKey: 'r2Unit', solvable: true, min: 1, max: 1e10, visible: isDiv, solvedWhen: solvedIn('gate'), onSolve: (_s, r) => (r.solveFor = 'gate'), onUnsolve: (_s, r) => (r.solveFor = 'id'), help: 'Solve it (◎) for the gate bias that gives the target I_D.' },
-      { kind: 'number', key: 'rd', symbol: 'R_D', label: 'Drain resistor', units: U_OHM, unitKey: 'rdUnit', solvable: true, min: 0, max: 1e9, onUnsolve: (_s, r) => (r.solveFor = 'id'), help: '0 for a drain tied straight to V_DD (then V_DS = V_DD). Solve it (◎) for a target V_DS.' },
-      { kind: 'number', key: 'rs', symbol: 'R_S', label: 'Source resistor', units: U_OHM, unitKey: 'rsUnit', min: 0, max: 1e9, visible: isDiv, help: 'Source degeneration: stabilises I_D against V_th and K spread.' },
+      { kind: 'number', key: 'rd', symbol: 'R_D', label: 'Drain resistor', units: U_OHM, unitKey: 'rdUnit', solvable: true, min: 0, max: 1e9, limitNote: 'A resistor cannot be negative; 0 Ω ties the drain straight to the supply.', onUnsolve: (_s, r) => (r.solveFor = 'id'), help: '0 for a drain tied straight to V_DD (then V_DS = V_DD). Solve it (◎) for a target V_DS.' },
+      { kind: 'number', key: 'rs', symbol: 'R_S', label: 'Source resistor', units: U_OHM, unitKey: 'rsUnit', min: 0, max: 1e9, limitNote: 'A resistor cannot be negative; 0 Ω ties the source straight to ground.', visible: isDiv, help: 'Source degeneration: stabilises I_D against V_th and K spread.' },
     ],
   },
   {
@@ -134,13 +134,13 @@ const fields: FieldSpec[] = [
         help: 'Fits K to the datasheet forward transconductance g_fs at its test current (typical, or minimum where no typical is given). These are vertical power devices: treat the result as an estimate near that current.',
       },
       { kind: 'select', key: 'form', label: 'K from', apply: (v, s) => carryK(s, v), options: [{ value: 'gfs', label: 'g_fs at a current' }, { value: 'point', label: 'One (V_GS, I_D) point' }, { value: 'k', label: 'K entered directly' }], help: 'K = 2I_D/(V_GS − V_th)² from a point on the transfer curve, K = g_fs²/(2I_D) from a transconductance spec, or K = µC_ox·W/L directly.' },
-      { kind: 'number', key: 'vth', symbol: 'V_th', label: 'Threshold voltage', unit: 'V', min: 0.01, max: 50, help: 'Typical V_GS(th). Note the datasheet test current (often 250 µA or 1 mA): the square law’s V_th is an extrapolation, so fit it to your own data when it matters.' },
+      { kind: 'number', key: 'vth', symbol: 'V_th', label: 'Threshold voltage', unit: 'V', min: 0.01, max: 50, limitNote: 'This page models enhancement MOSFETs, whose threshold is above 0 V; for a P-channel part enter its size.', help: 'Typical V_GS(th). Note the datasheet test current (often 250 µA or 1 mA): the square law’s V_th is an extrapolation, so fit it to your own data when it matters.' },
       { kind: 'number', key: 'gfs', symbol: 'g_fs', label: 'Transconductance', unit: 'S', min: 1e-6, max: 1e4, visible: (_s, r) => r.form === 'gfs' },
       { kind: 'number', key: 'idG', symbol: 'I_D,gfs', label: 'at drain current', units: U_I, unitKey: 'idGUnit', min: 1e-9, max: 1000, visible: (_s, r) => r.form === 'gfs' },
       { kind: 'number', key: 'vgsPt', symbol: 'V_GS1', label: 'Point: gate voltage', unit: 'V', min: 0.01, max: 100, visible: (_s, r) => r.form === 'point' },
       { kind: 'number', key: 'idPt', symbol: 'I_D1', label: 'Point: drain current', units: U_I, unitKey: 'idPtUnit', min: 1e-9, max: 1000, visible: (_s, r) => r.form === 'point', help: 'A point on the typical transfer characteristic (I_D vs V_GS in saturation), with V_th typical. The 2N7000 default (200 mA at 3.35 V) is the point its typical g_fs = 320 mS at 200 mA implies. Do not pair a guaranteed minimum such as I_D(on) with a typical V_th.' },
       { kind: 'number', key: 'k', symbol: 'K', label: 'Transconductance par.', unit: 'A/V²', min: 1e-9, max: 1e5, visible: (_s, r) => r.form === 'k', help: 'K = µC_ox·W/L (Sedra & Smith’s k_n). I_D = (K/2)·V_ov² in saturation.' },
-      { kind: 'number', key: 'lambda', symbol: 'λ', label: 'Channel-length mod.', suffix: '1/V', min: 0, max: 1, help: 'Output-conductance parameter: I_D grows by (1 + λV_DS). Discrete datasheets do not give it; estimate it from the slope of the output curves (λ ≈ ΔI_D/(I_D·ΔV_DS)) or leave 0.' },
+      { kind: 'number', key: 'lambda', symbol: 'λ', label: 'Channel-length mod.', suffix: '1/V', min: 0, max: 1, limitNote: 'λ cannot be negative: the drain current never falls as V_DS rises in saturation. 0 is the usual choice.', help: 'Output-conductance parameter: I_D grows by (1 + λV_DS). Discrete datasheets do not give it; estimate it from the slope of the output curves (λ ≈ ΔI_D/(I_D·ΔV_DS)) or leave 0.' },
       { kind: 'number', key: 'vthMin', symbol: 'V_th,min', label: 'Threshold, min', unit: 'V', optional: true, zeroHint: 'not checked', min: 0.01, max: 50, help: 'Datasheet spread. The page recomputes the bias at both ends; leave blank to skip.' },
       { kind: 'number', key: 'vthMax', symbol: 'V_th,max', label: 'Threshold, max', unit: 'V', optional: true, zeroHint: 'not checked', min: 0.01, max: 50 },
     ],
@@ -163,19 +163,43 @@ const fI = (i: number, d = 3) => si(i, 'A', d);
 const fV = (v: number, d = 4) => si(v, 'V', d).replace(/^-/, '−');
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 2.1, 150 or 320m.`]);
   return v;
 }
+
+const SQUARE = 'Above its threshold the MOSFET carries a drain current that grows with the square of the gate overdrive (square law, saturation):';
+const SQUARE_EQ = { eq: 'I_D = ½ K (V_GS − V_th)² (1 + λ V_DS)' };
+const LOOP_EQ = { eq: 'V_DS = V_DD − I_D × (R_D + R_S)' };
+const POSITIVE: Record<string, string> = {
+  gfs: 'The transconductance g_fs is the datasheet’s forward transconductance (in siemens) at the stated drain current; it is never 0.',
+  idG: 'The datasheet states g_fs at a drain current; enter that current.',
+  idPt: 'The datasheet point is a drain current at a gate voltage on the transfer curve; the current must be more than 0.',
+  k: 'K is the square-law transconductance parameter, I_D = ½K(V_GS − V_th)²; a real MOSFET has K above 0.',
+};
 
 /** K of the square law from the selected fit. */
 export function fitK(s: Pick<FetState, 'form' | 'vth' | 'vgsPt' | 'idPt' | 'gfs' | 'idG' | 'k'>): number {
   if (s.form === 'point') {
-    if (!(s.vgsPt > s.vth)) throw new Error(`The datasheet point V_GS1 = ${fV(s.vgsPt, 3)} must be above V_th = ${fV(s.vth, 3)}.`);
+    if (!(s.vgsPt > s.vth))
+      throw new InputError(`The point's gate voltage (${fV(s.vgsPt, 3)}) must be above the threshold voltage (${fV(s.vth, 3)}).`, [
+        SQUARE,
+        SQUARE_EQ,
+        'A datasheet point at or below the threshold has no overdrive, so it cannot carry the drain current you entered and cannot fix K.',
+        'To fix it, take a point from the transfer curve well above the threshold (at least 1 V above), or lower the threshold voltage to the datasheet’s typical value.',
+      ]);
+    if (!(s.idPt > 0)) throw new InputError('Point: drain current must be more than 0.', [POSITIVE.idPt]);
     return kFromPoint(s.idPt, s.vgsPt, s.vth);
   }
-  if (s.form === 'gfs') return kFromGfs(s.gfs, s.idG);
-  if (s.form === 'k') return s.k;
-  throw new Error(`Unknown parameter form "${String(s.form)}".`);
+  if (s.form === 'gfs') {
+    if (!(s.gfs > 0)) throw new InputError('Transconductance must be more than 0.', [POSITIVE.gfs]);
+    if (!(s.idG > 0)) throw new InputError('The drain current for the transconductance must be more than 0.', [POSITIVE.idG]);
+    return kFromGfs(s.gfs, s.idG);
+  }
+  if (s.form === 'k') {
+    if (!(s.k > 0)) throw new InputError('Transconductance parameter must be more than 0.', [POSITIVE.k]);
+    return s.k;
+  }
+  throw new InputError(`Unknown parameter form "${String(s.form)}".`, ['Choose how K is given under “K from”: g_fs at a current, one point of the transfer curve, or K itself.']);
 }
 
 /**
@@ -218,59 +242,116 @@ export function compute(st: FetState): CalcReport {
 function run(st: FetState): CalcReport {
   const s: FetState = { ...st };
   const vdd = finite('Supply voltage', s.vdd);
-  for (const [n, v] of [['V_th', s.vth], ['λ', s.lambda], ['R_D', s.rd], ['R₁', s.r1], ['R₂', s.r2], ['R_S', s.rs], ['V_GS', s.vgs], ['g_fs', s.gfs], ['I_D (g_fs)', s.idG], ['V_GS1', s.vgsPt], ['I_D1', s.idPt], ['K', s.k]] as const) finite(n, v);
-  if (!(vdd > 0) || !(s.vth > 0) || !(s.lambda >= 0)) throw new Error('V_DD and V_th must be > 0, λ ≥ 0.');
-  if (s.type !== 'n' && s.type !== 'p') throw new Error(`Unknown channel "${String(s.type)}".`);
-  if (s.bias !== 'vgs' && s.bias !== 'divider') throw new Error(`Unknown gate bias "${String(s.bias)}".`);
+  for (const [n, v] of [['Threshold voltage', s.vth], ['Channel-length mod.', s.lambda], ['Drain resistor', s.rd], ['Gate resistor to V_DD', s.r1], ['Gate resistor to ground', s.r2], ['Source resistor', s.rs], ['Gate–source voltage', s.vgs], ['Transconductance', s.gfs], ['The drain current for the transconductance', s.idG], ['Point: gate voltage', s.vgsPt], ['Point: drain current', s.idPt], ['Transconductance par.', s.k]] as const) finite(n, v);
+  if (!(vdd > 0)) throw new InputError('Supply voltage must be more than 0.', ['The supply drives the drain current through the drain resistor; with 0 V nothing flows.']);
+  if (!(s.vth > 0)) throw new InputError('Threshold voltage must be more than 0.', ['This page models enhancement MOSFETs, which are off at V_GS = 0 and have a threshold above 0 V: 0.5–4 V for discrete parts. Enter it as a size; for a P-channel part the page applies the sign.']);
+  if (!(s.lambda >= 0)) throw new InputError('Channel-length mod. cannot be negative.', ['λ describes how the drain current rises slowly with V_DS in saturation; it is 0 or more. Datasheets do not give it: 0 is the usual choice.']);
+  if (s.type !== 'n' && s.type !== 'p') throw new InputError(`Unknown channel type "${String(s.type)}".`, ['Choose N-channel or P-channel under “Channel”.']);
+  if (s.bias !== 'vgs' && s.bias !== 'divider') throw new InputError(`Unknown gate bias "${String(s.bias)}".`, ['Choose a fixed gate–source voltage or the R1/R2 divider under “Gate bias”.']);
   const k = fitK(s);
-  if (!(k > 0) || !Number.isFinite(k)) throw new Error('The fitted K must be > 0: check the datasheet values.');
+  if (!(k > 0) || !Number.isFinite(k)) throw new InputError('The datasheet values give no usable transconductance parameter.', ['K is worked out from the values under “K from” and came out as 0 or infinite. Check those values and their units.']);
   const f: Fet = { vth: s.vth, k, lambda: s.lambda };
   const div = s.bias === 'divider';
   const rs = div ? s.rs : 0;
-  if (!(s.rd >= 0) || !(rs >= 0)) throw new Error('R_D and R_S must be ≥ 0.');
-  if (div && !(s.r1 > 0)) throw new Error('R1 must be > 0.');
-  const fail = (msg: string): CalcReport => ({ ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } });
+  if (!(s.rd >= 0)) throw new InputError('Drain resistor cannot be negative.', ['The drain resistor is a real resistor, 0 Ω or more. 0 Ω ties the drain straight to the supply.']);
+  if (!(rs >= 0)) throw new InputError('Source resistor cannot be negative.', ['The source resistor is a real resistor, 0 Ω or more. 0 Ω ties the source straight to ground.']);
+  if (div && !(s.r1 > 0)) throw new InputError('Gate resistor to V_DD must be more than 0.', ['A 0 Ω upper gate resistor would tie the gate straight to the supply, so the divider would not divide.']);
+  const r2Pos = () => {
+    if (div && !(s.r2 > 0)) throw new InputError('Gate resistor to ground must be more than 0.', ['A 0 Ω lower gate resistor would tie the gate to ground, so the MOSFET would always be off.']);
+  };
+  const fail = (msg: string, detail: ErrorDetailItem[]): CalcReport => failReport(ID, msg, detail, { solveFor: s.solveFor });
+  const tooBig = (id: number) =>
+    fail(`The drain current would be ${fI(id)}, more than this page handles (1 kA).`, [
+      SQUARE,
+      SQUARE_EQ,
+      `With K = ${si(k, 'A/V²', 3)} and this gate bias the square law asks for ${fI(id)}; no real circuit with these resistors carries that.`,
+      'To fix it, check K (or the datasheet values it comes from) and the gate bias for a unit slip, or add drain or source resistance to limit the current.',
+    ]);
 
   let op: OpPoint;
   if (s.solveFor === 'id') {
-    if (div && !(s.r2 > 0)) throw new Error('R2 must be > 0.');
+    r2Pos();
     op = solveOp({ vdd, vg: gateOf(s), rd: s.rd, rs }, f);
-    if (op.id > 1000) return fail(`I_D would be ${fI(op.id)}: over 1 kA. Check K and the bias, or add R_D.`);
+    if (op.id > 1000) return tooBig(op.id);
     s.id = op.id;
     s.vds = op.vds;
   } else if (s.solveFor === 'gate') {
-    const id = finite('Target I_D', s.id);
-    if (!(id > 0)) throw new Error('Target drain current must be > 0.');
+    const id = finite('Drain current', s.id);
+    if (!(id > 0)) throw new InputError('Drain current must be more than 0 when it is the target.', ['Any gate bias below the threshold gives 0 A, so there is no single answer for a target of 0 A. Enter the drain current you want.']);
     const vds = vdd - id * (s.rd + rs);
-    if (!(vds > 1e-9 * vdd)) return fail(`I_D = ${fI(id)} through R_D + R_S = ${fR(s.rd + rs, 3)} would need more than V_DD = ${fV(vdd, 3)} (it drops ${fV(id * (s.rd + rs), 3)}). Lower R_D or the target current.`);
+    if (!(vds > 1e-9 * vdd)) {
+      const r = s.rd + rs;
+      return fail(`The drain current (${fI(id)}) through the drain and source resistors (${fR(r, 3)}) would need ${fV(id * r, 3)}, more than the supply voltage (${fV(vdd, 3)}).`, [
+        'The drain current flows from the supply through the drain resistor, the MOSFET and the source resistor. The MOSFET can only take voltage away, so the resistors get at most the whole supply:',
+        LOOP_EQ,
+        `At ${fI(id)} the resistors alone drop ${fV(id * r, 3)}, which leaves nothing (or less than nothing) for the MOSFET.`,
+        `To fix it, ask for less than ${fI(vdd / r)} (the current with the MOSFET fully on and nothing across it), lower the drain resistor, or raise the supply.`,
+      ]);
+    }
     const vgs = f.vth + vovFor(id, vds, f);
     const vg = vgs + id * rs;
     if (!div) {
-      if (vgs > 100) return fail(`It would take V_GS = ${fV(vgs, 3)}: check the target current and K.`);
+      if (vgs > 100)
+        return fail(`The gate–source voltage would have to be ${fV(vgs, 3)}, more than this page handles (100 V).`, [
+          SQUARE,
+          SQUARE_EQ,
+          `With K = ${si(k, 'A/V²', 3)} it takes an overdrive of ${fV(vgs - f.vth, 3)} to carry ${fI(id)}. Real gates are rated for about ±20 V.`,
+          'To fix it, lower the target current, check K (or the datasheet values it comes from), or use a larger MOSFET.',
+        ]);
       s.vgs = vgs;
     } else {
-      if (!(vg < vdd)) return fail(`The gate would have to sit at ${fV(vg, 3)}, above V_DD = ${fV(vdd, 3)}, which a divider cannot reach. Lower R_S or the target current.`);
+      if (!(vg < vdd))
+        return fail(`The gate would have to sit at ${fV(vg, 3)}, above the supply voltage (${fV(vdd, 3)}), which a divider cannot reach.`, [
+          'The gate divider gives a fraction of the supply, so the gate is always below it. The gate has to be the gate–source voltage above the source, which the source resistor lifts by I_D × R_S:',
+          { eq: `V_G = V_GS + I_D × R_S = ${fV(vgs, 3)} + ${fV(id * rs, 3)} = ${fV(vg, 3)}` },
+          vgs < vdd ? `To fix it, use a source resistor below ${fR((vdd - vgs) / id, 3)}, lower the target current, or raise the supply.` : 'To fix it, lower the target current or raise the supply: the gate–source voltage alone is already above the supply.',
+        ]);
       const r2 = s.type === 'p' ? (s.r1 * (vdd - vg)) / vg : (s.r1 * vg) / (vdd - vg);
-      if (!(r2 >= 1 && r2 <= 1e10)) return fail(`R2 would be ${fR(r2, 3)}, outside 1 Ω … 10 GΩ. Change R1.`);
+      if (!(r2 >= 1 && r2 <= 1e10)) {
+        const per1M = r2 / s.r1 * 1e6;
+        return fail(`The gate resistor to ground would have to be ${fR(r2, 3)}, ${r2 < 1 ? 'less than the smallest' : 'more than the largest'} value this page accepts (${r2 < 1 ? '1 Ω' : '10 GΩ'}).`, [
+          `The divider has to put the gate at ${fV(vg, 3)} from ${fV(vdd, 3)}, which fixes the ratio of the two resistors, not their size.`,
+          `To fix it, change the gate resistor to V_DD: with 1 MΩ the resistor to ground would be ${fR(per1M, 3)}.`,
+        ]);
+      }
       s.r2 = r2;
     }
     op = { id, vgs, vds, region: vds < vgs - f.vth ? 'triode' : 'saturation' };
     s.vds = vds;
   } else if (s.solveFor === 'rd') {
-    const vdsT = finite('Target V_DS', s.vds);
-    if (div && !(s.r2 > 0)) throw new Error('R2 must be > 0.');
-    if (!(vdsT > 0)) throw new Error('Target V_DS must be > 0.');
+    const vdsT = finite('Drain–source voltage', s.vds);
+    r2Pos();
+    if (!(vdsT > 0)) throw new InputError('Drain–source voltage must be more than 0 when it is the target.', ['At 0 V across the MOSFET no drain current flows, which would need an infinitely large drain resistor. Enter the drain–source voltage you want.']);
     const vg = gateOf(s);
-    if (!(vg > f.vth)) return fail(`The gate is at ${fV(vg, 3)}, not above V_th = ${fV(f.vth, 3)}: no drain current flows, so no R_D sets V_DS. Raise the gate bias.`);
+    if (!(vg > f.vth))
+      return fail(`The gate voltage (${fV(vg, 3)}) is not above the threshold voltage (${fV(f.vth, 3)}), so no drain current flows.`, [
+        SQUARE,
+        SQUARE_EQ,
+        'Below the threshold the MOSFET is off, the drain sits at the supply voltage whatever the drain resistor, and no drain resistor can set the drain–source voltage.',
+        `To fix it, raise the gate bias above ${fV(f.vth, 3)} (${div ? 'a larger gate resistor to ground' : 'a higher gate–source voltage'}).`,
+      ]);
     const id = idAtVds(vg, rs, vdsT, f);
-    if (id > 1000) return fail(`I_D would be ${fI(id)}: over 1 kA. Check K and the gate bias.`);
+    if (id > 1000) return tooBig(id);
     const rd = (vdd - vdsT) / id - rs;
-    if (!(vdsT < vdd) || !(rd >= 0)) return fail(`V_DS = ${fV(vdsT, 3)} is out of reach: even with R_D = 0 the drain sits at ${fV(vdd - id * rs, 3)} (V_DD minus the drop across R_S). Choose a lower V_DS.`);
-    if (rd > 1e9) return fail(`R_D would be ${fR(rd, 3)}: over 1 GΩ.`);
+    if (!(vdsT < vdd) || !(rd >= 0)) {
+      const most = vdd - id * rs;
+      return fail(`Drain–source voltage (${fV(vdsT, 3)}) cannot be reached: even with a 0 Ω drain resistor it is at most ${fV(most, 3)}.`, [
+        'The drain current is set by the gate bias. It drops a voltage across the drain and source resistors, and the MOSFET gets the rest of the supply:',
+        LOOP_EQ,
+        `With a 0 Ω drain resistor, ${fI(id)} through the ${fR(rs, 3)} source resistor leaves ${fV(most, 3)} for the MOSFET; a drain resistor only lowers that.`,
+        `To fix it, ask for less than ${fV(most, 3)}${rs > 0 ? ', lower the source resistor' : ''}, or raise the supply.`,
+      ]);
+    }
+    if (rd > 1e9)
+      return fail(`The drain resistor would have to be ${fR(rd, 3)}, more than the largest value this page accepts (1 GΩ).`, [
+        LOOP_EQ,
+        `The gate is only just above the threshold, so the drain current is tiny (${fI(id)}), and a very large drain resistor is needed to drop ${fV(vdd - vdsT, 3)}. Leakage and subthreshold current, which this model leaves out, dominate there.`,
+        'To fix it, raise the gate bias so more current flows, or choose a drain–source voltage closer to the supply.',
+      ]);
     s.rd = rd;
     s.id = id;
     op = { id, vgs: vg - id * rs, vds: vdsT, region: vdsT < vg - id * rs - f.vth ? 'triode' : 'saturation' };
-  } else throw new Error(`Unknown solve-for key "${String(s.solveFor)}".`);
+  } else throw new InputError(`Unknown solve-for choice "${String(s.solveFor)}".`, ['Click ◎ beside the drain current (analysis), the gate bias or the drain resistor to choose what to solve for.']);
 
   const vg = div ? gateOf(s) : op.vgs + op.id * rs;
   const vov = op.vgs - f.vth;
@@ -439,7 +520,7 @@ const near = (a: number | null, b: number) => a != null && Math.abs(a - b) <= 1e
 
 export const def: CalcDef<FetState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Square-law (Shichman–Hodges / SPICE level 1) MOSFET with channel-length modulation (Shichman & Hodges, IEEE JSSC 1968; Sedra & Smith, Microelectronic Circuits 7e §5.2–5.4, §7.4); bias point from V_GS = V_G − I_D·R_S and V_DS = V_DD − I_D(R_D+R_S) by Brent’s method; K fitted from datasheet g_fs or an (I_D, V_GS) point; datasheet presets (onsemi 2N7000, AOS AO3400A, Infineon IRLML2502, IRLZ44N).',
   fields,

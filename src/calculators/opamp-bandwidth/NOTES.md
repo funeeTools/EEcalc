@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `general/opamp-bandwidth` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-opamp-bandwidth.test.ts`
+**Id:** `general/opamp-bandwidth` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-opamp-bandwidth.test.ts`
 
 ## Purpose and scope
 The page covers bandwidth limits of voltage-feedback op-amp stages:
@@ -54,6 +54,8 @@ It solves GBW, gain per stage or slew rate. Resistor values, gain error and nois
 - Harness: SR-solve round trip — f_FP field added. Unreadable solved SR units — fixed in sync.
 - Reviewer: the large-step rise time 0.8·ΔV/SR was faster than t_r — replaced by slew then settle. The follower diagram had a 0 Ω R_f and an "open" R_in — fixed.
 - Re-verify: without slewing the result differed from t_r (V_pk = 0.1 V gave 3.73 µs against 3.42 µs) — now exactly t_r, and τ = t_r/ln9.
+- 2026-11-28: A_OL = 1e14 dB through the API (which skips field limits) gave bandwidth NaN (10^(dB/20) overflowed) → A_OL outside 0–200 dB is an input error. Stages = 2.5 was silently rounded to 3 → now an input error, as the core does for typed integers.
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: op-amp small-signal and full-power bandwidth, phase margin, cascades and rise time, with GBW/gain/SR solves.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: an open-loop gain far above the field range (via the API) gave a NaN bandwidth; a fractional stage count is now an error, not rounded.

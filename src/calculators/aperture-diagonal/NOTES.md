@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/aperture-diagonal` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-aperture-diagonal.test.ts`
+**Id:** `pcb/aperture-diagonal` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-aperture-diagonal.test.ts`
 
 ## Purpose and scope
 A rectangular pin, tab or cutout made with round tools: the diagonal of an L × W rectangle, the smallest stocked drill that covers it (with an IPC-7251 lead clearance), and the opening a router leaves, with corner reliefs. Solve d, L or W.
@@ -41,3 +41,4 @@ A rectangular pin, tab or cutout made with round tools: the diagonal of an L × 
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-25, reviewed and fixed 2026-11-25 (swapped gap labels, corner growth, table slack, dimension values), label overlap fix 2026-11-25.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); a side with no solution is now an error (ok: false) instead of an empty result with a warning; limit notes on clearance and cutter.

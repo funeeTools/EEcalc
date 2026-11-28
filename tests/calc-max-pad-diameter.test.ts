@@ -52,7 +52,7 @@ describe('maximum pad diameter — solve round trips', () => {
     const st: any = { ...def.defaults(), solveFor: 'w', n: 0 };
     const r = runCompute(def, st);
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/at least N = 1/);
+    expect(r.error).toBe('Traces between pads must be at least 1 to solve for the trace width.');
     expect(st.n).toBe(0);
     st.solveFor = 'd';
     expect(res(runCompute(def, st), 'd')).toBeCloseTo(2.34 * MM, 15);
@@ -66,7 +66,41 @@ describe('maximum pad diameter — solve round trips', () => {
   it('a pitch filled by traces and clearances is reported, not a negative pad', () => {
     const r = run({ p: 0.5 * MM, n: 2, w: 0.15 * MM, s: 0.1 * MM });
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/leaving nothing/);
+    expect(r.error).toBe('The 2 traces of 150 µm and 3 clearances of 100 µm fill the pitch (500 µm), leaving nothing for the pad.');
+  });
+  it('every failure path gives the §5b short message and a Notes explanation', () => {
+    const cases: [Partial<MaxPadState>, string][] = [
+      [{ solveFor: 'x' as any }, 'Unknown solve-for choice "x".'],
+      [{ padType: 'x' as any }, 'Unknown pad type "x".'],
+      [{ req: 'x' as any }, 'Unknown ring requirement "x".'],
+      [{ n: -1 }, 'Traces between pads cannot be negative.'],
+      [{ p: 0 }, 'Pitch must be more than 0.'],
+      [{ solveFor: 'p', d: 0 }, 'Pad diameter must be more than 0.'],
+      [{ s: 0 }, 'Clearance must be more than 0.'],
+      [{ w: 0 }, 'Trace width must be more than 0.'],
+      [{ w: NaN }, 'Trace width is not a number.'],
+      [{ maskExp: -1e-6 }, 'Mask expansion cannot be negative.'],
+      [{ fhs: 0 }, 'Finished hole must be more than 0.'],
+      [{ tol: -1e-6 }, 'Hole tolerance (+) cannot be negative.'],
+      [{ allow: -1e-6 }, 'Drill allowance cannot be negative.'],
+      [{ c: -1e-6 }, 'Fab allowance cannot be negative.'],
+      [{ solveFor: 'd', p: 1e3 * MM }, 'The pad could be 999 mm, larger than the 50 mm this page accepts.'],
+      [{ solveFor: 'p', s: 20 * MM, d: 20 * MM }, 'The pitch would be 80.4 mm, more than the 50 mm this page accepts.'],
+      [{ solveFor: 's', d: 20 * MM }, 'The pad (20 mm) and the 2 traces already fill the pitch (2.54 mm), leaving no room for a clearance.'],
+      [{ solveFor: 's', p: 1e3 * MM }, 'The clearance would be 332.7 mm, more than the 50 mm this page accepts.'],
+      [{ solveFor: 'w', d: 20 * MM }, 'The pads (20 mm) are as wide as the pitch (2.54 mm) or wider, so they overlap.'],
+      [{ solveFor: 'w', s: 20 * MM }, 'The 3 clearances of 20 mm need 60 mm, more than the gap between the pads (1 mm).'],
+      [{ solveFor: 'w', p: 1e3 * MM }, 'The trace would be 498.9 mm, more than the 50 mm this page accepts.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length, r.error).toBeGreaterThan(0);
+    }
+  });
+  it('regression: a 50 mm pitch (the field maximum) solves the pad, clearance and trace (they were capped at 20 mm)', () => {
+    for (const solveFor of ['d', 's', 'w'] as const) expect(run({ solveFor, p: 50 * MM }).ok, solveFor).toBe(true);
   });
 });
 

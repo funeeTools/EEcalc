@@ -56,6 +56,7 @@
   --on-amber: #fff;
   --sch-box: rgba(31, 78, 95, 0.035);
   --sch-thermal: #bdb7ab;
+  --sch-thermal-fill: rgba(150, 138, 118, 0.09);
   --sch-box-lead: rgba(196, 123, 23, 0.05);
   --smith-grid: rgba(60, 50, 30, 0.26);
   --smith-grid-minor: rgba(60, 50, 30, 0.09);
@@ -125,6 +126,7 @@
   --on-amber: #1a1309;
   --sch-box: rgba(128, 188, 205, 0.05);
   --sch-thermal: #59616a;
+  --sch-thermal-fill: rgba(255, 255, 255, 0.045);
   --sch-box-lead: rgba(224, 162, 74, 0.07);
   --smith-grid: rgba(255, 255, 255, 0.24);
   --smith-grid-minor: rgba(255, 255, 255, 0.08);
@@ -461,7 +463,8 @@ a.vp-row:hover { background: var(--panel-2); color: var(--accent); }
 .sch-sign { font-size: 12px; font-weight: 700; fill: var(--ink); }
 .sch-box { fill: var(--sch-box); stroke: var(--border-strong); stroke-dasharray: 4 3; }
 /* Thermal circuits always sit in this frame (Schematic.thermalBox, style guide §7a) */
-.sch-thermal { fill: none; stroke: var(--sch-thermal); stroke-width: 1.3; stroke-dasharray: 6 4; }
+.sch-thermal { fill: var(--sch-thermal-fill); stroke: var(--sch-thermal); stroke-width: 1.3; stroke-dasharray: 6 4; }
+.sch-rail { stroke: var(--sch-ink); stroke-width: 3.2; stroke-linecap: round; }
 .sch-thermal-label { font-size: 11px; font-weight: 600; fill: var(--muted); letter-spacing: 0.2px; }
 .sch-box.box-lead { fill: var(--sch-box-lead); }
 .sch-block { fill: var(--sch-fill); stroke: var(--sch-ink); stroke-width: 1.9; }

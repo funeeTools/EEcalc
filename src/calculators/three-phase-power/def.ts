@@ -1,6 +1,7 @@
 /** Three-phase power — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem } from '@/core/calc/types';
+import { InputError, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { type Conn, type Side, SQ3, balanced, pInst, unbalanced } from './model';
@@ -125,30 +126,35 @@ const fields: FieldSpec[] = [
   },
 ];
 
-const LABEL: Record<string, string> = { il: 'Line current', vl: 'Line voltage', pf: 'Power factor', p: 'Real power' };
 const RANGE: Record<'il' | 'vl', [number, number]> = { il: [1e-6, 1e6], vl: [1, 2e6] };
-
-function noSolution(report: CalcReport, key: string, msg: string): CalcReport {
-  report.warnings.push(msg);
-  report.status = { text: 'NO SOLUTION', tone: 'fail' };
-  report.results.push({ key, label: LABEL[key] ?? key, value: null, display: '—', primary: true, solved: true });
-  return report;
-}
 
 const deg = (rad: number) => (rad * 180) / Math.PI;
 const pfText = (pf: number, side: Side) => `${pf.toFixed(3)}${pf >= 1 ? '' : side === 'lag' ? ' lagging' : ' leading'}`;
 
+const ID = 'power/three-phase-power';
+const NAME: Record<string, string> = { vl: 'Line voltage', f: 'Frequency', il: 'Line current', pf: 'Power factor', p: 'Real power', s: 'Apparent power', ia: 'Phase A current', ib: 'Phase B current', ic: 'Phase C current', aDeg: 'Phase A angle', bDeg: 'Phase B angle', cDeg: 'Phase C angle' };
+const POWER_EQ = { eq: 'S = √3 × V_L × I_L    P = S × PF' };
+
 export function compute(st: TpState): CalcReport {
+  try {
+    return run(st);
+  } catch (err) {
+    return errorReport(ID, err);
+  }
+}
+
+function run(st: TpState): CalcReport {
   const num = ['vl', 'f', 'il', 'pf', 'p', 's', 'ia', 'ib', 'ic', 'aDeg', 'bDeg', 'cDeg'] as const;
-  for (const k of num) if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new Error(`${k} must be a finite number.`);
+  for (const k of num) if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new InputError(`${NAME[k]} is not a number.`, [`${NAME[k]} needs a finite number, such as 400, 10 or 0.85.`]);
   const s: TpState = { ...st };
-  if (s.solveFor !== 'vl' && !(s.vl > 0)) throw new Error('Line voltage must be > 0.');
-  if (s.solveFor !== 'il' && !(s.il > 0)) throw new Error('Line current must be > 0.');
-  if (!(s.f > 0)) throw new Error('Frequency must be > 0.');
-  if (s.solveFor !== 'pf' && !(s.pf >= 0 && s.pf <= 1)) throw new Error('Power factor must be in [0, 1].');
+  if (s.solveFor !== 'vl' && !(s.vl > 0)) throw new InputError('Line voltage must be more than 0.', ['The line voltage is the rms voltage between two lines (400 V or 480 V on most industrial supplies); with 0 V no power flows.']);
+  if (s.solveFor !== 'il' && !(s.il > 0)) throw new InputError('Line current must be more than 0.', ['The line current is the rms current in each supply line; with no current no power flows.']);
+  if (!(s.f > 0)) throw new InputError('Frequency must be more than 0.', ['The frequency is used for the equivalent inductance or capacitance of the load and for the instantaneous-power graph; three-phase power is AC (50 or 60 Hz).']);
+  if (s.solveFor !== 'pf' && !(s.pf >= 0 && s.pf <= 1))
+    throw new InputError(`Power factor (${+s.pf.toPrecision(4)}) must be between 0 and 1.`, ['The power factor is the cosine of the angle between each phase voltage and its current: 1 for a resistive load, smaller the further the current lags or leads. It cannot be more than 1 or negative (choose lagging or leading instead).']);
   const warnings: string[] = [];
   const notes: string[] = [];
-  const report: CalcReport = { calc: 'power/three-phase-power', ok: true, solveFor: s.solveFor, results: [], graphs: [], tables: [], warnings, notes };
+  const report: CalcReport = { calc: ID, ok: true, solveFor: s.solveFor, results: [], graphs: [], tables: [], warnings, notes };
 
   // ── solve (S = √3·V_L·I_L and P = S·PF are linear in each unknown: exact closed-form inverses)
   if (s.solveFor === 'il' || s.solveFor === 'vl') {
@@ -156,18 +162,41 @@ export function compute(st: TpState): CalcReport {
     const target = useS ? s.s : s.p;
     // Harness note (error-after-edit, legitimate): typing P = 0, S = 0 or PF = 0 (the fields' minimum, valid
     // for analysis) leaves no power to solve I_L or V_L from — a typed-input error, not a switch error.
-    if (!(target > 0)) throw new Error(`${useS ? 'Apparent' : 'Real'} power must be > 0 to solve for ${s.solveFor === 'il' ? 'the current' : 'the voltage'}.`);
-    if (!useS && !(s.pf > 0)) throw new Error('With PF = 0 the load draws no real power: give S instead of P.');
+    const unknown = s.solveFor === 'il' ? 'line current' : 'line voltage';
+    if (!(target > 0))
+      throw new InputError(`${useS ? 'Apparent' : 'Real'} power must be more than 0 when solving for the ${unknown}.`, [
+        `The ${unknown} is worked out from the power the load draws:`,
+        POWER_EQ,
+        `With no power the ${unknown} would be 0, so there is nothing to solve. Enter the load’s power, or solve for the power instead.`,
+      ]);
+    if (!useS && !(s.pf > 0))
+      throw new InputError(`Power factor cannot be 0 when solving for the ${unknown} from the real power.`, [
+        'At a power factor of 0 the load is purely reactive and draws no real power at all, whatever the current:',
+        POWER_EQ,
+        `So no ${unknown} gives the ${si(target, 'W', 3)} you asked for. Give the apparent power S instead of P (Power given as), or enter the real power factor.`,
+      ]);
     const sva = useS ? target : target / s.pf;
     const x = s.solveFor === 'il' ? sva / (SQ3 * s.vl) : sva / (SQ3 * s.il);
     const [lo, hi] = RANGE[s.solveFor];
-    if (x < lo || x > hi) return noSolution(report, s.solveFor, `${useS ? 'S' : 'P'} = ${si(target, useS ? 'VA' : 'W', 3)} needs ${s.solveFor === 'il' ? 'I_L' : 'V_L'} = ${si(x, s.solveFor === 'il' ? 'A' : 'V', 3)}, outside ${s.solveFor === 'il' ? '1 µA – 1 MA' : '1 V – 2 MV'}.`);
+    if (x < lo || x > hi) {
+      const u = s.solveFor === 'il' ? 'A' : 'V';
+      return failReport(ID, `The ${unknown} would have to be ${si(x, u, 3)}, outside the range this calculator accepts (${si(lo, u)} to ${si(hi, u)}).`, [
+        'The power sets the product of line voltage and current:',
+        POWER_EQ,
+        `${useS ? 'An apparent' : 'A real'} power of ${si(target, useS ? 'VA' : 'W', 3)} at ${s.solveFor === 'il' ? si(s.vl, 'V', 3) : si(s.il, 'A', 3)} needs ${si(x, u, 3)}, which no practical supply has. To fix it, check the power and the ${s.solveFor === 'il' ? 'voltage' : 'current'} for a missing or extra prefix (k, M).`,
+      ], { solveFor: s.solveFor });
+    }
     s[s.solveFor] = x;
   } else if (s.solveFor === 'pf') {
-    if (!(s.p >= 0)) throw new Error('Real power must be ≥ 0.');
+    if (!(s.p >= 0)) throw new InputError('Real power cannot be negative.', ['Enter the real power the load draws (a generator feeding the supply has the same power factor; enter its power as a positive number).']);
     const sva = SQ3 * s.vl * s.il;
     const pf = s.p / sva;
-    if (pf > 1 + 1e-12) return noSolution(report, 'pf', `P = ${si(s.p, 'W', 3)} exceeds S = √3·V_L·I_L = ${si(sva, 'VA', 3)}: no power factor above 1. Raise I_L or V_L, or lower P.`);
+    if (pf > 1 + 1e-12)
+      return failReport(ID, `The real power (${si(s.p, 'W', 3)}) is more than the apparent power the line voltage and current can carry (${si(sva, 'VA', 3)}).`, [
+        'The apparent power is the most real power a load can draw at this voltage and current; the power factor is the share of it that is real:',
+        { eq: `S = √3 × V_L × I_L = √3 × ${si(s.vl, 'V', 3)} × ${si(s.il, 'A', 3)} = ${si(sva, 'VA', 3)}` },
+        `The power factor would have to be ${pf.toPrecision(3)}, but it is at most 1. To fix it, lower the real power below ${si(sva, 'VA', 3)}, or raise the line current above ${si(s.p / (SQ3 * s.vl), 'A', 3)} or the voltage.`,
+      ], { solveFor: 'pf' });
     s.pf = Math.min(1, pf);
   }
 
@@ -204,7 +233,7 @@ export function compute(st: TpState): CalcReport {
   // ── unbalanced 4-wire neutral current
   let ub: ReturnType<typeof unbalanced> | null = null;
   if (s.unbal && s.conn === 'wye') {
-    for (const k of ['ia', 'ib', 'ic'] as const) if (s[k] < 0) throw new Error('Phase currents must be ≥ 0.');
+    for (const k of ['ia', 'ib', 'ic'] as const) if (s[k] < 0) throw new InputError(`${NAME[k]} cannot be negative.`, ['Enter the size (rms) of each phase current; its direction goes in the angle box.']);
     ub = unbalanced(s.ia, s.aDeg, s.ib, s.bDeg, s.ic, s.cDeg);
     const imax = Math.max(s.ia, s.ib, s.ic);
     const g2 = 'Neutral (unbalanced 4-wire)';
@@ -278,7 +307,7 @@ function graphs(s: TpState, b: ReturnType<typeof balanced>): GraphSpec[] {
 
 export const def: CalcDef<TpState> = {
   id: 'power/three-phase-power',
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Balanced three-phase relations (Alexander & Sadiku ch. 12; Glover, Sarma & Overbye ch. 2): Y: V_L = √3·V_ph, I_L = I_ph; Δ: V_L = V_ph, I_L = √3·I_ph; S = √3·V_L·I_L, P = S·cos θ, Q = S·sin θ; per-phase Z = V_ph/I_ph∠θ. I_L, V_L and PF are exact closed-form inverses. Unbalanced 4-wire Y: I_N = I_a + I_b + I_c and Fortescue sequence components.',
   fields,

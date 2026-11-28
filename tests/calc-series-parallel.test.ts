@@ -76,8 +76,8 @@ describe('series/parallel — solve one resistor', () => {
     expect(t.rowTones).toEqual(['pass', 'pass']);
   });
   it('impossible targets say which limit applies', () => {
-    expect(run({ topo: 'series', solveFor: 'rk', solveIdx: 1, req: 20, parts: [part(33), part(1)] }).error).toMatch(/already add up to 33/);
-    expect(run({ topo: 'parallel', solveFor: 'rk', solveIdx: 1, req: 20e3, parts: [part(10e3), part(1)] }).error).toMatch(/can only lower R_eq/);
+    expect(run({ topo: 'series', solveFor: 'rk', solveIdx: 1, req: 20, parts: [part(33), part(1)] }).error).toBe('The target equivalent resistance (20 Ω) is not more than the other resistor (33 Ω), so no R₂ can reach it in series.');
+    expect(run({ topo: 'parallel', solveFor: 'rk', solveIdx: 1, req: 20e3, parts: [part(10e3), part(1)] }).error).toBe('The target equivalent resistance (20 kΩ) is not less than the other resistor (10 kΩ), so no R₂ can reach it in parallel.');
     expect(solveOne('parallel', [1e3, 0], 1, 999).r).toBeCloseTo(999e3, 6);
   });
   it('the solved resistor follows its identity when a resistor above it is removed', () => {
@@ -140,5 +140,26 @@ describe('series/parallel — warnings, examples, fuzz', () => {
       for (const x of r.results.filter((y) => y.primary && typeof y.value === 'number')) expect(Math.abs(res(r2, x.key) / (x.value as number) - 1), `${snap} ${x.key}`).toBeLessThan(1e-9);
     }
     expect(ok).toBeGreaterThan(200);
+  });
+});
+
+describe('series/parallel — every failure has a short message and a Notes explanation', () => {
+  it('messages', () => {
+    const cases: [Partial<SpState>, string][] = [
+      [{ topo: 'series', solveFor: 'rk', solveIdx: 2, req: 14e3, parts: [part(10e3), part(4.7e3), part(1)] }, 'The target equivalent resistance (14 kΩ) is not more than the other resistors (14.7 kΩ together), so no R₃ can reach it in series.'],
+      [{ topo: 'series', solveFor: 'rk', solveIdx: 1, req: 33.00001, parts: [part(33), part(1)] }, 'R₂ would have to be 10 µΩ, less than the smallest value this page accepts (100 µΩ).'],
+      [{ topo: 'parallel', solveFor: 'rk', solveIdx: 1, req: 9999.99999, parts: [part(10e3), part(1)] }, 'R₂ would have to be 10 TΩ, more than the largest value this page accepts (10 TΩ).'],
+      [{ solveFor: 'rk', solveIdx: 1, req: 0 }, 'Equivalent resistance must be more than 0 when solving for a resistor.'],
+      [{ parts: [part(10e3), part(0)] }, 'R₂ must be more than 0.'],
+      [{ parts: [part(10e3), { ...part(1e3), tol: 100 }] }, 'R₂ tolerance (100 %) must be between 0 and 100 %.'],
+      [{ parts: [] }, 'Add at least one resistor.'],
+      [{ v: NaN }, 'Applied voltage is not a number.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.ok).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    }
   });
 });

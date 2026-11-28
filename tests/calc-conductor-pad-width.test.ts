@@ -180,3 +180,37 @@ describe('conductor-to-pad width — examples', () => {
     }
   });
 });
+
+describe('conductor to pad width — error messages (style guide §5b)', () => {
+  const err = (p: Partial<CpwState>, msg: string) => {
+    const r = run(p);
+    expect(r.ok, msg).toBe(false);
+    expect(r.error).toBe(msg);
+    expect(r.errorDetail?.length, msg).toBeGreaterThan(0);
+  };
+  it('every failure path has a short message and an explanation', () => {
+    err({ solveFor: 'x' as any }, 'Unknown solve-for choice "x".');
+    err({ shape: 'x' as any }, 'Unknown land shape "x".');
+    err({ padDef: 'x' as any }, 'Unknown land definition "x".');
+    err({ other: 'x' as any }, 'Unknown connection "x".');
+    err({ k: 0 }, 'Width limit must be more than 0.');
+    err({ solveFor: 'w', ratio: NaN }, 'Trace / land width is not a number.');
+    err({ solveFor: 'w', ratio: 0 }, 'Trace / land width must be more than 0.');
+    err({ solveFor: 'w', d: 0 }, 'Land width must be more than 0.');
+    err({ solveFor: 'ratio', w: 0 }, 'Trace width at land must be more than 0.');
+    err({ wr: 0 }, 'Routing width must be more than 0.');
+    err({ e: -1e-6 }, 'Mask clearance cannot be negative.');
+    err({ reg: -1e-6 }, 'Mask registration cannot be negative.');
+    err({ shape: 'rect', l: 0 }, 'Land length must be more than 0.');
+    err({ other: 'trace', wb: 0 }, 'Its trace width must be more than 0.');
+    err({ other: 'spokes', ns: 0 }, 'Spokes must be more than 0.');
+    err({ other: 'spokes', wsp: 0 }, 'Spoke width must be more than 0.');
+    err({ solveFor: 'w', ratio: 0.01 }, 'The trace width at the land would have to be 60 nm, less than the smallest this page accepts (5 µm).');
+    err({ solveFor: 'd', ratio: 0.01 }, 'The land width would have to be 4 m, more than the largest this page accepts (10 mm).');
+    err({ solveFor: 'ratio', w: 5e-6, d: 0.1 }, 'The trace is 0.005 % of the land width, less than this page accepts (0.01 %).');
+  });
+  it('regression 0.1.1: the balance warning reads "leaves this land", not "leaves the this land"', () => {
+    const w = run({ solveFor: 'ratio', w: 5e-3 }).warnings.join(' ');
+    expect(w).not.toMatch(/the this land/);
+  });
+});

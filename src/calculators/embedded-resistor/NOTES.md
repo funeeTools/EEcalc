@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/embedded-resistor` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-embedded-resistor.test.ts`
+**Id:** `pcb/embedded-resistor` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-embedded-resistor.test.ts`
 
 ## Purpose and scope
 Buried planar resistors: thin film (OhmegaPly NiP, Ticer TCR NiCr, NCAS, CrSiO) and polymer thick-film (PTF) carbon ink. R = R_s · squares with meander corners, untrimmed tolerance from sheet and etch, TCR drift, power rating, narrowest width for a power, and a material table judged against the power. Solve for the straight length L (default), the width W, or the resistance. Default: 100 Ω from 25 Ω/□ OhmegaPly at W = 0.5 mm, 70 °C ambient, 50 mW.
@@ -42,6 +42,8 @@ Not covered: laser-trimming practice beyond the design target, ceramic thick fil
 - Small elements under about 10 mil: model +13 % against Ohmega's measured ±50 % → warning.
 - Plan view drew the film only W wide under the terminations → under all the copper.
 - `pctS` showed "+10.0 % / −10.00 %" → same decimals.
+- 2026-11-28 (error-format pass): solve L for 1 mΩ said "narrow the element" (a wider one gives the longer L); solve W for 1 GΩ said "shorten the element or use a lower sheet resistance" (both wrong way) → hints follow L = W·(R/R_s − 0.56 n_c).
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-25, reviewed 2026-11-25 (temperature-dependent power, small-element warning, film drawing), fixed 2026-11-25.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); NO SOLUTION is now an error (ok: false) instead of a result with a warning; bug: the fix hints for a too-short or too-narrow element pointed the wrong way.

@@ -2,6 +2,7 @@
 
 import { invert } from '@/core/calc/solve';
 import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
+import { InputError, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_CAP, U_FREQ, U_IND, U_OHM, withDefault } from '@/core/unitsets';
@@ -88,8 +89,8 @@ const fields: FieldSpec[] = [
     title: 'Operating point',
     fields: [
       { kind: 'number', key: 'vin', symbol: 'V_in', label: 'Input voltage', unit: 'V', min: 0.1, max: 1000, help: 'Use the highest input voltage for the inductor ripple and peak current (SLVA477), the lowest to check the maximum duty cycle.' },
-      { kind: 'number', key: 'vout', symbol: 'V_out', label: 'Output voltage', unit: 'V', min: 0.05, max: 1000 },
-      { kind: 'number', key: 'iout', symbol: 'I_out', label: 'Output current', unit: 'A', min: 1e-6, max: 1000, help: 'Load current (the average inductor current).' },
+      { kind: 'number', key: 'vout', symbol: 'V_out', label: 'Output voltage', unit: 'V', min: 0.05, max: 1000, limitNote: 'A buck converter regulates a positive output below its input; for a negative rail use an inverting buck-boost.' },
+      { kind: 'number', key: 'iout', symbol: 'I_out', label: 'Output current', unit: 'A', min: 1e-6, max: 1000, limitNote: 'The ripple ratio and the losses are worked out from the load current, so it must be more than 0; for a light-load check enter a small current such as 10 mA.', help: 'Load current (the average inductor current).' },
       { kind: 'number', key: 'fsw', symbol: 'f_sw', label: 'Switching frequency', units: U_FREQ_K, unitKey: 'fswUnit', unitFamily: 'none', solvable: true, min: 1e3, max: 100e6 },
     ],
   },
@@ -112,7 +113,7 @@ const fields: FieldSpec[] = [
         help: 'r = ΔIL/Iout: peak-to-peak inductor ripple as a percentage of the load current. 20–40 % is the usual starting point (TI SLVA477). With a diode rectifier the converter enters discontinuous conduction above 200 %; a forced-PWM synchronous buck stays in CCM with negative inductor current.',
       },
       { kind: 'number', key: 'l', symbol: 'L', label: 'Inductance', units: U_IND_U, unitKey: 'lUnit', solvable: true, min: 1e-9, max: 1, help: 'Use the inductance at the operating current: ferrite and powder cores lose inductance as they approach saturation.' },
-      { kind: 'number', key: 'dcr', symbol: 'DCR', label: 'Winding resistance', units: U_MOHM, unitKey: 'dcrUnit', min: 0, max: 100 },
+      { kind: 'number', key: 'dcr', symbol: 'DCR', label: 'Winding resistance', units: U_MOHM, unitKey: 'dcrUnit', min: 0, max: 100, limitNote: 'A resistance cannot be negative: 0 Ω means an ideal, lossless part.' },
     ],
   },
   {
@@ -120,7 +121,7 @@ const fields: FieldSpec[] = [
     title: 'Output capacitor',
     fields: [
       { kind: 'number', key: 'cout', symbol: 'C_out', label: 'Output capacitance', units: U_CAP_U, unitKey: 'coutUnit', solvable: true, min: 1e-9, max: 1, help: 'Effective capacitance at the output voltage. Ceramic X5R/X7R parts can lose half their rated value under DC bias.' },
-      { kind: 'number', key: 'esr', symbol: 'ESR', label: 'Output cap ESR', units: U_MOHM, unitKey: 'esrUnit', min: 0, max: 100, help: 'Equivalent series resistance of the whole output bank (parallel parts divide it).' },
+      { kind: 'number', key: 'esr', symbol: 'ESR', label: 'Output cap ESR', units: U_MOHM, unitKey: 'esrUnit', min: 0, max: 100, limitNote: 'A resistance cannot be negative: 0 Ω means an ideal, lossless part.', help: 'Equivalent series resistance of the whole output bank (parallel parts divide it).' },
       {
         kind: 'number',
         key: 'dvOut',
@@ -146,8 +147,8 @@ const fields: FieldSpec[] = [
     note: 'Conduction drops set the duty cycle; the rest only feed the loss and efficiency estimate.',
     fields: [
       { kind: 'select', key: 'rect', label: 'Rectifier', options: [{ value: 'sync', label: 'Synchronous (low-side FET)' }, { value: 'diode', label: 'Diode (asynchronous)' }] },
-      { kind: 'number', key: 'rHs', symbol: 'R_on,HS', label: 'High-side on-resistance', units: U_MOHM, unitKey: 'rHsUnit', min: 0, max: 100 },
-      { kind: 'number', key: 'rLs', symbol: 'R_on,LS', label: 'Low-side on-resistance', units: U_MOHM, unitKey: 'rLsUnit', min: 0, max: 100, visible: (s) => s.rect === 'sync' },
+      { kind: 'number', key: 'rHs', symbol: 'R_on,HS', label: 'High-side on-resistance', units: U_MOHM, unitKey: 'rHsUnit', min: 0, max: 100, limitNote: 'A resistance cannot be negative: 0 Ω means an ideal, lossless part.' },
+      { kind: 'number', key: 'rLs', symbol: 'R_on,LS', label: 'Low-side on-resistance', units: U_MOHM, unitKey: 'rLsUnit', min: 0, max: 100, limitNote: 'A resistance cannot be negative: 0 Ω means an ideal, lossless part.', visible: (s) => s.rect === 'sync' },
       { kind: 'number', key: 'vf', symbol: 'V_F', label: 'Diode forward voltage', unit: 'V', min: 0, max: 5, visible: (s) => s.rect === 'diode', help: 'At the load current and a warm junction; Schottky diodes are typically 0.3–0.6 V.' },
       { kind: 'number', key: 'tsw', symbol: 't_edges', label: 'Switch-node edges', unit: 's', min: 0, max: 1e-5, help: 'Sum of the rise and fall times of the switch node. Hard-switching loss ≈ ½·Vin·I·(tr + tf)·fsw.' },
       { kind: 'number', key: 'qg', symbol: 'Q_g', label: 'Total gate charge', unit: 'C', min: 0, max: 1e-5, help: 'Sum over the FETs that are driven each cycle. Gate-drive loss = Qg·Vdrv·fsw (TI SLUA618).' },
@@ -160,7 +161,7 @@ const fields: FieldSpec[] = [
     collapsed: true,
     fields: [
       { kind: 'number', key: 'cin', symbol: 'C_in', label: 'Input capacitance', units: U_CAP_U, unitKey: 'cinUnit', min: 1e-9, max: 1 },
-      { kind: 'number', key: 'esrIn', symbol: 'ESR_in', label: 'Input cap ESR', units: U_MOHM, unitKey: 'esrInUnit', min: 0, max: 100 },
+      { kind: 'number', key: 'esrIn', symbol: 'ESR_in', label: 'Input cap ESR', units: U_MOHM, unitKey: 'esrInUnit', min: 0, max: 100, limitNote: 'A resistance cannot be negative: 0 Ω means an ideal, lossless part.' },
     ],
   },
 ];
@@ -191,23 +192,59 @@ const SOLVE_RANGE: Record<'l' | 'fsw' | 'cout', { lo: number; hi: number }> = {
   cout: { lo: 1e-9, hi: 1 },
 };
 
-const LABEL: Record<string, string> = { l: 'Inductance', fsw: 'Switching frequency', cout: 'Output capacitance', ripplePct: 'Ripple ratio' };
 
 const pct = (x: number, d = 1) => `${(x * 100).toFixed(d)} %`;
 
+const ID = 'power/buck-converter';
+const NUM_LABEL: Record<string, string> = Object.fromEntries(fields.flatMap((f) => (f.kind === 'section' ? f.fields : [f])).flatMap((f) => (f.kind === 'number' ? [[f.key, f.label]] : [])));
+const STEPS_DOWN = 'A buck converter steps down. The switch chops the input into pulses and the inductor and output capacitor average them, so the output is the input times the fraction of each cycle the switch is on (the duty cycle):';
+const DUTY_EQ = { eq: 'V_out ≈ D × V_in' };
+const RIPPLE_EQ = { eq: 'ΔI_L = (V_in − V_out) × D / (L × f_sw)' };
+const positive: Record<string, string> = {
+  vin: 'The input voltage is what the converter steps down from; with 0 V there is nothing to convert.',
+  vout: 'The output voltage sets the duty cycle. A buck converter cannot regulate to 0 V or below; for a negative rail use an inverting buck-boost.',
+  iout: 'The ripple ratio, the peak current and the losses are all worked out from the load current. To check light load, enter a small current such as 10 mA.',
+  fsw: 'The switching frequency sets how long the inductor charges each cycle; at 0 Hz the switch never turns off and the inductor current rises without limit.',
+  l: 'The inductor is what limits how fast the current changes each cycle; with 0 H the ripple would be infinite.',
+  cout: 'The output capacitor absorbs the inductor ripple current; with no capacitance the whole ripple current flows into the load.',
+  ripplePct: 'The ripple ratio is the peak-to-peak inductor ripple as a share of the load current. Zero ripple would need an infinite inductor or frequency. 20–40 % is the usual starting point.',
+  dvOut: 'Zero output ripple would need an infinite output capacitor with no ESR. Type the peak-to-peak ripple your load can accept, such as 10 mV.',
+  cin: 'The input capacitor supplies the pulsed switch current; with no capacitance the input ripple would be unbounded.',
+};
+
+/** The input checks and the solve; compute() turns InputError into the §5b report. */
 export function compute(st: BuckState): CalcReport {
+  try {
+    return run(st);
+  } catch (err) {
+    return errorReport(ID, err);
+  }
+}
+
+function run(st: BuckState): CalcReport {
   const num = ['vin', 'vout', 'iout', 'fsw', 'ripplePct', 'l', 'dcr', 'cout', 'esr', 'dvOut', 'rHs', 'rLs', 'vf', 'tsw', 'qg', 'vdrv', 'cin', 'esrIn', 'iStep'] as const;
-  for (const k of num) if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new Error(`${k} must be a finite number.`);
-  if (!(st.vin > 0) || !(st.vout > 0)) throw new Error('Input and output voltages must be > 0.');
-  if (st.vout >= st.vin) throw new Error(`A buck converter steps down: Vout (${si(st.vout, 'V')}) must be below Vin (${si(st.vin, 'V')}). Use a boost or buck-boost topology.`);
-  if (!(st.iout > 0)) throw new Error('Output current must be > 0.');
-  if (st.solveFor !== 'fsw' && !(st.fsw > 0)) throw new Error('Switching frequency must be > 0.');
-  if (st.solveFor !== 'l' && !(st.l > 0)) throw new Error('Inductance must be > 0.');
-  if (st.solveFor !== 'cout' && !(st.cout > 0)) throw new Error('Output capacitance must be > 0.');
-  if ((st.solveFor === 'l' || st.solveFor === 'fsw') && !(st.ripplePct > 0)) throw new Error('Ripple ratio must be > 0.');
-  if (st.solveFor === 'cout' && !(st.dvOut > 0)) throw new Error('Target output ripple must be > 0.');
-  if (!(st.cin > 0)) throw new Error('Input capacitance must be > 0.');
-  for (const k of ['dcr', 'esr', 'rHs', 'rLs', 'vf', 'tsw', 'qg', 'vdrv', 'esrIn', 'iStep'] as const) if (st[k] < 0) throw new Error(`${k} must be ≥ 0.`);
+  for (const k of num) if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new InputError(`${NUM_LABEL[k]} is not a number.`, [`${NUM_LABEL[k]} needs a finite number, such as 12, 4.7µ or 500k.`]);
+  const needPos = (k: keyof typeof positive) => {
+    if (!((st as any)[k] > 0)) throw new InputError(`${NUM_LABEL[k]} must be more than 0.`, [positive[k]]);
+  };
+  needPos('vin');
+  needPos('vout');
+  if (st.vout >= st.vin)
+    throw new InputError(`Output voltage (${si(st.vout, 'V')}) must be lower than the input voltage (${si(st.vin, 'V')}).`, [
+      STEPS_DOWN,
+      DUTY_EQ,
+      'The switch cannot be on for more than the whole cycle, so the duty cycle is at most 100 % and the output is always below the input.',
+      `To fix it, lower the output voltage below ${si(st.vin, 'V')} or raise the input voltage above ${si(st.vout, 'V')}. For an output above the input use a boost converter; for one either side of it, a buck-boost or SEPIC.`,
+    ]);
+  needPos('iout');
+  if (st.solveFor !== 'fsw') needPos('fsw');
+  if (st.solveFor !== 'l') needPos('l');
+  if (st.solveFor !== 'cout') needPos('cout');
+  if (st.solveFor === 'l' || st.solveFor === 'fsw') needPos('ripplePct');
+  if (st.solveFor === 'cout') needPos('dvOut');
+  needPos('cin');
+  for (const k of ['dcr', 'esr', 'rHs', 'rLs', 'vf', 'tsw', 'qg', 'vdrv', 'esrIn', 'iStep'] as const)
+    if (st[k] < 0) throw new InputError(`${NUM_LABEL[k]} cannot be negative.`, [`${NUM_LABEL[k]} is a loss or part value: 0 means an ideal part, and a negative value would put energy back into the circuit.`]);
 
   const s: BuckState = { ...st };
   const warnings: string[] = [];
@@ -215,9 +252,14 @@ export function compute(st: BuckState): CalcReport {
   const I = s.iout;
   // Lowest Vin at which the switch can still hold Vout at this load (D → 1)
   const vinMin = s.vout + I * (s.dcr + s.rHs);
-  if (s.vin <= vinMin) throw new Error(`Vin must exceed Vout + Iout·(DCR + R_DS(on),HS) = ${si(vinMin, 'V', 4)} at this load (duty cycle would be ≥ 100 %).`);
+  if (s.vin <= vinMin)
+    throw new InputError(`The input voltage (${si(s.vin, 'V')}) is too low to hold the output voltage (${si(s.vout, 'V')}) at this load current (${si(I, 'A', 3)}).`, [
+      'With the switch on all the time (100 % duty cycle) the output is the input minus the drops across the high-side switch and the inductor winding, which grow with the load current:',
+      { eq: `V_in,min = V_out + I_out × (DCR + R_on,HS) = ${si(s.vout, 'V', 4)} + ${si(I, 'A', 3)} × ${si(s.dcr + s.rHs, 'Ω', 3)} = ${si(vinMin, 'V', 4)}` },
+      `Below that no duty cycle can reach the output voltage. To fix it, raise the input voltage above ${si(vinMin, 'V', 4)}, lower the output voltage or the load current, or use parts with less resistance.`,
+    ]);
 
-  const report: CalcReport = { calc: 'power/buck-converter', ok: true, solveFor: s.solveFor, results: [], graphs: [], tables: [], warnings, notes };
+  const report: CalcReport = { calc: ID, ok: true, solveFor: s.solveFor, results: [], graphs: [], tables: [], warnings, notes };
   const at = (patch: Partial<BuckState>) => analyzeBuck(toInputs({ ...s, ...patch }));
 
   // ── solve for the unknown (one forward model, numeric inversion)
@@ -227,11 +269,28 @@ export function compute(st: BuckState): CalcReport {
     const r = invert((x) => at({ [key]: x }).rippleRatio, target, { ...SOLVE_RANGE[key], log: true, samples: 120 });
     // ripple(L) and ripple(fsw) are monotonic, but if rounding ever yields several roots prefer a CCM one
     if (r.ok && r.roots.length > 1) r.roots.sort((a, b) => Number(at({ [key]: b }).mode === 'ccm') - Number(at({ [key]: a }).mode === 'ccm'));
-    if (!r.ok) return noSolution(report, key, `No ${key === 'l' ? 'inductance' : 'frequency'} in ${key === 'l' ? '1 nH – 1 H' : '1 kHz – 100 MHz'} gives a ${s.ripplePct} % ripple ratio (closest ${(r.closestValue * 100).toPrecision(3)} %).`);
+    if (!r.ok) {
+      const what = key === 'l' ? 'inductance' : 'switching frequency';
+      const span = key === 'l' ? '1 nH to 1 H' : '1 kHz to 100 MHz';
+      const tooBig = s.ripplePct / 100 < r.closestValue; // even the largest L or f leaves more ripple than asked
+      return failReport(ID, `No ${what} from ${span} gives a ripple ratio of ${+s.ripplePct.toPrecision(4)} % (the closest is ${(r.closestValue * 100).toPrecision(3)} %).`, [
+        'The inductor ripple current falls as the inductance or the switching frequency rises:',
+        RIPPLE_EQ,
+        `The ripple ratio is that ripple divided by the load current (${si(I, 'A', 3)}). Across the whole ${span} range the ratio stays ${tooBig ? 'above' : 'below'} your target.`,
+        tooBig
+          ? `To fix it, ask for a larger ripple ratio or raise the load current. A light load with a small ripple target needs an impractically large ${what}; 20–40 % at full load is the usual choice.`
+          : `To fix it, ask for a smaller ripple ratio, or solve for the ${key === 'l' ? 'switching frequency' : 'inductance'} instead.`,
+      ], { solveFor: key });
+    }
     s[key] = r.roots[0];
   } else if (s.solveFor === 'cout') {
     const floor = at({ cout: 1e6 }).dVout; // ESR-only limit (C → ∞)
-    if (s.dvOut < floor * (1 - 1e-9)) return noSolution(report, 'cout', `The ESR alone gives ${si(floor, 'V', 3)} of ripple (ESR·ΔIL). Lower the ESR (parallel capacitors) or the inductor ripple to reach ${si(s.dvOut, 'V', 3)}.`);
+    if (s.dvOut < floor * (1 - 1e-9))
+      return failReport(ID, `The output capacitor ESR (${si(s.esr, 'Ω', 3)}) alone gives more ripple (${si(floor, 'V', 3)}) than the target (${si(s.dvOut, 'V', 3)}).`, [
+        'The inductor ripple current flows through the output capacitor. Its charge makes one part of the output ripple, which a larger capacitor shrinks; its series resistance (ESR) makes another part that no amount of capacitance removes:',
+        { eq: `ΔV_out ≥ ESR × ΔI_L = ${si(s.esr, 'Ω', 3)} × ${si(floor / s.esr, 'A', 3)} = ${si(floor, 'V', 3)}` },
+        `To fix it, use an output bank with less than ${si((s.esr * s.dvOut) / floor, 'Ω', 3)} ESR (parallel ceramic capacitors divide it), lower the inductor ripple with a larger inductor or a higher frequency, or accept at least ${si(floor, 'V', 3)} of ripple.`,
+      ], { solveFor: 'cout' });
     if (s.dvOut <= floor * (1 + 1e-9)) {
       // Target at the ESR floor (e.g. ◎ C from an ESR-dominated analysis): above some C the ripple is
       // exactly ESR·ΔIL, so the answer is the smallest C that reaches it (bisection in log C).
@@ -247,7 +306,14 @@ export function compute(st: BuckState): CalcReport {
       report.notes.push(`ΔVout equals the ESR ripple (ESR·ΔIL = ${si(floor, 'V', 3)}): every C above ${si(s.cout, 'F', 3)} gives the same ripple, so that is the smallest C that meets it.`);
     } else {
       const r = invert((c) => at({ cout: c }).dVout, s.dvOut, { ...SOLVE_RANGE.cout, log: true, samples: 120 });
-      if (!r.ok) return noSolution(report, 'cout', `No capacitance in 1 nF – 1 F gives ΔVout = ${si(s.dvOut, 'V', 3)} (closest ${si(r.closestValue, 'V', 3)}).`);
+      if (!r.ok)
+        return failReport(ID, `No output capacitance from 1 nF to 1 F gives an output ripple of ${si(s.dvOut, 'V', 3)} (the closest is ${si(r.closestValue, 'V', 3)}).`, [
+          'The output ripple is the inductor ripple current charging the output capacitor, plus the drop across its ESR. A larger capacitor gives less ripple, down to the ESR floor:',
+          { eq: 'ΔV_out ≈ ΔI_L / (8 × f_sw × C_out) + ESR × ΔI_L' },
+          r.closestValue > s.dvOut
+            ? 'Even 1 F leaves more ripple than your target. To fix it, lower the inductor ripple (a larger inductor or higher frequency) or the ESR, or accept more ripple.'
+            : 'Even 1 nF gives less ripple than your target, so any practical capacitor meets it. To fix it, ask for less ripple or choose the capacitor by the load step instead.',
+        ], { solveFor: 'cout' });
       s.cout = r.roots[0];
     }
   }
@@ -345,13 +411,6 @@ export function compute(st: BuckState): CalcReport {
   );
   report.details = { ...o, inputs: toInputs(s), coutOvershoot: cOver, coutUndershoot: cUnder };
   report.graphs = graphs(s, o);
-  return report;
-}
-
-function noSolution(report: CalcReport, key: string, msg: string): CalcReport {
-  report.warnings.push(msg);
-  report.status = { text: 'NO SOLUTION', tone: 'fail' };
-  report.results.push({ key, label: LABEL[key] ?? key, value: null, display: '—', primary: true, solved: true });
   return report;
 }
 
@@ -480,7 +539,7 @@ function graphs(s: BuckState, o: BuckOutputs): GraphSpec[] {
 
 export const def: CalcDef<BuckState> = {
   id: 'power/buck-converter',
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Steady-state CCM/DCM buck power stage: duty from inductor volt-second balance with switch, DCR and diode drops (Erickson & Maksimović ch. 3, 5); ripple, inductor and capacitor equations per TI SLVA477 (Hauke); output/input ripple evaluated exactly on the piecewise-linear current (charge + ESR); first-order switching (½·V·I·t·f) and gate (Qg·V·f, TI SLUA618) losses. L, fsw and Cout are solved by Brent root finding on the same forward model.',
   fields,

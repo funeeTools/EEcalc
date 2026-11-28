@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `rf/attenuator-designer` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts` (circuit diagram is drawn there), `tests/calc-attenuator-designer.test.ts`
+**Id:** `rf/attenuator-designer` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts` (circuit diagram is drawn there), `tests/calc-attenuator-designer.test.ts`
 
 ## Purpose and scope
 Matched resistive pads: Pi, T, bridged-T (equal impedances) and the minimum-loss L pad (unequal), with E12/E24/E48/E96 parts, return loss, and the dissipation of each resistor and the load for a given input power. Two modes: design (resistors from A, Z₁, Z₂) and analysis (attenuation and match from three resistors).
@@ -42,6 +42,8 @@ Not covered: frequency-dependent behaviour (parasitics, leakage above about 40 d
 - Leaving the L pad for Pi/T always gave NO SOLUTION (`minloss-75-50` example, then select Pi): the as-built E96 loss 5.7137 dB was below A_min 5.7195 dB.
 - Theory claims corrected: E-series accuracy (first quoted on a coarser grid), "input shunt hottest" only above about 6 dB, noise F = 1 + (L−1)T/T₀ not "= L".
 - Harness: no-solution badge left stale R2/R3; analysis → design with A < A_min was a red error; bridged-T R1 clipped.
+- Small-attenuation precision (2026-11-28): `topology: 'pi', atten: 1e-11` threw "Every resistor must be finite"; `topology: 't', atten: 1e-15` gave 32 Ω series arms (true 2.9 fΩ). Fixed with expm1 and rearranged arm formulas; test: tiny attenuation.
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-22, reviewed and fixed 2026-11-22 (V₁/V₂, L → Pi/T, warnings, theory numbers), diagram added 2026-11-22, mode-switch fixes 2026-11-23.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: pad formulas lost precision at small attenuation (direct 10^(A/20) − 1): a 1e-11 dB Pi pad threw an error, a 1e-15 dB T pad gave 32 Ω series arms, 1e-6 dB was about 1 % off; now exact via expm1, and a design needing a resistor outside 100 nΩ–1 TΩ is a NO SOLUTION error.

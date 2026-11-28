@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { def } from '@/calculators/dipole-antenna/def';
+import { def, type DipoleState } from '@/calculators/dipole-antenna/def';
+import { runCompute } from '@/core/calc/page';
 import { C0, Ci, Si, calcDipole, feedImpedance } from '@/calculators/dipole-antenna/model';
 
 const res = (r: { results: { key: string; value: unknown }[] }, k: string) => r.results.find((x) => x.key === k)?.value as number;
@@ -116,13 +117,15 @@ describe('dipole antenna: edge cases', () => {
     expect(near.warnings.some((w) => w.includes('antiresonance'))).toBe(true);
     const fat = def.compute({ ...def.defaults(), solveFor: 'len', f: 100e6, d: 0.05 });
     expect(fat.warnings.some((w) => w.includes('thick dipole'))).toBe(true);
-    expect(() => def.compute({ ...def.defaults(), solveFor: 'xin', f: 1e3, len: 1 })).toThrow(/below 0.005/);
+    expect(() => def.compute({ ...def.defaults(), solveFor: 'xin', f: 1e3, len: 1 })).toThrow(/far too short for the frequency/);
     expect(() => def.compute({ ...def.defaults(), d: 0 })).toThrow();
   });
-  it('unreachable target reactance returns ok with NO SOLUTION, never NaN', () => {
+  it('unreachable target reactance is NO SOLUTION, never NaN', () => {
     const r = def.compute({ ...def.defaults(), solveFor: 'len', xin: 5e4 });
+    expect(r.ok).toBe(false);
     expect(r.status?.text).toBe('NO SOLUTION');
-    expect(r.results.every((x) => x.value === null || Number.isFinite(x.value as number))).toBe(true);
+    expect(r.error).toMatch(/^No length gives a feed reactance of 50 kΩ: with this wire and frequency it only reaches .* to .*\.$/);
+    expect(r.errorDetail?.length).toBeGreaterThan(1);
   });
   it('every example computes, with finite results and graph data', () => {
     for (const ex of def.examples ?? []) {
@@ -151,8 +154,8 @@ describe('dipole antenna: review regressions', () => {
     ]) {
       const r = def.compute({ ...def.defaults(), ...st });
       expect(r.status?.text).toBe('NO SOLUTION');
-      expect(r.warnings[0]).toMatch(/only spans .* to .* over that window/);
-      expect(r.warnings[0]).not.toMatch(/too thick/);
+      expect(r.error).toMatch(/only reaches .+ to .+/);
+      expect([r.error, ...(r.errorDetail ?? [])].join(' ')).not.toMatch(/too thick/);
     }
   });
   it('split-lobe note follows θ_max (broadside strongest up to ≈ 1.44 λ)', () => {
@@ -209,5 +212,27 @@ describe('dipole — page text (review regression)', () => {
     } catch (e) {
       expect(String(e)).not.toMatch(/\bnull\b/);
     }
+  });
+});
+
+describe('dipole — error messages (style guide §5b)', () => {
+  const err = (st: Partial<DipoleState>) => {
+    const r = runCompute(def, { ...def.defaults(), ...st });
+    expect(r.ok).toBe(false);
+    expect(r.errorDetail?.length).toBeGreaterThan(0);
+    return r.error;
+  };
+  it('every failure path has a short message and an explanation', () => {
+    expect(err({ f: NaN })).toBe('Frequency is not a number.');
+    expect(err({ f: 0 })).toBe('Frequency must be more than 0.');
+    expect(err({ solveFor: 'xin', len: 0 })).toBe('Total length must be more than 0.');
+    expect(err({ d: 0 })).toBe('Wire diameter must be more than 0.');
+    expect(err({ sigma: 0 })).toBe('Conductivity must be more than 0.');
+    expect(err({ z0: 0 })).toBe('Feed-line impedance must be more than 0.');
+    expect(err({ solveFor: 'xin', f: 1e3, len: 1 })).toBe('The total length (1 m) is far too short for the frequency (1 kHz): only 0.0000033 wavelengths.');
+    expect(err({ solveFor: 'xin', f: 1e9, len: 10 })).toBe('The total length (10 m) is too long for the frequency (1 GHz): 33.4 wavelengths.');
+    expect(err({ solveFor: 'xin', f: 100e6, len: 1.4, d: 1 })).toBe('The wire diameter (1 m) must be much smaller than the total length (1.4 m).');
+    expect(err({ solveFor: 'xin', f: 300e6, len: C0 / 300e6 })).toBe('The total length (999.3 mm) is a whole number of wavelengths (1 λ), where this model gives no feed impedance.');
+    expect(err({ solveFor: 'f', len: 10, d: 2e-3, xin: 2000 })).toMatch(/^No frequency gives a feed reactance of 2 kΩ: this wire only reaches /);
   });
 });

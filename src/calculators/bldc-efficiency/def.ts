@@ -2,7 +2,7 @@
 
 import { brent } from '@/core/calc/solve';
 import type { CalcDef, CalcReport, GraphSpec, ResultItem } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport, type ErrorDetailItem } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_FREQ, U_IND, withDefault } from '@/core/unitsets';
@@ -166,9 +166,20 @@ const fW = (p: number) => si(p, 'W', 3);
 const pc = (x: number, d = 1) => `${(x * 100).toFixed(d)} %`;
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${NAME[name] ?? name} is not a number.`, [`${NAME[name] ?? name} needs a finite number. Take it from the motor or controller datasheet.`]);
   return v;
 }
+
+/** Plain-English names of the inputs, for messages (the field labels are short column headings). */
+const NAME: Record<string, string> = {
+  rLL: 'Terminal resistance', tW: 'Winding temperature', p: 'Pole pairs', lLL: 'Inductance', vdc: 'DC bus voltage', rds: 'Switch on-resistance', tsw: 'Rise + fall time', fsw: 'PWM frequency', pCtrl: 'Controller power',
+  i0: 'No-load current', n0: 'No-load speed', eddy: 'Eddy share', pFeRef: 'Iron loss', nRef: 'Reference speed', hyst: 'Hysteresis share', tFric: 'Friction torque', bVisc: 'Viscous friction',
+  kv: 'Speed constant', k: 'Torque constant', n: 'Speed', i: 'Current', tq: 'Shaft torque',
+};
+const LIMIT = 'The inverter can only apply up to the DC bus voltage to the motor. The motor needs its back-EMF, which rises with speed, plus the voltage the current drops across the winding resistance, which rises with torque:';
+const LIMIT_EQ = { eq: 'V_need = K × ω + I × R  ≤  V_dc' };
+const minus = (x: number) => String(x).replace('-', '−');
+const nonNegative = (k: string, why: string) => new InputError(`${NAME[k]} cannot be negative.`, [why]);
 
 export function paramsOf(s: BldcState): BldcParams {
   const k = s.drive === 'block' && s.kForm === 'kv' ? 1 / s.kv : s.k;
@@ -205,8 +216,8 @@ export function maxSpeed(b: BldcParams, t: number): number | null {
   return brent(f, 0, hi, 1e-13 * hi);
 }
 
-function outOfRange(s: BldcState, msg: string): CalcReport {
-  return { ...emptyReport(ID), ok: false, solveFor: s.solveFor, status: { text: 'OUT OF RANGE', tone: 'warn' }, error: msg };
+function outOfRange(s: BldcState, msg: string, detail: ErrorDetailItem[]): CalcReport {
+  return failReport(ID, msg, detail, { solveFor: s.solveFor, status: 'OUT OF RANGE' });
 }
 
 function run(st: BldcState): CalcReport {
@@ -214,18 +225,32 @@ function run(st: BldcState): CalcReport {
   for (const key of ['rLL', 'tW', 'p', 'lLL', 'vdc', 'rds', 'tsw', 'fsw', 'pCtrl'] as const) finite(key, s[key]);
   if (s.lossForm === 'noload') for (const key of ['i0', 'n0', 'eddy'] as const) finite(key, s[key]);
   else for (const key of ['pFeRef', 'nRef', 'hyst', 'tFric', 'bVisc'] as const) finite(key, s[key]);
-  if (!(s.rLL > 0)) throw new Error('Terminal resistance must be > 0.');
-  if (!(s.vdc > 0)) throw new Error('DC bus voltage must be > 0.');
-  if (!(s.p >= 1)) throw new Error('Pole pairs must be ≥ 1.');
+  if (!(s.rLL > 0)) throw new InputError('Terminal resistance must be more than 0.', ['Every winding has some resistance; it is what turns current into copper loss. Measure it line to line (between two motor leads) or take it from the datasheet.']);
+  if (!(s.vdc > 0)) throw new InputError('DC bus voltage must be more than 0.', ['The DC bus is what the inverter switches onto the motor windings. Enter the supply or battery voltage.']);
+  if (!(s.p >= 1)) throw new InputError('Pole pairs must be 1 or more.', ['A motor has at least one pair of magnet poles (a north and a south). Half the magnet count gives the pole pairs: a 14-magnet outrunner has 7.']);
   s.p = Math.round(s.p);
-  for (const key of ['lLL', 'rds', 'tsw', 'fsw', 'pCtrl'] as const) if (s[key] < 0) throw new Error(`${key} must be ≥ 0.`);
-  if (s.lossForm === 'coeff' && (s.pFeRef < 0 || !(s.nRef > 0) || s.hyst < 0 || s.hyst > 100 || s.tFric < 0 || s.bVisc < 0)) throw new Error('Iron-loss and friction inputs must be ≥ 0 (n_ref > 0, hysteresis share 0 … 100 %).');
-  if (s.lossForm === 'noload' && (s.i0 < 0 || !(s.n0 > 0) || s.eddy < 0 || s.eddy > 100)) throw new Error('No-load inputs: I₀ ≥ 0, n₀ > 0, eddy share 0 … 100 %.');
-  const kRaw = s.drive === 'block' && s.kForm === 'kv' ? finite('K_v', s.kv) : finite('K_t', s.k);
-  if (!(kRaw > 0)) throw new Error('Torque / speed constant must be > 0.');
+  const SPEC = 'Take it from the datasheet, or enter 0 to leave it out.';
+  for (const key of ['lLL', 'rds', 'tsw', 'fsw', 'pCtrl'] as const) if (s[key] < 0) throw nonNegative(key, SPEC);
+  if (s.lossForm === 'coeff') {
+    for (const key of ['pFeRef', 'tFric', 'bVisc'] as const) if (s[key] < 0) throw nonNegative(key, 'A loss can only take power away from the shaft, so it is 0 or more. ' + SPEC);
+    if (!(s.nRef > 0)) throw new InputError('Reference speed must be more than 0.', ['The iron loss is scaled from the speed at which it was measured. Enter that speed.']);
+    if (s.hyst < 0 || s.hyst > 100) throw new InputError(`Hysteresis share (${minus(s.hyst)} %) must be between 0 and 100 %.`, ['The iron loss is split into a hysteresis part, which grows with speed, and an eddy-current part, which grows with speed squared. The hysteresis share is the first part as a percentage of the whole.']);
+  }
+  if (s.lossForm === 'noload') {
+    if (s.i0 < 0) throw nonNegative('i0', 'The no-load current is what the motor draws spinning with nothing on the shaft, 0 A or more. Take it from the datasheet.');
+    if (!(s.n0 > 0)) throw new InputError('No-load speed must be more than 0.', ['The no-load losses are scaled from the speed at which the no-load current was measured. Enter that speed.']);
+    if (s.eddy < 0 || s.eddy > 100) throw new InputError(`Eddy share (${minus(s.eddy)} %) must be between 0 and 100 %.`, ['The no-load loss is split into a part that grows with speed and an eddy-current part that grows with speed squared. The eddy share is the second part as a percentage of the whole.']);
+  }
+  const kRaw = s.drive === 'block' && s.kForm === 'kv' ? finite('kv', s.kv) : finite('k', s.k);
+  if (!(kRaw > 0)) throw new InputError(`${s.drive === 'block' && s.kForm === 'kv' ? 'Speed constant' : 'Torque constant'} must be more than 0.`, ['The torque constant is the torque per amp, and the speed constant the speed per volt. A motor with either at 0 makes no torque. Take it from the datasheet.']);
   const b = paramsOf(s);
-  if (s.drive === 'block' && s.kForm === 'kv' && (b.k > 100 || b.k < 1e-6)) return outOfRange(s, `K_t = 1/K_v would be ${si(b.k, 'N·m/A', 3)}, outside the 1 µN·m/A … 100 N·m/A this input accepts. Check the K_v value and its unit.`);
-  if (!(b.rLL > 0)) throw new Error('Winding temperature gives a non-positive resistance.');
+  if (s.drive === 'block' && s.kForm === 'kv' && (b.k > 100 || b.k < 1e-6))
+    return outOfRange(s, `The speed constant (${si(s.kv, 'rpm/V', 3)}) gives a torque constant of ${si(b.k, 'N·m/A', 3)}, outside what this page accepts (1 µN·m/A to 100 N·m/A).`, [
+      'In block drive the torque constant is the inverse of the speed constant (in SI units):',
+      { eq: 'K_t = 1 / K_v' },
+      'Hobby motors are rated from about 100 to 5000 rpm/V. Check the speed constant and its unit.',
+    ]);
+  if (!(b.rLL > 0)) throw new InputError(`The winding temperature (${minus(s.tW)} °C) is too low for this resistance model.`, ['Copper resistance is scaled linearly with temperature (about 0.4 % per kelvin), and that line reaches zero near −235 °C. Enter a temperature of −60 °C or more.']);
 
   const warnings: string[] = [];
   const notes: string[] = [];
@@ -233,35 +258,52 @@ function run(st: BldcState): CalcReport {
 
   // ── solve
   if (s.solveFor !== 'n') {
-    finite('Speed', s.n);
-    if (s.n < 0) throw new Error('Speed must be ≥ 0.');
+    finite('n', s.n);
+    if (s.n < 0) throw new InputError('Speed cannot be negative.', ['This page treats the motor as motoring in one direction. Enter the speed as a positive number.']);
   }
   if (s.solveFor === 'tq') {
-    finite('Current', s.i);
-    if (s.i < 0) throw new Error('Current must be ≥ 0.');
+    finite('i', s.i);
+    if (s.i < 0) throw new InputError('Current cannot be negative.', ['This page treats the motor as motoring: current flows in and torque comes out. Enter the current as a positive number.']);
     const t = torqueForCurrent(b, s.n, s.i);
     if (t < 0) {
       const iMin = point(b, s.n, 0).current;
-      return { ...emptyReport(ID), ok: false, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' }, error: `I = ${si(s.i, 'A', 3)} does not even cover the losses at ${fmtRpm(s.n)} (needs ${si(iMin, 'A', 3)} for zero shaft torque). Raise the current or lower the speed.` };
+      return failReport(ID, `The current (${si(s.i, 'A', 3)}) does not even cover the motor’s own losses at ${fmtRpm(s.n)}, which need ${si(iMin, 'A', 3)}.`, [
+        'Part of the motor’s torque is used up inside it, by iron loss and friction, before any reaches the shaft. The current must first supply that:',
+        { eq: `T_shaft = K_t × I − T_loss(n),  T_loss at ${fmtRpm(s.n)} = K_t × ${si(iMin, 'A', 3)}` },
+        `With less current the shaft torque would be negative: the load would have to drive the motor. To fix it, raise the current above ${si(iMin, 'A', 3)} or lower the speed.`,
+      ], { solveFor: s.solveFor });
     }
-    if (t > 1e5) return outOfRange(s, `The shaft torque would be ${fT(t)}, above the 100 kN·m this input accepts. Check K_t and the current.`);
+    if (t > 1e5)
+      return outOfRange(s, `The shaft torque would be ${fT(t)}, more than this page accepts (100 kN·m).`, ['The torque is the torque constant times the current, less the losses:', { eq: `T ≈ K_t × I = ${si(b.k, 'N·m/A', 3)} × ${si(s.i, 'A', 3)}` }, 'Check the torque constant and the current for a wrong prefix or unit.']);
     s.tq = t;
   } else {
-    finite('Shaft torque', s.tq);
-    if (s.tq < 0) throw new Error('Shaft torque must be ≥ 0 (motoring only).');
+    finite('tq', s.tq);
+    if (s.tq < 0) throw new InputError('Shaft torque cannot be negative.', ['This page treats the motor as motoring only: it drives the load. Braking or generating (negative torque) is not modelled.']);
   }
   if (s.solveFor === 'n') {
     const w = maxSpeed(b, s.tq);
     if (w == null) {
       const v0 = point(b, 0, s.tq);
-      return { ...emptyReport(ID), ok: false, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' }, error: `Even at standstill ${fT(s.tq)} needs ${si(v0.vNeed, 'V', 3)} (${pc(v0.mod)} of what V_dc = ${si(s.vdc, 'V', 3)} can supply). Lower the torque or raise V_dc.` };
+      return failReport(ID, `Even at standstill this torque (${fT(s.tq)}) needs ${+v0.mod.toPrecision(3)} times the voltage the DC bus (${si(s.vdc, 'V', 3)}) can supply.`, [
+        LIMIT,
+        LIMIT_EQ,
+        `At standstill there is no back-EMF, but the current for ${fT(s.tq)} already drops ${si(v0.vNeed, 'V', 3)} across the winding${s.drive === 'sine' ? ' (phase RMS)' : ''}, more than the inverter can apply. So the motor cannot even start against this load.`,
+        'To fix it, lower the torque, raise the DC bus voltage, or use a motor with a higher torque constant or a lower resistance.',
+      ], { solveFor: s.solveFor });
     }
-    if (w > 1e6) return outOfRange(s, `The top speed would be ${si(w, 'rad/s', 3)} (${(w / RPM).toPrecision(3)} rpm), above the 10⁶ rad/s this input accepts: V_dc/K_t is unrealistically high. Check K_t and V_dc.`);
+    if (w > 1e6)
+      return outOfRange(s, `The top speed would be ${(w / RPM).toPrecision(3)} rpm, more than this page accepts (10⁶ rad/s).`, [LIMIT, LIMIT_EQ, 'The top speed is about the DC bus voltage divided by the torque constant, so a very small torque constant gives an unrealistic speed. Check the torque constant and the DC bus voltage for a wrong prefix or unit.']);
     s.n = w;
   }
   const op = point(b, s.n, s.tq);
   if (s.solveFor !== 'tq' && op.current > 1e5)
-    return outOfRange(s, `The current would be ${si(op.current, 'A', 3)}, above the 100 kA this input accepts: the losses or the torque need far more than K_t can give${s.lossForm === 'coeff' && s.nRef < 1 ? ' (n_ref is tiny, so the iron loss scaled to this speed is enormous)' : ''}. Check K_t, the loss inputs and the torque.`);
+    return outOfRange(s, `The current would be ${si(op.current, 'A', 3)}, more than this page accepts (100 kA).`, [
+      'The current is the torque the motor must make, shaft torque plus its own loss torque, divided by the torque constant:',
+      { eq: `I = (T + T_loss) / K_t = ${fT(op.tEm)} / ${si(b.k, 'N·m/A', 3)}` },
+      s.lossForm === 'coeff' && s.nRef < 1
+        ? 'The reference speed is tiny, so the iron loss measured there, scaled up to this speed, becomes enormous. Check the reference speed and its unit.'
+        : 'Check the torque constant, the loss inputs and the torque for a wrong prefix or unit.',
+    ]);
   if (s.solveFor !== 'tq') s.i = op.current;
 
   if (op.mod > 1 + 1e-9) {
@@ -458,7 +500,7 @@ const oneOf = <T extends string>(name: string, ok: readonly T[]) => (raw: unknow
 
 export const def: CalcDef<BldcState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Loss breakdown at a speed/torque point: copper I²R in the drive’s current convention (block: I_dc, I²R_LL; sinusoidal: I_rms, 1.5·I²R_LL), iron loss with constant-flux hysteresis ∝ f + eddy ∝ f² (Bertotti 1988) or a no-load-test loss, Coulomb + viscous friction, inverter conduction R_DS·I² and linearised switching ½VI(t_r+t_f)f (Mohan et al. §2-3; Infineon MOSFET loss AN); voltage limit V_dc (block) or V_dc/√6 phase RMS (SVPWM); Brent for the top speed. Krishnan, PMSM and BLDC Motor Drives (2010).',
   fields,

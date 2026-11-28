@@ -245,6 +245,33 @@ describe('BLDC — warnings, errors, examples', () => {
     expect(run({ hyst: 150 }).ok).toBe(false);
     expect(run({ k: NaN }).ok).toBe(false);
   });
+  it('every failure has a short message and a Notes explanation', () => {
+    const cases: [Partial<BldcState>, string | RegExp][] = [
+      [{ solveFor: 'tq', i: 0.01 }, /^The current \(10 mA\) does not even cover the motor’s own losses at 3000 rpm, which need .+\.$/],
+      [{ solveFor: 'n', tq: 50 }, /^Even at standstill this torque \(50 N·m\) needs .+ times the voltage the DC bus \(48 V\) can supply\.$/],
+      [{ nRef: 1e-3 }, /^The current would be .+, more than this page accepts \(100 kA\)\.$/],
+      [{ solveFor: 'tq', k: 100, i: 1e5, lLL: 0 }, /^The shaft torque would be .+, more than this page accepts \(100 kN·m\)\.$/],
+      [{ drive: 'block', kForm: 'kv', kv: 1e-3 }, /^The speed constant \(.+\) gives a torque constant of .+, outside what this page accepts \(1 µN·m\/A to 100 N·m\/A\)\.$/],
+      [{ rLL: 0 }, 'Terminal resistance must be more than 0.'],
+      [{ vdc: 0 }, 'DC bus voltage must be more than 0.'],
+      [{ p: 0 }, 'Pole pairs must be 1 or more.'],
+      [{ rds: -1 }, 'Switch on-resistance cannot be negative.'],
+      [{ hyst: 150 }, 'Hysteresis share (150 %) must be between 0 and 100 %.'],
+      [{ lossForm: 'noload', eddy: -1 }, 'Eddy share (−1 %) must be between 0 and 100 %.'],
+      [{ lossForm: 'noload', n0: 0 }, 'No-load speed must be more than 0.'],
+      [{ k: 0 }, 'Torque constant must be more than 0.'],
+      [{ tq: -1 }, 'Shaft torque cannot be negative.'],
+      [{ n: -1 }, 'Speed cannot be negative.'],
+      [{ k: NaN }, 'Torque constant is not a number.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      if (typeof msg === 'string') expect(r.error).toBe(msg);
+      else expect(r.error).toMatch(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    }
+  });
   it('every example computes and the first equals the defaults', () => {
     expect(def.examples![0].state).toEqual(def.defaults());
     for (const e of def.examples!) {

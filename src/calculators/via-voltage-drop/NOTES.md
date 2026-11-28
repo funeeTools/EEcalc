@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/via-voltage-drop` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-via-voltage-drop.test.ts`
+**Id:** `pcb/via-voltage-drop` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-via-voltage-drop.test.ts`
 
 ## Purpose and scope
 DC drop, power and heating of N plated, resin-plugged or copper-filled vias in parallel, with optional pad spreading resistance and copper resistivity at temperature. Analysis gives V; solve for the smallest whole N, the largest current I, the drill d or the plating t to meet a drop limit. The drawing shows up to 4 vias carrying I.
@@ -42,6 +42,8 @@ Not covered: AC/skin effect (said in the theory), the trace or pour feeding the 
 - Solve d or t with V = 100 mV showed "No drill… Add vias" when every value met the limit → cheapest end with a note.
 - Diagram: d = 1 mm, pad = 0.6 mm, h = 0.4 mm drew D_pad wider than the hole and the note said "holes widened"; D_pad shown with pads off; 3 of 4 vias drawn for N = 4; empty band above the legend → fixed.
 - Harness high: copper fill → open left a hidden plating thicker than half the drill → reset, plus the same guard on the pads toggle.
+- 2026-11-28: ◎ N with I = 1 kA, d = 50 µm, t = 1 µm, h = 10 mm said "Even 1000 vias drop 1.000e+18 TV" (the runaway sentinel shown as a drop); the d and t solves printed the same in their ranges → runaway named as such.
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-25, reviewed 2026-11-25 (tan(u)/u rod, loose-limit handling, drawing, theory comparison), fixed 2026-11-25.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: a runaway array was reported as an absurd drop (the internal 1e30 V sentinel).

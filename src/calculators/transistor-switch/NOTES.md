@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `general/transistor-switch` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-transistor-switch.test.ts`
+**Id:** `general/transistor-switch` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-transistor-switch.test.ts`
 
 ## Purpose and scope
 Low-side switch for a relay coil, a resistive load, or an LED with its series resistor, driven from a logic pin.
@@ -53,6 +53,8 @@ Not covered: high-side or P-channel switches, Darlingtons, gate-driver ICs, moto
 - R_G rounded to the nearest value (the edge could come out slower than the target). Now rounds down.
 - BJT→MOSFET→BJT came back as betaF instead of rb. Fixed by mapping the solve option.
 - Diagram: value labels were clipped at the right edge and the load-current arrow sat on the R_L label. Fixed from the snapshots.
+- Forced gain out of range blamed only R_B even when the load resistance caused it (`{solveFor: 'betaF', rl: 1e-3}`) → the message names both (2026-11-28).
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: low-side BJT/MOSFET switch with base/gate resistor, losses and datasheet presets.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); a forced gain out of range now names the load resistance as a possible cause; limit note on R_L.

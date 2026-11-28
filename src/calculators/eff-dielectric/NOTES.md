@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/effective-dielectric-constant` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-eff-dielectric.test.ts`
+**Id:** `pcb/effective-dielectric-constant` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-eff-dielectric.test.ts`
 
 ## Purpose and scope
 εeff, phase velocity, delay per length and guided wavelength for five line structures (bare microstrip, mask-coated microstrip, embedded microstrip, stripline, grounded CPWG), with dispersion for the bare microstrip. Solve options: analysis, εr from a measured delay per length, εr from a measured εeff. Graphs: εeff vs f and vs W/H. Also gives Z₀ where the shared model can.
@@ -40,3 +40,4 @@ Not covered: coupled-line mode velocities (the pair pages show them), loss, disp
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-25, reviewed 2026-11-25 (AI-control bug, wide CPWG drawing, K–J limit), fixed 2026-11-25.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); a measured delay faster than light (the field allows 3.3 ns/m, below 1/c = 3.336 ns/m) now says so.

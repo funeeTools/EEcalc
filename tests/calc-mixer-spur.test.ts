@@ -237,3 +237,26 @@ describe('mixer spurs — mode switches (review regressions)', () => {
     expect(res(r, 'flo')).toBeCloseTo(1575.42e6 + 175.42e6, 0);
   });
 });
+
+describe('mixer spur — error messages (§5b)', () => {
+  const go = (p: Partial<MixState>) => def.compute({ ...def.defaults(), ...p } as MixState);
+  it('every failure path has an exact short message and an explanation', () => {
+    const cases: [Partial<MixState>, string][] = [
+      [{ solveFor: 'x' as any }, 'Unknown solve-for choice "x".'],
+      [{ bin: 0 }, 'Input bandwidth must be more than 0.'],
+      [{ bout: 0 }, 'Output bandwidth must be more than 0.'],
+      [{ order: 12 }, 'Max order must be a whole number from 2 to 11 (not 12).'],
+      [{ margin: -1 }, 'Edge margin cannot be negative.'],
+      [{ fin: NaN }, 'Input centre is not a number.'],
+      [{ solveFor: 'flo', conv: 'down', side: 'high', fin: 915e6, fout: 1e9 }, 'The LO frequency would be 1.915 GHz, but a down-converter needs the output below the input.'],
+      [{ solveFor: 'flo', conv: 'down', side: 'high', fin: 2e12, fout: 70e6 }, 'The input centre would be 2 THz, outside the range this calculator accepts (1 kHz to 1 THz).'],
+      [{ bin: 2e9 }, 'The input bandwidth (2 GHz) is too wide for the input centre (915 MHz): the band would reach down to −85 MHz.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = go(p);
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    }
+  });
+});

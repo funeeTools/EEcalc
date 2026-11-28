@@ -2,7 +2,8 @@
 
 import { invert } from '@/core/calc/solve';
 import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport } from '@/core/calc/types';
+import { type Detail, WHY_COPPER, WHY_FREQUENCY, inField, nonNegative, outOfField, permittivity, positive, unreachable, whyHeight, whyTarget, whyWidth } from '../controlled-impedance/errors';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_FREQ, U_LEN_PCB, U_THICK } from '@/core/unitsets';
@@ -140,11 +141,6 @@ const fZ = (z: number) => si(z, 'Ω', 4);
 const mil = (m: number) => `${(m / 25.4e-6).toFixed(2)} mil`;
 const pct = (r: readonly [number, number]) => `${r[0] >= 0 ? '+' : '−'}${Math.abs(r[0]).toFixed(1)} … ${r[1] >= 0 ? '+' : '−'}${Math.abs(r[1]).toFixed(1)} %`;
 
-function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
-  return v;
-}
-
 export function compute(st: EceState): CalcReport {
   try {
     return run(st);
@@ -153,9 +149,13 @@ export function compute(st: EceState): CalcReport {
   }
 }
 
-function fail(msg: string, s: EceState): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
+function fail(e: { msg: string; detail: Detail }, s: EceState, status?: 'OUT OF RANGE'): CalcReport {
+  return failReport(ID, e.msg, e.detail, { solveFor: s.solveFor, status });
 }
+
+const NAME: Record<'w' | 's', string> = { w: 'trace width', s: 'edge gap' };
+const CAP = 'The differential impedance is set by the capacitance of each trace to the plane and to the other trace: the more capacitance per unit length, the lower the impedance.';
+const FIT = `The coupled-microstrip formulas used here are fits to field-solver results. This page accepts trace widths and gaps from ${RATIO_MIN} to ${RATIO_MAX} times the height to the plane; further out they mean nothing.`;
 
 export const inputsOf = (s: EceState): PairInputs => ({ w: s.w, s: s.s, h: s.h, t: s.t, er: s.er, h2: s.h2, erc: s.erc });
 
@@ -181,39 +181,55 @@ function run(st: EceState): CalcReport {
   const s: EceState = { ...st };
   const k = s.solveFor;
   if (s.cover === 'Same as substrate') s.erc = s.er;
-  const t = finite('Copper thickness', s.t);
-  const h = finite('Height to plane', s.h);
-  const h2 = finite('Cover thickness', s.h2);
-  const er = finite('Substrate εr', s.er);
-  const erc = finite('Cover εr', s.erc);
-  finite('Frequency', s.f);
-  if (!(h > 0)) throw new Error('Height to plane must be > 0.');
-  if (t < 0 || h2 < 0) throw new Error('Copper and cover thickness must be ≥ 0.');
-  if (!(er >= 1) || !(erc >= 1)) throw new Error('εr must be ≥ 1.');
-  if (!(s.f > 0)) throw new Error('Frequency must be > 0.');
-  for (const key of ['w', 's'] as const) if (key !== k && !(finite(LABEL[key], s[key]) > 0)) throw new Error(`${LABEL[key]} must be > 0.`);
-  if (k !== 'zdiff' && !(finite('Target Zdiff', s.zdiff) > 0)) throw new Error('Target Zdiff must be > 0.');
+  const t = nonNegative('Copper thickness', s.t, WHY_COPPER);
+  const h = positive('Height to plane', s.h, whyHeight('height to the plane'));
+  nonNegative('Cover above copper', s.h2, 'The cover is the dielectric over the traces (prepreg or solder mask). Use 0 for bare traces.');
+  permittivity('Substrate permittivity', s.er);
+  permittivity('Cover permittivity', s.erc);
+  positive('Frequency', s.f, WHY_FREQUENCY);
+  if (k !== 'w') positive('Trace width', s.w, whyWidth());
+  if (k !== 's') positive('Edge gap', s.s, 'The edge gap is the copper-free space between the two traces of the pair. With none, the traces would touch and short together.');
+  if (k !== 'zdiff') positive('Differential impedance', s.zdiff, whyTarget('differential impedance'));
   for (const key of ['w', 's'] as const) {
     if (key === k) continue;
     const u = s[key] / h;
-    if (u > RATIO_MAX || u < RATIO_MIN) throw new Error(`${LABEL[key]} is ${u > 1 ? 'more' : 'less'} than ${u > 1 ? RATIO_MAX : RATIO_MIN}× the height to the plane: outside the model range. Check the units.`);
+    if (u > RATIO_MAX || u < RATIO_MIN)
+      throw new InputError(
+        `The ${NAME[key]} (${fLen(s[key])}) is ${u > 1 ? `more than ${RATIO_MAX}` : `less than ${RATIO_MIN}`} times the height to the plane (${fLen(h)}), outside this model.`,
+        [FIT, { eq: `${key === 'w' ? 'W' : 'S'} / H = ${fLen(s[key])} / ${fLen(h)} = ${u.toPrecision(3)}` }, `A ratio this far out usually means a unit slip (mm typed as mil, say). Otherwise use a ${NAME[key]} between ${fLen(RATIO_MIN * h)} and ${fLen(RATIO_MAX * h)}, or a 2-D field solver.`],
+      );
   }
-  if (t / h > 1) throw new Error(`T/H = ${(t / h).toFixed(2)}: copper thicker than the substrate is outside the model range (the thickness correction is a thin-strip approximation).`);
+  if (t / h > 1)
+    throw new InputError(`The copper (${fLen(t)}) is thicker than the height to the plane (${fLen(h)}), outside this model.`, [
+      'The thickness correction treats the copper as a thin strip that only slightly widens the trace. Copper thicker than the dielectric under it is a different shape that the formulas do not describe.',
+      { eq: `T / H = ${(t / h).toFixed(2)}, above 1` },
+      `To fix it, use copper no thicker than ${fLen(h)} or a dielectric of at least ${fLen(t)}, or a 2-D field solver.`,
+    ]);
 
   if (k !== 'zdiff') {
     const r = solveDim(s, k, s.zdiff);
     if (!r.ok) {
-      const how = Number.isFinite(r.closestZ) && r.closestZ > 0 ? ` The closest is ${fZ(r.closestZ)} at ${SYM[k]} = ${fLen(r.closest)}.` : '';
-      if (k === 's' && Number.isFinite(r.closestZ) && r.closestZ < s.zdiff && Math.abs(r.closestZ / (2 * singleStrip(inputsOf(s)).z) - 1) < 0.01)
-        return fail(`Zdiff = ${fZ(s.zdiff)} is above 2·Z₀ of a single trace (${fZ(2 * singleStrip(inputsOf(s)).z)}), the limit as the gap opens: no gap reaches it. Narrow the traces or raise H.${how}`, s);
-      const lever = k === 'w' ? 'Zdiff falls as W grows: change S, H or the cover.' : 'Zdiff rises with S towards 2·Z₀ of a single trace and cannot exceed it: narrow the traces or raise H.';
-      return fail(`No ${SYM[k]} between ${fLen(r.lo)} and ${fLen(r.hi)} gives Zdiff = ${fZ(s.zdiff)}.${how} ${lever}`, s);
+      const g = (x: number) => coupledPair({ ...inputsOf(s), [k]: x }).zdiff;
+      const z1 = singleStrip(inputsOf(s)).z;
+      const how: Detail =
+        k === 'w'
+          ? [`${CAP} Wider traces have more capacitance, so the differential impedance falls as the traces widen.`]
+          : [`${CAP} A wider gap lowers the capacitance between the traces, so the differential impedance rises with the gap, towards twice the impedance of one trace on its own (here ${fZ(z1)}, so at most ${fZ(2 * z1)}), which it cannot exceed.`];
+      if (r.lo > DIM_MIN * 1.01 || r.hi < DIM_MAX * 0.99) how.push(FIT);
+      return fail(
+        unreachable({
+          name: NAME[k], what: 'differential impedance', target: s.zdiff, lo: fLen(r.lo), hi: fLen(r.hi), zA: g(r.lo), zB: g(r.hi), how,
+          up: k === 'w' ? 'use a wider edge gap, a thicker dielectric to the plane or a thinner or lower-permittivity cover, or lower the target.' : 'use narrower traces or a thicker dielectric to the plane (the gap alone cannot lift the pair above twice the single-trace impedance), or lower the target.',
+          down: k === 'w' ? 'use a narrower edge gap or a thinner dielectric to the plane, or raise the target.' : 'use wider traces or a thinner dielectric to the plane, or raise the target.',
+        }),
+        s,
+      );
     }
     s[k] = r.x;
   }
   const o = coupledPair(inputsOf(s));
   if (k === 'zdiff') {
-    if (!(o.zdiff >= Z_MIN && o.zdiff <= Z_MAX)) return fail(`Zdiff = ${fZ(o.zdiff)} is outside ${Z_MIN}–${Z_MAX} Ω, the range of the impedance field: check the dimensions and units.`, s);
+    if (!inField(o.zdiff, Z_MIN, Z_MAX)) return fail(outOfField(o.zdiff, Z_MIN, Z_MAX, 'differential impedance'), s, 'OUT OF RANGE');
     s.zdiff = o.zdiff;
   }
   return report(s, o);
@@ -391,7 +407,7 @@ function targetsTable(s: EceState): TableSpec {
 
 export const def: CalcDef<EceState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Kirschning & Jansen (1984) static coupled-microstrip even/odd εeff and impedances with Hammerstad–Jensen (1980) single-strip functions; thickness by Jansen’s (1978) even-mode widening and Cohn’s (1955) odd-mode gap capacitance 2εT/S; the embedded-microstrip burial correction attributed to Wadell (1991, as restated in pcb-toolkit) in filling-factor form per mode. Accuracy stated from a 2-D field-solver comparison (400 cross-sections). Zdiff = 2Z₀ₒ, Zcm = Z₀ₑ/2; solve-for by bracketed Brent root finding.',
   fields,

@@ -1,7 +1,7 @@
 /** Rectangular waveguide — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport, type ErrorDetailItem } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_COND, U_FREQ, U_LEN, withDefault } from '@/core/unitsets';
@@ -180,7 +180,7 @@ const fields: FieldSpec[] = [
     title: 'Materials & length',
     fields: [
       { kind: 'select', key: 'filling', label: 'Filling', options: Object.keys(FILLINGS), apply: applyFilling, help: 'Dielectric that fills the guide (Pozar, Appendix G, ≈10 GHz). Filling lowers every cutoff by √εr.' },
-      { kind: 'number', key: 'er', symbol: 'ε_r', label: 'Permittivity', min: 1, max: 100 },
+      { kind: 'number', key: 'er', symbol: 'ε_r', label: 'Permittivity', min: 1, max: 100, limitNote: 'The relative permittivity is 1 for air or vacuum and higher for every dielectric filling.' },
       { kind: 'number', key: 'tanD', symbol: 'tan δ', label: 'Loss tangent', min: 0, max: 1 },
       { kind: 'select', key: 'metal', label: 'Wall metal', options: Object.keys(METALS).map((k) => ({ value: k, label: METALS[k] ? `${k} (${(METALS[k]! / 1e6).toFixed(2)} MS/m)` : k })), apply: (v, s) => { const c = METALS[v]; if (c) s.sigma = c; }, help: 'Bulk conductivity (Pozar, Appendix F). Plating, roughness and flange joints add loss that is not modelled.' },
       { kind: 'number', key: 'sigma', symbol: 'σ', label: 'Conductivity', units: U_COND, unitKey: 'sigmaUnit', min: 1e5, max: 1e9 },
@@ -205,14 +205,19 @@ const fDbm = (np: number) => `${(np * NP_TO_DB).toPrecision(3)} dB/m`;
  * No answer is an error (style guide §5): the core then blanks the solved box and drops the graphs,
  * and nothing (round trips, the API) mistakes the stale input value for a result.
  */
-function fail(s: WgState, msg: string): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
+function fail(s: WgState, msg: string, detail: ErrorDetailItem[]): CalcReport {
+  return failReport(ID, msg, detail, { solveFor: s.solveFor });
 }
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 22.86m, 10G or 2.1.`]);
   return v;
 }
+
+const CUTOFF = 'A waveguide carries a mode only above that mode’s cutoff frequency, which is set by the wall sizes and the filling:';
+const CUTOFF_EQ = { eq: 'f_c = c / (2√ε_r) × √((m/a)² + (n/b)²)' };
+const LG_EQ = { eq: 'λ_g = λ / √(1 − (f_c/f)²),  λ = c / (f√ε_r)' };
+const NEEDS_A = (mn: string) => `The ${mn} mode has no field variation across the broad wall (m = 0), so its cutoff is set by the narrow wall alone and no broad-wall width changes it.`;
 
 export function compute(st: WgState): CalcReport {
   try {
@@ -224,19 +229,32 @@ export function compute(st: WgState): CalcReport {
 
 function run(st: WgState): CalcReport {
   const s: WgState = { ...st };
-  if (!['fc', 'a', 'f', 'aLg'].includes(s.solveFor)) throw new Error(`Unknown solve-for key "${String(s.solveFor)}".`);
-  for (const [k, name] of [['b', 'Height b'], ['er', 'εr'], ['tanD', 'tan δ'], ['sigma', 'Conductivity'], ['len', 'Length'], ['eBd', 'Breakdown field'], ['m', 'Index m'], ['n', 'Index n']] as const) finite(name, s[k]);
-  if (s.solveFor !== 'a' && s.solveFor !== 'aLg' && !(finite('Width a', s.a) > 0)) throw new Error('Width a must be > 0.');
-  if (s.solveFor !== 'f' && !(finite('Frequency', s.f) > 0)) throw new Error('Frequency must be > 0.');
-  if (!(s.b > 0)) throw new Error('Height b must be > 0.');
-  if (!(s.er >= 1)) throw new Error('εr must be ≥ 1.');
-  if (!(s.tanD >= 0)) throw new Error('tan δ must be ≥ 0.');
-  if (!(s.sigma > 0)) throw new Error('Wall conductivity must be > 0.');
-  if (!(s.len >= 0)) throw new Error('Length must be ≥ 0.');
-  if (!(s.eBd > 0)) throw new Error('Breakdown field must be > 0.');
+  if (!['fc', 'a', 'f', 'aLg'].includes(s.solveFor)) throw new InputError(`Unknown solve-for choice "${String(s.solveFor)}".`, ['Click ◎ beside the broad wall, the frequency, the cutoff or the guide wavelength to choose what to solve for.']);
+  for (const [k, name] of [['b', 'Narrow wall'], ['er', 'Permittivity'], ['tanD', 'Loss tangent'], ['sigma', 'Conductivity'], ['len', 'Guide length'], ['eBd', 'Breakdown E'], ['m', 'Index along a'], ['n', 'Index along b']] as const) finite(name, s[k]);
+  if (s.solveFor !== 'a' && s.solveFor !== 'aLg' && !(finite('Broad wall', s.a) > 0)) throw new InputError('Broad wall must be more than 0.', ['The broad wall sets the cutoff of the dominant TE₁₀ mode, f_c = c / 2a, so a guide with no width would cut off every frequency.']);
+  if (s.solveFor !== 'f' && !(finite('Frequency', s.f) > 0)) throw new InputError('Frequency must be more than 0.', ['A hollow waveguide is a high-pass structure: it carries nothing at DC, and below each mode’s cutoff that mode dies away. Enter the operating frequency.']);
+  if (!(s.b > 0)) throw new InputError('Narrow wall must be more than 0.', ['The narrow wall sets the cutoff of the modes with field variation along it, and the power rating, so the guide needs a real height.']);
+  if (!(s.er >= 1)) throw new InputError(`Permittivity (${s.er}) must be at least 1.`, ['The relative permittivity of the filling is 1 for air or vacuum and more for any dielectric (PTFE 2.1). Nothing passive is below 1 at microwave frequencies.']);
+  if (!(s.tanD >= 0)) throw new InputError('Loss tangent cannot be negative.', ['The loss tangent is the share of energy the filling turns into heat each cycle. A negative value would mean the filling adds energy: 0 for air, about 0.0002 for PTFE.']);
+  if (!(s.sigma > 0)) throw new InputError('Conductivity must be more than 0.', ['The wall conductivity sets the conductor loss through the skin effect. Walls that do not conduct would not guide the wave. Copper is 58 MS/m.']);
+  if (!(s.len >= 0)) throw new InputError('Guide length cannot be negative.', ['The length only scales the total attenuation. Enter 0 for the per-metre loss alone.']);
+  if (!(s.eBd > 0)) throw new InputError('Breakdown E must be more than 0.', ['The breakdown field sets the power rating: the TE₁₀ peak field must stay below it. Dry air at sea level breaks down at about 3 MV/m.']);
   const type = s.modeType === 'TM' ? 'TM' : 'TE';
   const { m, n } = s;
-  if (!validMode(type, m, n)) throw new Error(type === 'TE' ? 'TE modes need integer m, n ≥ 0, not both 0 (there is no TE₀₀ mode).' : 'TM modes need m ≥ 1 and n ≥ 1 (TM₀ₙ and TMₘ₀ have no field).');
+  if (!validMode(type, m, n))
+    throw new InputError(
+      !Number.isInteger(m) || !Number.isInteger(n) || m < 0 || n < 0
+        ? `The mode indices (${m}, ${n}) must be whole numbers of 0 or more.`
+        : type === 'TE'
+          ? 'There is no TE₀₀ mode: at least one mode index must be 1 or more.'
+          : `There is no ${modeName('TM', m, n)} mode: TM modes need both indices to be 1 or more.`,
+      [
+        'The mode indices count the half-wave field variations across the broad wall (m) and the narrow wall (n), so they are whole numbers.',
+        type === 'TE'
+          ? 'With m = n = 0 the fields would not vary across the guide at all, which the walls cannot support: TE₀₀ does not exist. The dominant mode is TE₁₀.'
+          : 'A TM mode has its electric field along the guide, which must fall to zero on every wall; with m = 0 or n = 0 it is zero everywhere. The lowest TM mode is TM₁₁.',
+      ],
+    );
   const mn = modeName(type, m, n);
 
   // ── solve
@@ -244,27 +262,66 @@ function run(st: WgState): CalcReport {
   const range = (k: 'a' | 'f', v: number) => v >= LIM[k][0] * (1 - 1e-9) && v <= LIM[k][1] * (1 + 1e-9);
   const clampTo = (k: 'a' | 'f', v: number) => Math.min(Math.max(v, LIM[k][0]), LIM[k][1]);
   if (s.solveFor === 'a') {
-    if (!(finite('Target cutoff', s.fc) > 0)) throw new Error('Target cutoff must be > 0.');
-    if (m === 0) return fail(s, `The ${mn} cutoff depends only on b, not on a. Pick a mode with m ≥ 1 (e.g. TE₁₀) or change b.`);
+    if (!(finite('Cutoff', s.fc) > 0)) throw new InputError('Cutoff must be more than 0.', [CUTOFF, CUTOFF_EQ, 'A 0 Hz cutoff would need an infinitely wide guide. Enter the cutoff frequency you need.']);
+    if (m === 0) return fail(s, `The broad wall does not change the ${mn} cutoff.`, [NEEDS_A(mn), CUTOFF_EQ, 'To fix it, solve for the broad wall with a mode that has m of 1 or more (the dominant TE₁₀, say), or change the narrow wall instead.']);
     const a = widthForCutoff(s.fc, s.b, m, n, s.er);
-    if (a == null) return fail(s, `${mn} can’t have a cutoff as low as ${fHz(s.fc)} with b = ${fLen(s.b)}: the b part alone gives ${fHz(rectCutoff(1e30, s.b, 0, n, s.er))}. Raise the target or increase b.`);
-    if (!range('a', a)) return fail(s, `The cutoff ${fHz(s.fc)} needs a = ${fLen(a)}, outside 0.1 mm … 10 m.`);
+    const fcB = rectCutoff(1e30, s.b, 0, n, s.er);
+    if (a == null)
+      return fail(s, `The cutoff (${fHz(s.fc)}) is below what the narrow wall (${fLen(s.b)}) allows for ${mn} (${fHz(fcB)}).`, [
+        CUTOFF,
+        CUTOFF_EQ,
+        `The narrow-wall term (n/b)² alone gives ${fHz(fcB)}, and widening the broad wall can only bring the cutoff down towards that value, never below it.`,
+        `To fix it, raise the cutoff above ${fHz(fcB)}, make the narrow wall taller, or pick a mode with a smaller n.`,
+      ]);
+    if (!range('a', a))
+      return fail(s, `The broad wall for this cutoff (${fHz(s.fc)}) would be ${fLen(a)}, ${a < LIM.a[0] ? 'less than the smallest' : 'more than the largest'} width this calculator accepts (${fLen(a < LIM.a[0] ? LIM.a[0] : LIM.a[1])}).`, [
+        CUTOFF,
+        CUTOFF_EQ,
+        `Accepted widths are ${fLen(LIM.a[0])} to ${fLen(LIM.a[1])}. To fix it, ${a < LIM.a[0] ? 'lower' : 'raise'} the cutoff, or check it for a missing or extra prefix (M or G).`,
+      ]);
     s.a = clampTo('a', a);
   } else if (s.solveFor === 'aLg' || s.solveFor === 'f') {
-    if (!(finite('Target λg', s.lg) > 0)) throw new Error('Target guide wavelength must be > 0.');
+    if (!(finite('Guide λ', s.lg) > 0)) throw new InputError('Guide λ must be more than 0.', ['The guide wavelength is the distance between field peaks along the guide. It is always longer than the wavelength in the filling, never 0:', LG_EQ]);
     if (s.solveFor === 'f') {
       const fc0 = rectCutoff(s.a, s.b, m, n, s.er);
       const f = freqForGuideWavelength(fc0, s.lg, s.er);
-      if (!range('f', f)) return fail(s, `λg = ${fLen(s.lg)} needs f = ${fHz(f)}, outside 1 MHz … 3 THz.`);
+      if (!range('f', f))
+        return fail(s, `The frequency for this guide λ (${fLen(s.lg)}) would be ${fHz(f)}, ${f < LIM.f[0] ? 'less than the lowest' : 'more than the highest'} frequency this calculator accepts (${fHz(f < LIM.f[0] ? LIM.f[0] : LIM.f[1])}).`, [
+          'The guide wavelength is longer than the wavelength in the filling and grows without limit as the frequency falls to the cutoff:',
+          LG_EQ,
+          f > LIM.f[1] && fc0 >= LIM.f[1]
+            ? `This mode’s cutoff (${fHz(fc0)}) is itself above the highest frequency accepted, so no guide λ works. To fix it, pick a lower mode or a bigger guide.`
+            : f > LIM.f[1]
+            ? `So a short guide λ needs a high frequency. To fix it, enter a guide λ above ${fLen(C0 / Math.sqrt(s.er) / Math.sqrt(LIM.f[1] ** 2 - fc0 ** 2), 3)}, or check it for a missing prefix.`
+            : `So a very long guide λ needs a frequency just above this guide’s ${fHz(fc0)} cutoff, which is itself below the lowest frequency accepted. To fix it, use a smaller guide or check the guide λ for an extra prefix.`,
+        ]);
       s.f = clampTo('f', f);
     } else {
-      if (m === 0) return fail(s, `The ${mn} cutoff (and so λg) does not depend on a. Pick a mode with m ≥ 1.`);
+      if (m === 0) return fail(s, `The broad wall does not change the ${mn} guide wavelength.`, [NEEDS_A(mn), 'The guide wavelength depends only on the frequency and the cutoff, so it does not change with the broad wall either.', 'To fix it, solve for the broad wall with a mode that has m of 1 or more (the dominant TE₁₀, say).']);
       const lam = C0 / Math.sqrt(s.er) / s.f;
       const fcNeed = cutoffForGuideWavelength(s.f, s.lg, s.er);
-      if (fcNeed == null) return fail(s, `λg must be longer than the wavelength in the filling (λ = ${fLen(lam)} at ${fHz(s.f)}); ${fLen(s.lg)} is not.`);
+      if (fcNeed == null)
+        return fail(s, `The guide λ (${fLen(s.lg)}) must be longer than the wavelength in the filling (${fLen(lam)} at ${fHz(s.f)}).`, [
+          'In a waveguide the wave zig-zags between the walls, so the field pattern along the guide is stretched: the guide wavelength is always longer than the wavelength in the filling, and equals it only for an infinitely wide guide.',
+          LG_EQ,
+          `To fix it, enter a guide λ above ${fLen(lam)}, or lower the frequency.`,
+        ]);
       const a = widthForCutoff(fcNeed, s.b, m, n, s.er);
-      if (a == null) return fail(s, `λg = ${fLen(s.lg)} needs a ${mn} cutoff of ${fHz(fcNeed)}, below what b = ${fLen(s.b)} allows. Increase b or the target λg.`);
-      if (!range('a', a)) return fail(s, `λg = ${fLen(s.lg)} needs a = ${fLen(a)}, outside 0.1 mm … 10 m.`);
+      const fcB = rectCutoff(1e30, s.b, 0, n, s.er);
+      if (a == null)
+        return fail(s, `This guide λ (${fLen(s.lg)}) needs a ${mn} cutoff (${fHz(fcNeed)}) below what the narrow wall (${fLen(s.b)}) allows (${fHz(fcB)}).`, [
+          'The guide wavelength is set by how close the frequency is to the cutoff:',
+          LG_EQ,
+          `At ${fHz(s.f)} this λ needs a cutoff of ${fHz(fcNeed)}. The narrow-wall term (n/b)² alone gives ${fHz(fcB)}, and no broad wall brings the cutoff below that.`,
+          'To fix it, enter a longer guide λ, make the narrow wall taller, or pick a mode with a smaller n.',
+        ]);
+      if (!range('a', a))
+        return fail(s, `The broad wall for this guide λ (${fLen(s.lg)}) would be ${fLen(a)}, ${a < LIM.a[0] ? 'less than the smallest' : 'more than the largest'} width this calculator accepts (${fLen(a < LIM.a[0] ? LIM.a[0] : LIM.a[1])}).`, [
+          'The guide wavelength is set by how close the frequency is to the cutoff, and the cutoff by the broad wall:',
+          LG_EQ,
+          CUTOFF_EQ,
+          `Accepted widths are ${fLen(LIM.a[0])} to ${fLen(LIM.a[1])}. To fix it, change the frequency or the guide λ, or check them for a missing or extra prefix.`,
+        ]);
       s.a = clampTo('a', a);
     }
   }
@@ -536,7 +593,7 @@ function graphs(s: WgState, type: ModeType, modes: RectMode[], fc: number, wv: M
 
 export const def: CalcDef<WgState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Rectangular-guide TE/TM modes: f_c = c/(2√εr)·√((m/a)² + (n/b)²), β = √(k² − kc²), Z_TE = kη/β, Z_TM = βη/k (Pozar, Microwave Engineering 4e, §3.1, §3.3); conductor loss by the perturbation method with closed-form wall integrals (equals Pozar eq. 3.96 for TE₁₀ and the Ramo–Whinnery–Van Duzer TM_mn formula), dielectric loss k²tanδ/2β (Pozar eq. 3.29); TE₁₀ power capacity abE²/4Z_TE; EIA WR sizes. Width and frequency are solved with the exact closed-form inverses.',
   fields,

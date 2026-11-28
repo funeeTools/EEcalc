@@ -96,9 +96,29 @@ describe('stack-up — solving a dielectric for the target', () => {
   it('a target thinner than the other layers is NO SOLUTION, and one needing < 10 µm says so', () => {
     const r = runCompute(def, state({ solveFor: 'h', solveIdx: 1, target: 0.3 * MM }));
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/already add up to/);
+    expect(r.error).toBe('The other layers (540 µm) already add up to more than the target thickness (300 µm).');
+    expect(r.errorDetail?.join(' ')).toMatch(/raise the target thickness to at least 550 µm/);
     const thin = runCompute(def, state({ solveFor: 'h', solveIdx: 1, target: 0.545 * MM }));
-    expect(thin.error).toMatch(/would have to be 5 µm thick, below the 10 µm minimum/);
+    expect(thin.error).toBe('The dielectric under L2 would have to be 5 µm thick, below the 10 µm minimum.');
+    expect(thin.errorDetail?.length).toBeGreaterThan(1);
+  });
+  it('bad inputs give a short message and a Notes explanation (§5b)', () => {
+    const lay = (i: number, p: object) => { const s = state({}); Object.assign(s.layers[i], p); return s; };
+    const cases: [StackState, string][] = [
+      [state({ layers: state({}).layers.slice(0, 1) }), 'A stack needs at least two copper layers.'],
+      [lay(1, { t: 0 }), 'Copper thickness of L2 must be more than 0.'],
+      [lay(0, { h: 0 }), 'Dielectric thickness under L1 must be more than 0.'],
+      [lay(2, { er: 0.5 }), 'Dielectric constant under L3 must be at least 1.'],
+      [state({ w: 0 }), 'Trace width must be more than 0.'],
+      [state({ target: 0 }), 'Target thickness must be more than 0.'],
+      [state({ tol: NaN }), 'Thickness tolerance is not a number.'],
+    ];
+    for (const [st, msg] of cases) {
+      const r = def.compute(st);
+      expect(r.ok).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    }
   });
   it('percentages: no minus sign on the "under" warning, no −0.0 %', () => {
     const r = runCompute(def, state({ target: 2.4 * MM }));

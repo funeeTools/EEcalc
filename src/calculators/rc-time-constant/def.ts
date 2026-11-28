@@ -1,11 +1,14 @@
 /** RC Time Constant — calculator definition (inputs, solve-for, report). DOM-free. */
 
-import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
+import type { CalcDef, CalcReport, ErrorDetailItem, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
+import { InputError, errorReport, failReport } from '@/core/calc/types';
 import { nearestE } from '@/core/eseries';
 import type { FieldSpec } from '@/core/form/form';
 import { TIME_UNITS, si } from '@/core/units';
 import { U_CAP, U_OHM, withDefault } from '@/core/unitsets';
 import { cornerHz, highPass, iAt, logspace, lowPass, tauMultiple, vAt } from './model';
+
+const ID = 'general/rc-time-constant';
 
 export type RcSolve = 't' | 'vth' | 'r' | 'c';
 
@@ -62,8 +65,8 @@ const fields: FieldSpec[] = [
     title: 'Circuit',
     note: 'Click ◎ to pick the unknown. τ is computed unless it is the design target.',
     fields: [
-      { kind: 'number', key: 'r', symbol: 'R', label: 'Resistance', units: U_R, unitKey: 'rUnit', solvable: true, min: 1e-3, max: 1e12, help: 'Total series resistance, including the source’s output resistance.' },
-      { kind: 'number', key: 'c', symbol: 'C', label: 'Capacitance', units: U_C, unitKey: 'cUnit', solvable: true, min: 1e-15, max: 100, help: 'Use the effective value at the operating voltage: class-2 ceramics (X7R, X5R) lose much of their capacitance under DC bias.' },
+      { kind: 'number', key: 'r', symbol: 'R', label: 'Resistance', units: U_R, unitKey: 'rUnit', solvable: true, min: 1e-3, max: 1e12, limitNote: 'A 0 Ω resistance is a plain wire: the capacitor would follow the step instantly. Add the source’s own output resistance to R.', help: 'Total series resistance, including the source’s output resistance.' },
+      { kind: 'number', key: 'c', symbol: 'C', label: 'Capacitance', units: U_C, unitKey: 'cUnit', solvable: true, min: 1e-15, max: 100, limitNote: 'With no capacitance there is nothing to charge, so there is no time constant; stray capacitance alone is a few pF.', help: 'Use the effective value at the operating voltage: class-2 ceramics (X7R, X5R) lose much of their capacitance under DC bias.' },
       {
         kind: 'number', key: 'tau', symbol: 'τ', label: 'Time constant RC', units: U_TIME, unitKey: 'tauUnit', solvable: true, min: 1e-15, max: 1e9,
         solvedWhen: (_s, root) => !tauGiven(root as RcState),
@@ -96,7 +99,7 @@ const fields: FieldSpec[] = [
         help: 'Voltage of interest, e.g. a logic or comparator threshold. It must lie between V₀ and V∞ to be reached.',
       },
       {
-        kind: 'number', key: 't', symbol: 't', label: 'Time after step', units: U_TIME, unitKey: 'tUnit', solvable: true, min: 0, max: 1e9,
+        kind: 'number', key: 't', symbol: 't', label: 'Time after step', units: U_TIME, unitKey: 'tUnit', solvable: true, min: 0, max: 1e9, limitNote: 'Time is counted from the moment of the step, so it cannot be negative.',
         solvedWhen: (_s, root) => root.solveFor === 't' || tauGiven(root as RcState),
         onUnsolve: (_s, root) => {
           if (root.solveFor === 't') root.solveFor = 'vth';
@@ -126,35 +129,69 @@ const stepKind = (v0: number, vInf: number) => (Math.abs(vInf) > Math.abs(v0) ? 
 const fmtV = (v: number) => si(v, 'V', 4);
 const finite = (x: unknown) => typeof x === 'number' && Number.isFinite(x);
 
+/** Why a threshold cannot be designed for (short message, explanation). */
+function unreached(s: RcState): [string, ErrorDetailItem[]] {
+  const th = fmtV(s.vth), a = fmtV(s.v0), b = fmtV(s.vInf);
+  const fix = `To fix it, choose a threshold between ${a} and ${b}; below about 95 % of the way (${fmtV(s.v0 + 0.95 * (s.vInf - s.v0))}) the timing is also well defined.`;
+  if (s.vth === s.v0)
+    return [`The threshold voltage (${th}) is the same as the initial voltage, so it is reached at once.`, ['The capacitor already sits at the threshold when the step arrives, so the time to reach it is 0 for any resistor and capacitor: there is nothing to design.', fix]];
+  if (s.vth === s.vInf)
+    return [`The threshold voltage (${th}) is the same as the final voltage, which the capacitor never quite reaches.`, [CURVE, CURVE_EQ, 'The exponential gets ever closer to the final voltage but never arrives, so the time to reach it is infinite for any R and C.', fix]];
+  return [`The threshold voltage (${th}) is not between the initial voltage (${a}) and the final voltage (${b}).`, [CURVE, CURVE_EQ, `The voltage only ever passes through the values between ${a} and ${b}. A threshold outside that range is never crossed, whatever R and C are.`, fix]];
+}
+
+const NAME: Record<string, string> = { r: 'Resistance', c: 'Capacitance', tau: 'Time constant', v0: 'Initial voltage', vInf: 'Final voltage', vth: 'Threshold voltage', t: 'Time after step' };
+const CURVE = 'After the step the capacitor voltage moves from the initial voltage towards the final voltage along an exponential curve, fast at first and then ever more slowly:';
+const CURVE_EQ = { eq: 'v(t) = V_∞ + (V_0 − V_∞) × e^(−t/τ),  τ = R × C' };
+
 export function compute(st: RcState): CalcReport {
-  for (const k of ['r', 'c', 'tau', 'v0', 'vInf', 'vth', 't'] as const) if (!finite(st[k])) throw new Error(`${k} must be a finite number.`);
+  try {
+    return run(st);
+  } catch (e) {
+    return errorReport(ID, e);
+  }
+}
+
+function run(st: RcState): CalcReport {
+  for (const k of ['r', 'c', 'tau', 'v0', 'vInf', 'vth', 't'] as const)
+    if (!finite(st[k])) throw new InputError(`${NAME[k]} is not a number.`, [`${NAME[k]} needs a finite number, such as 10k, 100n or 2.5.`]);
   const s: RcState = { ...st };
   const warnings: string[] = [];
   const notes: string[] = [];
   const dV = s.vInf - s.v0;
-  if (dV === 0) throw new Error('V₀ = V∞: the capacitor voltage never changes. Set different initial and final voltages.');
+  if (dV === 0)
+    throw new InputError(`The initial and final voltages are the same (${fmtV(s.v0)}), so the capacitor voltage never changes.`, [
+      'An RC circuit only does something when a step changes the voltage driving it: the capacitor then charges or discharges from the initial voltage to the final one. With both equal no current flows and there is no curve to time.',
+      'To fix it, set the initial voltage to what the capacitor holds before the step (often 0 V) and the final voltage to the source voltage after the step (0 V for a discharge to ground).',
+    ]);
+  const positive = (what: string, why: string) => new InputError(`${what} must be more than 0.`, [why]);
 
   // ── time constant and the solved R / C
   let tau: number;
   if (solvingRC(s)) {
     if (s.target === 'tau') {
-      if (!(s.tau > 0)) throw new Error('Enter a time constant τ > 0.');
+      if (!(s.tau > 0)) throw positive('Time constant', 'The time constant τ = R × C is the product of two positive parts, so it is always more than 0. Enter the time constant you want, or switch the design target to "Reach V_th at time t".');
       tau = s.tau;
     } else {
       const n = tauMultiple(s.v0, s.vInf, s.vth);
-      if (!(n > 0)) throw new Error(`V_th = ${fmtV(s.vth)} is never reached on the way from ${fmtV(s.v0)} to ${fmtV(s.vInf)}: it must lie strictly between V₀ and V∞.`);
-      if (!(s.t > 0)) throw new Error('Enter a time t > 0 to reach V_th.');
+      if (!(n > 0)) return failReport(ID, ...unreached(s), { solveFor: s.solveFor });
+      if (!(s.t > 0))
+        throw new InputError('Time after step must be more than 0 when designing for a threshold.', [
+          'The capacitor starts at the initial voltage and needs time to move away from it. Reaching a different threshold in 0 s would need a time constant of 0: no resistor or no capacitor at all.',
+          'Enter the time at which the capacitor should reach the threshold voltage.',
+        ]);
       tau = s.t / n;
     }
     if (s.solveFor === 'r') {
-      if (!(s.c > 0)) throw new Error('Capacitance must be > 0.');
+      if (!(s.c > 0)) throw positive('Capacitance', 'R is worked out as τ / C, so it needs a real, positive capacitance. Enter the capacitor value you plan to use.');
       s.r = tau / s.c;
     } else {
-      if (!(s.r > 0)) throw new Error('Resistance must be > 0.');
+      if (!(s.r > 0)) throw positive('Resistance', 'C is worked out as τ / R, so it needs a real, positive resistance. Enter the resistor value you plan to use.');
       s.c = tau / s.r;
     }
   } else {
-    if (!(s.r > 0) || !(s.c > 0)) throw new Error('R and C must be > 0.');
+    if (!(s.r > 0)) throw positive('Resistance', 'A 0 Ω resistance is a plain wire: the capacitor would follow the step instantly and there would be no time constant. Include the source’s own output resistance in R.');
+    if (!(s.c > 0)) throw positive('Capacitance', 'With no capacitance there is nothing to charge, so the voltage would follow the step instantly. Enter the capacitor value (and add stray capacitance for small parts).');
     tau = s.r * s.c;
   }
   s.tau = tau;
@@ -163,7 +200,7 @@ export function compute(st: RcState): CalcReport {
   const n = tauMultiple(s.v0, s.vInf, s.vth);
   let tTh: number | null = null;
   if (s.solveFor === 'vth') {
-    if (s.t < 0) throw new Error('Time must be ≥ 0.');
+    if (s.t < 0) throw new InputError('Time after step cannot be negative.', ['Time is counted from the moment of the step (t = 0). Before the step the capacitor simply sits at the initial voltage. Enter 0 or a later time.']);
     s.vth = vAt(s.t, tau, s.v0, s.vInf);
     tTh = s.t;
   } else if (s.solveFor === 't' || tauGiven(s)) {
@@ -259,7 +296,7 @@ export function compute(st: RcState): CalcReport {
   );
 
   const report: CalcReport = {
-    calc: 'general/rc-time-constant',
+    calc: ID,
     ok: true,
     solveFor: s.solveFor,
     results: [...primary, ...more],
@@ -323,8 +360,8 @@ function graphs(s: RcState, tau: number, tTh: number | null): GraphSpec[] {
 }
 
 export const def: CalcDef<RcState> = {
-  id: 'general/rc-time-constant',
-  version: '0.1.0',
+  id: ID,
+  version: '0.1.1',
   method: 'First-order RC step response v(t) = V∞ + (V₀ − V∞)e^(−t/RC) and single-pole corner f_c = 1/(2πRC) (Alexander & Sadiku, Fundamentals of Electric Circuits, ch. 7; Horowitz & Hill, The Art of Electronics 3e, §1.4 and §1.7). Solve-for inverts the exponential exactly: t = τ·ln[(V₀ − V∞)/(V_th − V∞)].',
   fields,
   defaults,

@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `antenna/dipole-antenna` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-dipole-antenna.test.ts`
+**Id:** `antenna/dipole-antenna` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-dipole-antenna.test.ts`
 
 ## Purpose and scope
 Free-space centre-fed thin-wire dipole: resonant length for a frequency (thickness-dependent), resonant frequency of a given length, or the feed impedance of any length, with directivity, pattern, feed-line SWR, SWR ≤ 2 bandwidth, skin-effect loss and efficiency. Ground, height, baluns and real-world end effects are theory notes only.
@@ -44,3 +44,4 @@ Free-space centre-fed thin-wire dipole: resonant length for a frequency (thickne
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-22, reviewed and fixed 2026-11-22 (warning, messages, theory figures), diagram added 2026-11-22, mode-switch harness fixes 2026-11-23.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); the unreachable-reactance NO SOLUTION is now a real error instead of a warning beside a blank result.

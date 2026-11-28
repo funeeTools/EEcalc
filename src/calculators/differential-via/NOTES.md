@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/differential-via` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-differential-via.test.ts`
+**Id:** `pcb/differential-via` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-differential-via.test.ts`
 
 ## Purpose and scope
 A via pair: differential impedance of the barrels under three return-path models, quarter-wave stub resonance and the insertion loss of barrel plus stub (with back-drill), and Johnson & Graham C and L estimates. Solves for D, p or d. Top view and side view.
@@ -39,6 +39,8 @@ Not covered: a real 3-D via (no closed form exists), return-via placement, anti-
 - Solved ring not green (only its label) → ring or each antipad edge is drawn green.
 - Harness: defaults → Return path = separate or none was a red error (85 Ω unreachable with D < p; D hidden) → switch returns to analysis; ◎ p with separate antipads was a red error → p not solvable there.
 - Diagram: ℓ_use = 0 label overlapped the Z_diff headline; back-drilled stub label on the exit trace; loss legend covered the peak. Two-wire legend still said "Clearance (laminate)" with no plane, ℓ_use had no value (2026-11-24) → fixed.
+- Solve for D with d = 5 mm, p = 1 mm (shared): "No D … gives Zdiff = 85 Ω … the reachable range is empty" instead of the pitch-below-barrel error. Fixed 2026-11-28.
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed and fixed 2026-11-23 (pad C, Rosa L, green ring), mode-switch fixes (briefed 2026-11-23 18:22; the report is undated), restyled to the PCB kit 2026-11-24 (legend fix 2026-11-24).
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation; shared text in `controlled-impedance/errors.ts`); `geometryProblem` returns a message and an explanation; bug: solving the antipad with a barrel wider than the pitch said the reachable range was empty instead of naming the pitch.

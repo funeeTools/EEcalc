@@ -1,7 +1,8 @@
 /** Broadside-coupled stripline pair — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import { invert } from '@/core/calc/solve';
-import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, type TableSpec, emptyReport, errorReport } from '@/core/calc/types';
+import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, type TableSpec, emptyReport, errorReport, failReport } from '@/core/calc/types';
+import { type Detail, WHY_COPPER, WHY_FREQUENCY, inField, nonNegative, outOfField, permittivity, positive, unreachable, whyHeight, whyTarget, whyWidth } from '../controlled-impedance/errors';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_FREQ, U_LEN_PCB, U_THICK } from '@/core/unitsets';
@@ -88,6 +89,8 @@ const fields: FieldSpec[] = [
 type Key = Exclude<BroadsideState['solveFor'], 'zdiff'>;
 const LABEL: Record<BroadsideState['solveFor'], string> = { zdiff: 'Differential impedance', w: 'Trace width', s: 'Gap between traces', h: 'Dielectric to plane' };
 const SYM: Record<BroadsideState['solveFor'], string> = { zdiff: 'Z_diff', w: 'W', s: 'S', h: 'H' };
+/** The unknown in an unreachable-target message ("No … gives the target"). */
+const NAME: Record<Key, string> = { w: 'trace width', s: 'gap between the traces', h: 'height to the plane' };
 const DIM_MIN = 1e-6;
 const DIM_MAX = 0.05;
 /** Largest T/(2D + T) for each face’s virtual centred line (Cohn’s thin-strip thickness correction). */
@@ -97,21 +100,24 @@ const fLen = (m: number) => si(m, 'm', 4);
 const fZ = (z: number) => si(z, 'Ω', 4);
 const mil = (m: number) => `${(m / 25.4e-6).toFixed(2)} mil`;
 
-function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
-  return v;
-}
-
 const run1 = (s: BroadsideState) => broadside(s.w, s.s, s.h, s.t, s.er);
 
 /** Copper too thick for the gap or the outer dielectric? */
-function thickError(s: BroadsideState): string | null {
+function thickError(s: BroadsideState): { msg: string; detail: Detail } | null {
   if (!(s.t > 0)) return null;
   const tbS = s.t / (s.s + s.t);
   const tbH = s.t / (2 * s.h + s.t);
-  if (tbS > TB_MAX + 1e-12 || tbH > TB_MAX + 1e-12)
-    return `The copper (T = ${fLen(s.t)}) is too thick for ${tbS > tbH ? `the gap S = ${fLen(s.s)}` : `the dielectric H = ${fLen(s.h)}`}: Cohn’s thin-strip thickness correction stops being meaningful there (T/(${tbS > tbH ? 'S' : '2H'} + T) must stay under ${TB_MAX}). Use a 2-D field solver.`;
-  return null;
+  if (!(tbS > TB_MAX + 1e-12 || tbH > TB_MAX + 1e-12)) return null;
+  const gap = tbS > tbH;
+  const tMin = s.t * (1 / TB_MAX - 1);
+  return {
+    msg: `The copper (${fLen(s.t)}) is too thick for the ${gap ? `gap between the traces (${fLen(s.s)})` : `dielectric to the plane (${fLen(s.h)})`} in this model.`,
+    detail: [
+      'The model (Cohn) treats each trace as a thin strip with a correction for its thickness, worked out separately for the gap to the other trace and for the dielectric to the plane. That correction has been checked against a 2-D field solver only while the copper is at most 0.45 of the spacing it sits in:',
+      gap ? { eq: `T / (S + T) = ${fLen(s.t)} / ${fLen(s.s + s.t)} = ${tbS.toFixed(3)}, above ${TB_MAX}` } : { eq: `T / (2H + T) = ${fLen(s.t)} / ${fLen(2 * s.h + s.t)} = ${tbH.toFixed(3)}, above ${TB_MAX}` },
+      `To fix it, make the ${gap ? `gap between the traces at least ${fLen(tMin)}` : `dielectric to the plane at least ${fLen(tMin / 2)}`}, use thinner copper, or use a 2-D field solver.`,
+    ],
+  };
 }
 
 function rangeFor(s: BroadsideState, k: Key): { lo: number; hi: number } {
@@ -144,32 +150,47 @@ export function compute(st: BroadsideState): CalcReport {
  *  • "unreadable" with a unit the user picked (e.g. a solved 25 µm gap shown in inches): the inch entry has no
  *    prefixed forms for the core to move to; the value is right and the user chose the unit.
  */
-function fail(msg: string, s: BroadsideState): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
+function fail(e: { msg: string; detail: Detail }, s: BroadsideState, status?: 'OUT OF RANGE'): CalcReport {
+  return failReport(ID, e.msg, e.detail, { solveFor: s.solveFor, status });
 }
+
+const CAP = 'The differential impedance is set by the capacitance of each trace to the other trace and to its plane: the more capacitance per unit length, the lower the impedance.';
+const Z_FROM_C = { eq: 'Z_diff = 2 × √ε_r / (c₀ × C_odd)' };
+const HOW: Record<Key, string> = {
+  w: 'Wider traces have more capacitance, so the differential impedance falls as the traces widen.',
+  s: 'A wider gap between the traces lowers the capacitance between them, so the differential impedance rises with the gap, towards twice the impedance of one trace on its own, which it cannot exceed.',
+  h: 'Moving the planes away lowers the capacitance to them, so the differential impedance rises with the dielectric to the plane, then levels off once the planes stop mattering.',
+};
+const UP: Record<Key, string> = {
+  w: 'use a wider gap between the traces, a thicker dielectric to the plane or a lower permittivity, or lower the target.',
+  s: 'use narrower traces, a thicker dielectric to the plane or a lower permittivity, or lower the target.',
+  h: 'use narrower traces, a wider gap between them or a lower permittivity, or lower the target.',
+};
+const DOWN: Record<Key, string> = {
+  w: 'use a narrower gap between the traces, a thinner dielectric to the plane or a higher permittivity, or raise the target.',
+  s: 'use wider traces, a thinner dielectric to the plane or a higher permittivity, or raise the target.',
+  h: 'use wider traces, a narrower gap between them or a higher permittivity, or raise the target.',
+};
 
 function run(st: BroadsideState): CalcReport {
   const s: BroadsideState = { ...st };
   const k = s.solveFor;
-  for (const key of ['w', 's', 'h'] as const) if (key !== k && !(finite(LABEL[key], s[key]) > 0)) throw new Error(`${LABEL[key]} must be > 0.`);
-  if (!(finite('εr', s.er) >= 1)) throw new Error('εr must be ≥ 1.');
-  if (!(finite('Copper thickness', s.t) >= 0)) throw new Error('Copper thickness must be ≥ 0.');
-  if (!(finite('Frequency', s.f) > 0)) throw new Error('Frequency must be > 0.');
-  if (k !== 'zdiff' && !(finite('Target Zdiff', s.zdiff) > 0)) throw new Error('Target Zdiff must be > 0.');
+  if (k !== 'w') positive('Trace width', s.w, whyWidth());
+  if (k !== 's') positive('Gap between traces', s.s, 'The gap is the dielectric between the two stacked traces. With none, the two traces would touch and short together.');
+  if (k !== 'h') positive('Dielectric to plane', s.h, whyHeight('dielectric to the plane'));
+  permittivity('Permittivity', s.er);
+  nonNegative('Copper thickness', s.t, WHY_COPPER);
+  positive('Frequency', s.f, WHY_FREQUENCY);
+  if (k !== 'zdiff') positive('Differential impedance', s.zdiff, whyTarget('differential impedance'));
   if (k !== 's' && k !== 'h') {
     const e = thickError(s);
-    if (e) throw new Error(e);
+    if (e) return fail(e, s);
   }
   if (k !== 'zdiff') {
     const r = solveKey(s, k, s.zdiff);
     if (!r.ok) {
-      const span = Number.isFinite(r.zLo) && Number.isFinite(r.zHi) ? ` (${SYM[k]} = ${fLen(r.lo)} … ${fLen(r.hi)} gives ${fZ(Math.min(r.zLo, r.zHi))} … ${fZ(Math.max(r.zLo, r.zHi))})` : '';
-      const lever: Record<Key, string> = {
-        w: 'Zdiff falls as the traces widen: change S, H or the target.',
-        s: 'Zdiff rises with the gap towards 2·Z₀ of a single trace and cannot exceed it: thicken H or narrow the traces.',
-        h: 'Zdiff rises with the outer dielectric and levels off once the planes stop mattering: change W or S.',
-      };
-      return fail(`No ${SYM[k]} gives Zdiff = ${fZ(s.zdiff)}${span}. ${lever[k]}`, s);
+      const extra: Detail = (k === 's' || k === 'h') && r.lo > DIM_MIN * 1.01 ? [`The ${LABEL[k].toLowerCase()} cannot go below ${fLen(r.lo)} here: any thinner and the ${fLen(s.t)} copper is too thick for the model.`] : [];
+      return fail(unreachable({ name: NAME[k], what: 'differential impedance', target: s.zdiff, lo: fLen(r.lo), hi: fLen(r.hi), zA: r.zLo, zB: r.zHi, how: [`${CAP} ${HOW[k]}`, Z_FROM_C, ...extra], up: UP[k], down: DOWN[k] }), s);
     }
     s[k] = r.x;
     const e = thickError(s);
@@ -177,7 +198,7 @@ function run(st: BroadsideState): CalcReport {
   }
   const o = run1(s);
   if (k === 'zdiff') {
-    if (!(o.zdiff >= 1 && o.zdiff <= 1000)) return fail(`Zdiff = ${fZ(o.zdiff)} is outside 1–1000 Ω, the range of the impedance field: check the dimensions and units.`, s);
+    if (!inField(o.zdiff, 1, 1000)) return fail(outOfField(o.zdiff, 1, 1000, 'differential impedance'), s, 'OUT OF RANGE');
     s.zdiff = o.zdiff;
   }
   return report(s, o);
@@ -318,7 +339,7 @@ function targetsTable(s: BroadsideState): TableSpec {
 
 export const def: CalcDef<BroadsideState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Cohn (1960) broadside-coupled strips (exact-to-0.3 % conformal mapping for close coupling); odd mode solved as an offset stripline against the mid-plane with the narrow-strip deficit restored from Cohn’s exact centred stripline; copper thickness by the image method (Wadell §3.6.3) with Cohn/Wheeler thick-strip increments. Zdiff = 2Z₀ₒ, Zcm = Z₀ₑ/2. Checked against a 2-D field solution. Solve-for uses bracketed Brent root finding on Zdiff(x).',
   fields,

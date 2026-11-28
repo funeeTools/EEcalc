@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `power/power-factor` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-power-factor.test.ts`
+**Id:** `power/power-factor` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-power-factor.test.ts`
 
 ## Purpose and scope
 P, Q₁, S, displacement and true PF of a load (single-phase or balanced three-phase), and the shunt capacitor that moves the displacement PF to a target (or the PF a given capacitor leaves). Line current before/after, capacitor voltage/current/var, C for unity, and an optional parallel-resonance check against the supply fault level. Not covered: active PFC design, harmonic filter tuning, unbalanced loads, per-phase three-phase power relations (→ `power/three-phase-power`).
@@ -43,3 +43,4 @@ P, Q₁, S, displacement and true PF of a load (single-phase or balanced three-p
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: displacement/distortion PF and shunt-capacitor correction, single- and three-phase.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); a capacitance above 1 F is now an error with the old results hidden, instead of a warning beside them.

@@ -200,7 +200,10 @@ export function irefFromR(i: MirrorIn, vcc: number, rref: number): number | null
     return ir * rref - (vcc - atIref(i, ir).vRef);
   };
   const hi = Math.log(vcc / rref);
-  const lo = hi - 50;
+  // 50 e-folds below V_CC/R_ref the device laws can break down (with a small V_A, V_BE/V_A < −1 there gives NaN):
+  // move the lower end up until the residual is defined, so a valid circuit is not reported as "supply too low".
+  let lo = hi - 50;
+  for (let k = 0; k < 49 && !Number.isFinite(g(lo)); k++) lo += 1;
   if (!(g(hi) > 0) || !(g(lo) < 0)) return null;
   return Math.exp(brent(g, lo, hi, 1e-13));
 }

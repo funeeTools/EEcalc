@@ -88,7 +88,7 @@ describe('op-amp gain — edge cases', () => {
   it('non-inverting gain below 1 is rejected', () => {
     const r = run({ config: 'noninv', solveFor: 'rf', gain: 0.5 });
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/≥ 1/);
+    expect(r.error).toBe('Gain magnitude (0.5 V/V) cannot be below 1 for a non-inverting amplifier.');
   });
   it('unity non-inverting: Rf = 0 follower, Rin cannot be sized', () => {
     const r = run({ config: 'noninv', solveFor: 'rf', gain: 1 });
@@ -175,6 +175,42 @@ describe('op-amp gain — solved Rf below 1 mΩ', () => {
   it('is refused with a message (the box allows 0 for the follower only)', () => {
     const r = run({ config: 'inv', solveFor: 'rf', gain: 1e-15, rin: 2.2e3 });
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/below the 1 mΩ/);
+    expect(r.error).toBe('The feedback resistor would have to be 2.2 pΩ, less than the smallest value this page accepts (1 mΩ).');
+  });
+});
+
+describe('op-amp gain — errors (style guide §5b)', () => {
+  const cases: [Partial<OpampState>, string][] = [
+    [{ config: 'noninv', solveFor: 'rf', gain: 0.5 }, 'Gain magnitude (0.5 V/V) cannot be below 1 for a non-inverting amplifier.'],
+    [{ config: 'noninv', solveFor: 'rin', gain: 0.5 }, 'Gain magnitude (0.5 V/V) cannot be below 1 for a non-inverting amplifier.'],
+    [{ config: 'noninv', solveFor: 'rf', gain: 1.0000001, rin: 1000 }, 'The feedback resistor would have to be 100 µΩ, less than the smallest value this page accepts (1 mΩ).'],
+    [{ config: 'noninv', solveFor: 'rin', gain: 1 }, 'A gain of exactly 1 needs no input / ground resistor: it is a voltage follower.'],
+    [{ config: 'noninv', solveFor: 'rin', gain: 5, rf: 0 }, 'With a 0 Ω feedback resistor the gain is always 1, so no input / ground resistor gives 5 V/V.'],
+    [{ a0: 1e14 }, 'Open-loop DC gain (100000000000000 dB) is above the largest value this page accepts (200 dB).'],
+    [{ a0: 0 }, 'Open-loop DC gain must be more than 0 dB.'],
+    [{ gbw: 0 }, 'Gain-bandwidth product must be more than 0.'],
+    [{ tol: 60 }, 'Resistor tolerance (60 %) must be at least 0 % and below 50 %.'],
+    [{ sr: 0 }, 'Slew rate must be more than 0.'],
+    [{ fsig: 0 }, 'Signal frequency must be more than 0.'],
+    [{ vpk: 0 }, 'Output amplitude (peak) must be more than 0.'],
+    [{ solveFor: 'rf', gain: 0 }, 'Gain magnitude must be more than 0.'],
+    [{ solveFor: 'gain', config: 'inv', rf: 0 }, 'Feedback resistor must be more than 0.'],
+    [{ solveFor: 'gain', config: 'noninv', rf: -1 }, 'Feedback resistor cannot be negative.'],
+    [{ solveFor: 'gain', rin: 0 }, 'Input / ground resistor must be more than 0.'],
+    [{ gain: Number.NaN }, 'Gain magnitude is not a number.'],
+    [{ config: 'x' as never }, 'Unknown configuration "x".'],
+    [{ solveFor: 'x' as never }, 'Unknown solve-for choice "x".'],
+  ];
+  for (const [p, msg] of cases)
+    it(msg, () => {
+      const r = run(p);
+      expect(r.ok).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    });
+  it('a follower (Rf = 0) solving Rin is an error, not Rin = 0 with NaN results (regression)', () => {
+    const r = run({ config: 'noninv', solveFor: 'rin', gain: 5, rf: 0 });
+    expect(r.ok).toBe(false);
+    expect(r.results).toEqual([]);
   });
 });

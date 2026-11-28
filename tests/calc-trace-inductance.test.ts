@@ -68,7 +68,7 @@ describe('trace inductance — solve round trips', () => {
           const st = state({ topo, solveFor: key, L, len: 20e-3, w: 0.5e-3, h: 0.2e-3 });
           const r = runCompute(def, st);
           if (!r.ok) {
-            expect(r.error).toMatch(/No (length|width)/);
+            expect(r.error).toMatch(/^No trace (length|width) gives an inductance of /);
             continue;
           }
           const back = runCompute(def, { ...st, solveFor: 'L' });
@@ -93,7 +93,28 @@ describe('trace inductance — solve round trips', () => {
   it('an unreachable target is NO SOLUTION and names the limit', () => {
     const r = runCompute(def, state({ solveFor: 'w', L: 1e-6, len: 1e-3 }));
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/even W = 1 µm has only/);
+    expect(r.error).toMatch(/^No trace width gives an inductance of 1 µH: even the narrowest this page accepts \(1 µm\) gives /);
+    expect(r.errorDetail?.join(' ')).toMatch(/use a longer trace/);
+  });
+  it('every failure path gives the §5b short message and a Notes explanation', () => {
+    const cases: [Partial<TraceLState>, string][] = [
+      [{ f: NaN }, 'Frequency is not a number.'],
+      [{ len: 0 }, 'Trace length must be more than 0.'],
+      [{ w: 0 }, 'Trace width must be more than 0.'],
+      [{ t: 0 }, 'Copper thickness must be more than 0.'],
+      [{ h: 0 }, 'Height above plane must be more than 0.'],
+      [{ f: 0 }, 'Frequency must be more than 0.'],
+      [{ solveFor: 'len', L: 0 }, 'Inductance must be more than 0.'],
+      [{ solveFor: 'len', L: 0.01 }, 'No trace length gives an inductance of 10 mH: even the longest this page accepts (10 m) gives 22.05 µH.'],
+      [{ solveFor: 'len', L: 1e-21 }, 'No trace length gives an inductance of 0.000001 fH: even the shortest this page accepts (1 µm) gives 1.539 fH.'],
+      [{ solveFor: 'w', L: 1e-21 }, 'No trace width gives an inductance of 0.000001 fH: even the widest this page accepts (1 m) gives 408.8 pH.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = def.compute(state(p));
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length, r.error).toBeGreaterThan(0);
+    }
   });
 });
 

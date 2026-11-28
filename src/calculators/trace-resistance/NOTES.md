@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/trace-resistance` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-trace-resistance.test.ts`
+**Id:** `pcb/trace-resistance` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-trace-resistance.test.ts`
 
 ## Purpose and scope
 DC and AC resistance of a PCB trace (copper weight, temperature, skin effect, roughness), its voltage drop and loss, and the width or length that meets a resistance or drop limit. Solve options: R (analysis), W or ℓ for a maximum R, W or ℓ for a maximum ΔV.
@@ -43,3 +43,4 @@ Not covered: current capacity and heating as a design tool (`pcb/trace-width-cur
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-24, reviewed and fixed 2026-11-24 (readable solved units).
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).

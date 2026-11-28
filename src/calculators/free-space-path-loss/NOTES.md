@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `rf/free-space-path-loss` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-free-space-path-loss.test.ts`
+**Id:** `rf/free-space-path-loss` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-free-space-path-loss.test.ts`
 
 ## Purpose and scope
 Friis free-space path loss L = 20·log10(4πd f/c) between isotropic antennas, solvable for L, distance or frequency; optionally a link budget (P_t, G_t, G_r, other losses, sensitivity, required margin) giving EIRP, P_r, margin, range at the required margin, power flux density, E-field and receive aperture. Status LINK OK / LOW MARGIN / NO LINK / NEAR FIELD.
@@ -41,3 +41,4 @@ Not covered: terrain, atmosphere, rain, multipath or Fresnel-zone clearance. Reg
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-22, diagram added 2026-11-22, reviewed and fixed 2026-11-22 (near-field range, L ≤ 0 status, limits), mode-switch fixes 2026-11-23.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).

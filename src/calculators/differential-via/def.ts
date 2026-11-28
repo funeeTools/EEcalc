@@ -2,7 +2,8 @@
 
 import { invert } from '@/core/calc/solve';
 import type { CalcDef, CalcReport, GraphSpec, ResultItem } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport } from '@/core/calc/types';
+import { type Detail, WHY_FREQUENCY, inField, nonNegative, outOfField, permittivity, positive, unreachable, whyTarget } from '../controlled-impedance/errors';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_FREQ, U_LEN_PCB } from '@/core/unitsets';
@@ -138,19 +139,41 @@ const SYM: Record<DiffViaState['solveFor'], string> = { zdiff: 'Z_diff', p: 'p',
 const fLen = (m: number) => si(m, 'm', 4);
 const fZ = (z: number) => si(z, 'Ω', 4);
 
-function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
-  return v;
-}
+const EQ: Record<ReturnPath, { eq: string }> = {
+  separate: { eq: 'Z_diff = (120 / √ε_r) × ln(D / d)' },
+  shared: { eq: 'Z_diff = (120 / √ε_r) × ln((2p / d) × (1 − (p/D)²) / (1 + (p/D)²))' },
+  none: { eq: 'Z_diff = (120 / √ε_r) × arccosh(p / d)' },
+};
+const MODEL_HOW: Record<ReturnPath, string> = {
+  separate: 'With an antipad around each barrel, the planes between the barrels screen them from each other: each barrel is a small coaxial line inside its antipad, and the pair impedance is twice that of one.',
+  shared: 'With one antipad or ground-via ring around both barrels, the pair is a shielded two-wire line: the impedance rises as the barrels move apart and falls as the ring closes in on them.',
+  none: 'With no return nearby, the two barrels form a plain two-wire line whose impedance is set only by their size and spacing.',
+};
 
-/** Geometry that the chosen model can represent; returns a message when it cannot. */
-export function geometryProblem(model: ReturnPath, d: number, D: number, p: number): string | null {
-  if (!(p > d)) return `Pitch ${fLen(p)} must exceed the barrel diameter ${fLen(d)} (the barrels would touch).`;
+/** Geometry that the chosen model can represent: short message and explanation, or null. */
+export function geometryProblem(model: ReturnPath, d: number, D: number, p: number): { msg: string; detail: Detail } | null {
+  if (!(p > d))
+    return {
+      msg: `The pitch (${fLen(p)}) must be more than the barrel diameter (${fLen(d)}).`,
+      detail: ['The pitch is the distance between the centres of the two barrels. At a pitch equal to the barrel diameter the barrels touch, and the pair becomes a short.', `To fix it, use a pitch above ${fLen(d)} (real pairs leave room for the pads and a drill web, typically 0.8–1 mm) or a smaller barrel.`],
+    };
   if (model === 'separate') {
-    if (!(D > d)) return `Antipad ${fLen(D)} must be larger than the barrel ${fLen(d)}.`;
-    if (!(D < p)) return `Separate antipads of ${fLen(D)} overlap at ${fLen(p)} pitch: they form one shared opening. Choose the shared-antipad model.`;
+    if (!(D > d))
+      return {
+        msg: `The antipad (${fLen(D)}) must be larger than the barrel diameter (${fLen(d)}).`,
+        detail: ['The antipad is the clearance hole in each plane around the barrel. If it is not larger than the barrel, the barrel touches the plane and the signal is shorted to ground.', MODEL_HOW.separate, EQ.separate, `To fix it, use an antipad above ${fLen(d)}, typically the pad diameter plus 0.2–0.4 mm.`],
+      };
+    if (!(D < p))
+      return {
+        msg: `Separate antipads (${fLen(D)}) overlap at this pitch (${fLen(p)}).`,
+        detail: ['Two antipads wider than the pitch run into each other and leave one shared opening around both barrels, with no plane between them. That is the shared-antipad case, which has its own model.', `To fix it, choose the shared return path, use antipads below ${fLen(p)}, or a wider pitch.`],
+      };
   }
-  if (model === 'shared' && !(D >= p + d)) return `A shared antipad / ring of ${fLen(D)} does not clear both barrels at ${fLen(p)} pitch (needs D ≥ p + d = ${fLen(p + d)}).`;
+  if (model === 'shared' && !(D >= p + d))
+    return {
+      msg: `The shared antipad (${fLen(D)}) does not clear both barrels at this pitch (${fLen(p)}).`,
+      detail: ['A shared antipad or ground-via ring has to go round both barrels. Its diameter must at least span the pitch plus one barrel diameter, or the barrels touch it:', { eq: `D ≥ p + d = ${fLen(p)} + ${fLen(d)} = ${fLen(p + d)}` }, `To fix it, use a shared antipad of at least ${fLen(p + d)}, a smaller pitch or a smaller barrel.`],
+    };
   return null;
 }
 
@@ -183,9 +206,11 @@ export function compute(st: DiffViaState): CalcReport {
   }
 }
 
-function fail(msg: string, s: DiffViaState): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
+function fail(e: { msg: string; detail: Detail }, s: DiffViaState, status?: 'OUT OF RANGE'): CalcReport {
+  return failReport(ID, e.msg, e.detail, { solveFor: s.solveFor, status });
 }
+
+const NAME: Record<'p' | 'D' | 'd', string> = { p: 'pitch', D: 'antipad diameter', d: 'barrel diameter' };
 
 const RANGE: Record<'p' | 'D' | 'd', [number, number]> = { p: [20e-6, 20e-3], D: [20e-6, 20e-3], d: [10e-6, 5e-3] };
 
@@ -193,26 +218,33 @@ function run(st: DiffViaState): CalcReport {
   const s: DiffViaState = { ...st };
   let altRoots: number[] = [];
   const k = s.solveFor;
-  if (!MODELS.some((m) => m.value === s.model)) throw new Error('Return path must be shared, separate or none.');
-  const pos = (name: string, v: unknown) => {
-    if (!(finite(name, v) > 0)) throw new Error(`${name} must be > 0.`);
-  };
-  for (const key of ['d', 'D', 'p'] as const) if (key !== k) pos(LABEL[key], s[key]);
-  if (k !== 'zdiff') pos('Target Zdiff', s.zdiff);
-  pos('Pad diameter', s.pad);
-  pos('Board thickness', s.h);
-  if (!(finite('Depth to exit layer', s.lUse) >= 0)) throw new Error('Depth to exit layer must be ≥ 0.');
-  if (s.lUse > s.h * (1 + 1e-12)) throw new Error(`The exit layer (${fLen(s.lUse)} deep) is below the far side of a ${fLen(s.h)} board.`);
-  if (s.backdrill != null && !(finite('Back-drill stub', s.backdrill) >= 0)) throw new Error('Back-drill stub must be ≥ 0.');
-  if (!(finite('εr', s.er) >= 1)) throw new Error('εr must be ≥ 1.');
-  if (!(finite('tan δ', s.tanD) >= 0)) throw new Error('tan δ must be ≥ 0.');
-  pos('Trace Zdiff', s.zLine);
-  pos('Frequency', s.f);
+  if (!MODELS.some((m) => m.value === s.model)) throw new InputError(`Unknown return path "${String(s.model)}".`, ['Choose the return path from the list: a shared antipad or ground-via ring, separate antipads, or no nearby return.']);
+  if (k !== 'd') positive('Barrel diameter', s.d, 'The barrel is the plated hole that carries the signal through the board. Enter its finished diameter, typically 0.2–0.3 mm.');
+  if (k !== 'D') positive('Antipad', s.D, 'The antipad is the clearance hole in the planes around the barrel (or the ring of ground vias). Enter its diameter.');
+  if (k !== 'p') positive('Pitch', s.p, 'The pitch is the distance between the centres of the two barrels. Enter it from the layout.');
+  if (k !== 'zdiff') positive('Differential impedance', s.zdiff, whyTarget('differential impedance'));
+  positive('Pad diameter', s.pad, 'The pad is the copper ring around the barrel on the signal layers. Enter its diameter, typically the drill plus 0.2–0.3 mm.');
+  positive('Board thickness', s.h, 'The board thickness sets the barrel length and the stub. Enter the finished thickness, such as 1.6 mm.');
+  nonNegative('Exit depth', s.lUse, 'The exit depth is how far into the board the signal leaves the via, measured from the top surface. Use 0 for a signal that only reaches the top layer.');
+  if (s.lUse > s.h * (1 + 1e-12))
+    throw new InputError(`The exit depth (${fLen(s.lUse)}) is more than the board thickness (${fLen(s.h)}).`, [
+      `The exit depth is how far into the board the signal leaves the via, measured from the top surface. It cannot be deeper than the board itself, whose far side is at ${fLen(s.h)}.`,
+      `To fix it, enter a depth up to ${fLen(s.h)} (the full thickness for a via used from top to bottom, which has no stub), or check the board thickness.`,
+    ]);
+  if (s.backdrill != null) nonNegative('Residual stub', s.backdrill, 'The residual stub is the length of barrel left below the exit layer after back-drilling, typically 0.1–0.25 mm. Leave the box blank for a via that is not back-drilled.');
+  permittivity('Permittivity', s.er);
+  nonNegative('Loss tangent', s.tanD, 'The loss tangent is the fraction of energy the dielectric absorbs per cycle: about 0.02 for FR-4 and 0.001–0.004 for low-loss laminates. It cannot be negative, since a dielectric cannot add energy.');
+  positive('Trace differential impedance', s.zLine, 'This is the differential impedance of the traces on either side of the via, typically 85 or 100 Ω. The via is compared with it.');
+  positive('Frequency', s.f, WHY_FREQUENCY);
 
   // ── solve Zdiff(x) = target on the one forward model
   if (k !== 'zdiff') {
-    if (s.model === 'separate' && k === 'p') return fail('With separate antipads the planes screen the barrels from each other, so Zdiff does not depend on the pitch. Solve for D or d instead.', s);
-    if (s.model === 'none' && k === 'D') return fail('With no nearby return the antipad does not enter the two-wire model. Solve for the pitch or the barrel diameter.', s);
+    if (s.model === 'separate' && k === 'p')
+      return fail({ msg: 'With separate antipads the pitch does not change the differential impedance, so it cannot be solved for.', detail: [MODEL_HOW.separate, 'So the pitch drops out of the impedance:', EQ.separate, 'Solve for the antipad or the barrel diameter instead, or choose the shared return path.'] }, s);
+    if (s.model === 'none' && k === 'D')
+      return fail({ msg: 'With no nearby return path the antipad does not change the differential impedance, so it cannot be solved for.', detail: [MODEL_HOW.none, EQ.none, 'Solve for the pitch or the barrel diameter instead, or choose a return path with an antipad.'] }, s);
+    // barrels that touch are a geometry error whatever the antipad: say so rather than "no antipad gives …"
+    if (k === 'D' && !(s.p > s.d)) return fail(geometryProblem(s.model, s.d, s.D, s.p)!, s);
     const g = (x: number) => zdiffVia(s.model, k === 'd' ? x : s.d, k === 'D' ? x : s.D, k === 'p' ? x : s.p, s.er);
     // admissible interval for the unknown, from the geometry rules
     let [lo, hi] = RANGE[k];
@@ -221,13 +253,33 @@ function run(st: DiffViaState): CalcReport {
     if (k === 'D' && s.model === 'shared') lo = Math.max(lo, s.p + s.d);
     if (k === 'D' && s.model === 'separate') [lo, hi] = [Math.max(lo, s.d * (1 + 1e-9)), Math.min(hi, s.p * (1 - 1e-9))];
     if (k === 'd') hi = Math.min(hi, s.model === 'shared' ? s.D - s.p : s.model === 'separate' ? Math.min(s.D, s.p) * (1 - 1e-9) : s.p * (1 - 1e-9));
-    if (!(hi > lo)) return fail(`No room for ${SYM[k]}: ${geometryProblem(s.model, s.d, s.D, s.p) ?? 'the other dimensions leave no valid range.'}`, s);
+    if (!(hi > lo)) {
+      const gp = geometryProblem(s.model, s.d, s.D, s.p);
+      return fail(
+        gp ?? {
+          msg: `The other dimensions leave no room for the ${NAME[k]}.`,
+          detail: [MODEL_HOW[s.model], `The ${NAME[k]} has to fit between the barrels and the return (and stay within ${fLen(RANGE[k][0])} to ${fLen(RANGE[k][1])}), and here that range is empty.`, 'To fix it, change the pitch, the antipad or the barrel so that they leave room, or solve for another dimension.'],
+        },
+        s,
+      );
+    }
     const r = invert(g, s.zdiff, { lo, hi, log: true, samples: 240 });
     const roots = r.roots.filter((x) => Math.abs(g(x) / s.zdiff - 1) < 1e-9);
     if (!roots.length) {
       const zs = Array.from({ length: 241 }, (_, i) => g(lo * (hi / lo) ** ((i + 0.5) / 241))).filter((z) => Number.isFinite(z) && z > 0);
-      const range = zs.length ? `${fZ(Math.min(...zs))} … ${fZ(Math.max(...zs))}` : 'empty';
-      return fail(`No ${SYM[k]} between ${fLen(lo)} and ${fLen(hi)} gives Zdiff = ${fZ(s.zdiff)} with this return path: the reachable range is ${range}. Change another dimension or the return-path model.`, s);
+      const zMin = zs.length ? Math.min(...zs) : NaN;
+      const zMax = zs.length ? Math.max(...zs) : NaN;
+      const rises = k === 'p' || k === 'D' ? 'rises' : 'falls';
+      const UP: Record<'p' | 'D' | 'd', string> = { p: 'use a smaller barrel, a larger antipad or ring, or another return path, or lower the target.', D: 'use a smaller barrel or a wider pitch, or lower the target.', d: 'use a wider pitch or a larger antipad, or lower the target.' };
+      const DOWN: Record<'p' | 'D' | 'd', string> = { p: 'use a larger barrel or a smaller antipad or ring, or raise the target.', D: 'use a larger barrel or a narrower pitch, or raise the target.', d: 'use a narrower pitch or a smaller antipad, or raise the target.' };
+      return fail(
+        unreachable({
+          name: NAME[k], what: 'differential impedance', target: s.zdiff, lo: fLen(lo), hi: fLen(hi), zA: zMin, zB: zMax,
+          how: [MODEL_HOW[s.model], EQ[s.model], k === 'p' && s.model === 'shared' ? 'In this model the impedance peaks at one pitch and falls on either side, as the barrels approach each other or the ring.' : `So the impedance ${rises} as the ${NAME[k]} grows.`],
+          up: UP[k], down: DOWN[k],
+        }),
+        s,
+      );
     }
     // several roots (shared ring: Zdiff peaks in p): take the one nearest the present value
     const cur = st[k];
@@ -237,11 +289,12 @@ function run(st: DiffViaState): CalcReport {
     s[k] = root;
   }
   const bad = geometryProblem(s.model, s.d, s.D, s.p);
-  if (bad) throw new Error(bad);
+  if (bad) throw new InputError(bad.msg, bad.detail);
   const z = zdiffVia(s.model, s.d, s.D, s.p, s.er);
-  if (!(z > 0) || !Number.isFinite(z)) throw new Error('These dimensions give no positive impedance in this model.');
+  if (!(z > 0) || !Number.isFinite(z))
+    throw new InputError('These dimensions give no positive impedance in this model.', [MODEL_HOW[s.model], EQ[s.model], 'The logarithm in it is zero or negative for this geometry: the barrels are too close to the return for the formula to apply. Make the antipad or ring larger, or the barrels smaller.']);
   if (k === 'zdiff') {
-    if (!(z >= 1 && z <= 1000)) return fail(`Zdiff = ${fZ(z)} is outside 1–1000 Ω, the range of the impedance field: check the dimensions and units.`, s);
+    if (!inField(z, 1, 1000)) return fail(outOfField(z, 1, 1000, 'differential impedance'), s, 'OUT OF RANGE');
     s.zdiff = z;
   }
   const rep = report(s, z);
@@ -368,7 +421,7 @@ function graphs(s: DiffViaState, z: number, stub: number, fRes: number, il: numb
 
 export const def: CalcDef<DiffViaState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Barrel-section Zdiff from three TEM cross-sections: coaxial via in its own antipad (Zdiff = 2Z_coax), balanced pair in a circular shield (Reference Data for Engineers thin-wire formula) or bare two-wire line (exact arccosh). Stub as an open lossy line (quarter-wave resonance, ABCD insertion loss between the trace impedance); Johnson & Graham single-via L and C estimates. Solve-for by Brent root finding on Zdiff(x). Accuracy against a real 3-D via is not bounded; verify with a field solver.',
   fields,

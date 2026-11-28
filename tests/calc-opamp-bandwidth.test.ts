@@ -172,7 +172,7 @@ describe('op-amp bandwidth: solve round trips', () => {
       expect(res(r, 'sr') / (b as any).sr).toBeCloseTo(1, 12);
     });
   it('impossible targets explain the limit', () => {
-    expect(run({ solveFor: 'gain', bw: 50e6 }).error).toMatch(/out of reach/);
+    expect(run({ solveFor: 'gain', bw: 50e6 }).error).toBe('The bandwidth you need (50 MHz) is out of reach: even a follower gives only 1.25 MHz.');
     expect(run({ solveFor: 'gbw', bw: 1e12, gain: 1e6 }).ok).toBe(false);
   });
   it('the preset switch turns a GBW design back into analysis (targets do not carry over)', () => {
@@ -211,5 +211,36 @@ describe('op-amp bandwidth: examples and fuzz', () => {
     const t0 = performance.now();
     run({ stages: 10, pm: 50 });
     expect(performance.now() - t0).toBeLessThan(50);
+  });
+});
+
+describe('op-amp bandwidth — errors (style guide §5b)', () => {
+  const cases: [Partial<BwState>, string][] = [
+    [{ solveFor: 'gain', bw: 50e6 }, 'The bandwidth you need (50 MHz) is out of reach: even a follower gives only 1.25 MHz.'],
+    [{ solveFor: 'gbw', bw: 1e12, gain: 1e6 }, 'The bandwidth you need (1 THz) is out of reach even with a 100 GHz gain-bandwidth product.'],
+    [{ solveFor: 'gbw', bw: 1e-9 }, 'The bandwidth you need (1 nHz) is below what even a 1 Hz gain-bandwidth product gives (102 mHz).'],
+    [{ solveFor: 'gain', bw: 1e-3 }, 'The bandwidth you need (1 mHz) is below the op-amp’s open-loop corner (1.41 Hz), so no gain reaches it.'],
+    [{ config: 'noninv', gain: 0.5 }, 'Gain per stage (0.5 V/V) cannot be below 1 for a non-inverting stage.'],
+    [{ config: 'inv', gain: 0 }, 'Gain per stage must be more than 0.'],
+    [{ stages: 2.5 }, 'Identical stages must be a whole number from 1 to 10 (not 2.5).'],
+    [{ a0: 1e14 }, 'Open-loop DC gain (100000000000000 dB) is above the largest value this page accepts (200 dB).'],
+    [{ a0: 0 }, 'Open-loop DC gain must be more than 0 dB.'],
+    [{ pm: 120 }, 'Phase margin at G = 1 (120°) must be more than 0° and at most 90°.'],
+    [{ vpk: 0 }, 'Output amplitude (peak) must be more than 0.'],
+    [{ gbw: 0 }, 'Gain-bandwidth product must be more than 0.'],
+    [{ sr: 0 }, 'Slew rate must be more than 0.'],
+    [{ solveFor: 'gbw', bw: 0 }, 'Small-signal bandwidth must be more than 0 when it is the target.'],
+    [{ solveFor: 'sr', fp: 0 }, 'Full-power bandwidth must be more than 0 when it is the target.'],
+    [{ gbw: Number.NaN }, 'Gain-bandwidth product is not a number.'],
+  ];
+  for (const [p, msg] of cases)
+    it(msg, () => {
+      const r = run(p);
+      expect(r.ok).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    });
+  it('a huge open-loop gain is an error, not a NaN bandwidth (regression: A_OL = 1e14 dB via the API)', () => {
+    expect(run({ a0: 1e14 }).ok).toBe(false);
   });
 });

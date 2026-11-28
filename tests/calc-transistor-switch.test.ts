@@ -103,9 +103,37 @@ describe('transistor switch — physics and limits', () => {
     expect(has({ ...ex('led-strip-ao3400'), fsw: 1e6 }, /of each PWM period/)).toBe(true);
     expect(has({ ...ex('led-strip-ao3400'), rl: 2 }, /dissipates/)).toBe(true);
     expect(has({ ...ex('led-strip-ao3400'), vcc: 40 }, /V_DS rating/)).toBe(true);
-    expect(run({ ...ex('led-strip-ao3400'), vdrv: 1.2 }).error).toMatch(/Miller plateau/);
-    expect(run({ vdrv: 0.9 }).error).toMatch(/V_BE\(sat\)/);
-    expect(run({ ...ex('rg-for-100ns'), tsw: 1e-9 }).error).toMatch(/stronger driver/);
+    expect(run({ ...ex('led-strip-ao3400'), vdrv: 1.2 }).errorDetail?.join(' ')).toMatch(/Miller plateau/);
+    expect(run({ vdrv: 0.9 }).error).toMatch(/base voltage when saturated/);
+    expect(run({ ...ex('rg-for-100ns'), tsw: 1e-9 }).errorDetail?.join(' ')).toMatch(/stronger driver/);
+  });
+  it('every failure has a short message and a Notes explanation', () => {
+    const fet = { device: 'mosfet', solveFor: 'tsw' } as Partial<SwitchState>;
+    const cases: [Partial<SwitchState>, string | RegExp][] = [
+      [{ load: 'led', vcc: 3, vf: 3 }, 'The load supply (3 V) is not more than the LED forward voltage (3 V).'],
+      [{ vcc: 0.1 }, /^The load supply \(100 mV\) is not more than the transistor’s saturation voltage \(.+\)\.$/],
+      [{ vdrv: 0.5 }, /^The drive high level \(500 mV\) is not above the transistor’s base voltage when saturated \(.+\)\.$/],
+      [{ rl: 1e-3, betaF: 10 }, /^The base resistor would have to be .+, less than the smallest value this page uses \(1 Ω\)\.$/],
+      [{ solveFor: 'betaF', rb: 1 }, /^With this base resistor \(1 Ω\) the forced gain would be .+, below 0\.1\.$/],
+      [{ solveFor: 'betaF', rb: 0 }, 'Base resistor must be more than 0.'],
+      [{ solveFor: 'rb', betaF: 0 }, 'Forced gain must be more than 0.'],
+      [{ rl: 0 }, 'Load resistance must be more than 0.'],
+      [{ vcc: NaN }, 'Load supply is not a number.'],
+      [{ ...ex('led-strip-ao3400'), vdrv: 1.2 }, /^The drive high level \(1\.2 V\) does not reach the gate voltage this MOSFET needs to carry the load current \(.+\)\.$/],
+      [{ ...ex('rg-for-100ns'), tsw: 1e-9 }, /^Even with no gate resistor the slower edge takes .+, longer than the target \(1 ns\)\.$/],
+      [{ ...ex('rg-for-100ns'), tsw: 1 }, /^The gate resistor would have to be .+, more than 1 MΩ\.$/],
+      [{ ...ex('rg-for-100ns'), solveFor: 'rg', tsw: 0 }, 'Slower edge time must be more than 0.'],
+      [{ ...fet, fetPart: 'Custom', rg: 0, rdrv: 0, rgInt: 0 }, 'The gate resistor, the driver output resistance and the internal gate resistance are all 0, so the edges would be instant.'],
+      [{ ...fet, fetPart: 'Custom', qgd: 1e-5, rg: 1e6, rdrv: 1e6 }, /^The slower edge would take .+, more than 1 s\.$/],
+      [{ ...fet, rdrv: -1 }, 'Driver output resistance cannot be negative.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      if (typeof msg === 'string') expect(r.error).toBe(msg);
+      else expect(r.error).toMatch(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    }
   });
 });
 

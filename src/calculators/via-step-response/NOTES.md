@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/via-step-response` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-via-step-response.test.ts`
+**Id:** `pcb/via-step-response` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-via-step-response.test.ts`
 
 ## Purpose and scope
 A via as a lumped L–C discontinuity in a Z₀ line: Johnson & Graham C and L, TDR dip and bump, simulated transmitted and reflected step, 10–90 % rise slowdown against a budget. Network choice: π, T, C only, L only. Solve for the fastest edge t_r or the smallest antipad D_ap that meets the budget.
@@ -42,3 +42,4 @@ Not covered: the barrel as a transmission line (faster edges than the page's lum
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-25, reviewed 2026-11-25 (L ≤ 0 guard, drawing scale, formatting), fixed 2026-11-25.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).

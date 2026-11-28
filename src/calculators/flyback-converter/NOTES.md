@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `power/flyback-converter` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-flyback-converter.test.ts`
+**Id:** `power/flyback-converter` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-flyback-converter.test.ts`
 
 ## Purpose and scope
 Steady-state sizing of a single-output, fixed-frequency flyback power stage: turns ratio, primary inductance,
@@ -64,3 +64,4 @@ selection (A_e, turns, gap, B_max), active clamp. Clamp part sizing lives on `po
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: CCM/DCM flyback sizing with N/D_max and L_p/K_RF solve pairs, stress,
   ripple, clamp loss and a loss estimate.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); the no-solution cases are now errors with the old results hidden, instead of a warning beside stale results.

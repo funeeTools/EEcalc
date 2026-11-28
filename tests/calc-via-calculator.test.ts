@@ -74,10 +74,40 @@ describe('via calculator — solve round trips', () => {
   it('impossible targets report what limits them', () => {
     const r = run({ solveFor: 't', iMax: 50, d: 0.2e-3 });
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/larger drill|several vias/);
+    expect(r.error).toBe('No plating up to 100 µm lets this drill (200 µm) carry the current capacity asked for (50 A).');
+    expect(r.errorDetail?.join(' ')).toMatch(/larger drill, \d+ or more vias in parallel/);
     const big = run({ solveFor: 'd', iMax: 6 });
     expect(big.ok).toBe(false);
-    expect(big.error).toMatch(/does not fit the .* pad/);
+    expect(big.error).toMatch(/^The drill this current needs \(.*\) is larger than the pad \(600 µm\)\.$/);
+    expect(big.errorDetail?.length).toBeGreaterThan(1);
+  });
+  it('every failure path has a short message and a Notes explanation (§5b)', () => {
+    const cases: [Partial<ViaState>, string | RegExp][] = [
+      [{ solveFor: 'd', t: 4e-3 }, 'The plating (4 mm) is too thick for any drill up to 6 mm.'],
+      [{ solveFor: 'd', iMax: 1e-3 }, 'Even the smallest drill (50 µm) carries more than the current capacity asked for (1 mA).'],
+      [{ solveFor: 'd', iMax: 900 }, 'No drill up to 6 mm carries the current capacity asked for (900 A).'],
+      [{ solveFor: 't', d: 1e-6 }, 'The drill (1 µm) is too small to hold any plating.'],
+      [{ solveFor: 't', iMax: 1e-3 }, 'Even 1 µm of plating carries more than the current capacity asked for (1 mA).'],
+      [{ solveFor: 'Da', z: 400 }, 'No antipad up to 20 mm reaches the via impedance asked for (400 Ω).'],
+      [{ solveFor: 'd', iMax: 3, pad: 2e-3, Da: 0.5e-3 }, /^The drill this current needs \(.*\) is larger than the antipad \(500 µm\)\.$/],
+      [{ Da: 0.2e-3 }, 'The antipad (200 µm) must be larger than the drill (300 µm).'],
+      [{ t: 0.2e-3 }, 'The plating (200 µm) is too thick for the drill (300 µm): it would fill the hole.'],
+      [{ pad: 0.25e-3 }, 'The pad (250 µm) must be larger than the drill (300 µm).'],
+      [{ d: 0 }, 'Drill diameter must be more than 0.'],
+      [{ er: 0.5 }, 'Permittivity must be at least 1.'],
+      [{ ta: NaN }, 'Ambient is not a number.'],
+      [{ solveFor: 'd', iMax: 0 }, 'Current capacity must be more than 0.'],
+      [{ solveFor: 'Da', z: 0 }, 'Via impedance must be more than 0.'],
+      [{ t: 1e-12, d: 0.3e-3 }, 'The current capacity (7.77 µA) is outside the 1 mA to 1 kA this calculator accepts.'],
+      [{ Da: 0.3e-3 * (1 + 1e-7) }, /^The via impedance \(.*\) is outside the 1 mΩ to 500 Ω this calculator accepts\.$/],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      if (typeof msg === 'string') expect(r.error).toBe(msg);
+      else expect(r.error).toMatch(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    }
   });
 });
 
@@ -118,8 +148,8 @@ describe('via calculator — validity warnings', () => {
     expect(run({}).warnings).toEqual([]);
   });
   it('geometry errors are typed-input errors', () => {
-    expect(run({ t: 0.16e-3, d: 0.3e-3 }).error).toMatch(/thinner than half the drill/);
-    expect(run({ pad: 0.25e-3 }).error).toMatch(/Pad .* must be larger than the drill/);
+    expect(run({ t: 0.16e-3, d: 0.3e-3 }).error).toBe('The plating (160 µm) is too thick for the drill (300 µm): it would fill the hole.');
+    expect(run({ pad: 0.25e-3 }).error).toBe('The pad (250 µm) must be larger than the drill (300 µm).');
   });
 });
 

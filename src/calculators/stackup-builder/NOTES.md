@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/stackup-builder` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-stackup-builder.test.ts`
+**Id:** `pcb/stackup-builder` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-stackup-builder.test.ts`
 
 ## Purpose and scope
 An editable 2–16 layer stack: total thickness against a target, symmetry and copper-balance checks, the reference planes of each signal layer and the Z₀ of a trace of width W on each, and solving one dielectric thickness to hit the target. Presets for 2/4/6/8/10/12 layers, a solder-mask toggle, trace W and target Z₀.
@@ -43,3 +43,4 @@ Not covered: coupled/differential impedance (`pcb/differential-pair`, `pcb/contr
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-24, reviewed and fixed 2026-11-24 (buried microstrip correction, mask inputs, theory escaping, messages, drawing seams).
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).

@@ -34,15 +34,29 @@ describe('microstrip — mode-switch regressions', () => {
     const r = runCompute(def, st);
     expect(r.ok).toBe(false);
     expect(r.status?.text).toBe('NO SOLUTION');
-    expect(r.error).toMatch(/Z₀ = 500 Ω needs W < 100 nm on this substrate/);
+    expect(r.error).toBe('A characteristic impedance of 500 Ω needs a trace width below 100 nm on this substrate.');
+    expect(r.errorDetail?.join(' ')).toMatch(/too high for these inputs/);
     expect(r.results).toEqual([]);
     expect(r.graphs).toEqual([]);
     // H = 1 m while solving W for 50 Ω: needs a wider trace than the 1 m limit
     const wide = runCompute(def, state({ h: 1 }));
     expect(wide.ok).toBe(false);
-    expect(wide.error).toMatch(/needs W > 1 m/);
+    expect(wide.error).toBe('A characteristic impedance of 50 Ω needs a trace width above 1 m on this substrate.');
     // εr target out of reach
-    expect(runCompute(def, state({ solveFor: 'er', z0: 200 })).error).toMatch(/needs εr < 1 with this geometry/);
+    expect(runCompute(def, state({ solveFor: 'er', z0: 200 })).error).toBe('A characteristic impedance of 200 Ω needs a relative permittivity below 1 with this geometry.');
+    for (const [p, msg] of [
+      [{ solveFor: 'z0', w: 0 }, 'Trace width must be more than 0.'],
+      [{ h: 0 }, 'Substrate height must be more than 0.'],
+      [{ er: 0.5 }, 'Relative permittivity (0.5) cannot be less than 1.'],
+      [{ f: 0 }, 'Frequency must be more than 0.'],
+      [{ sigma: 0 }, 'Conductivity must be more than 0.'],
+      [{ t: -1e-6 }, 'Copper thickness cannot be negative.'],
+      [{ len: NaN }, 'Line length is not a number.'],
+    ] as const) {
+      const e = def.compute(state(p as any));
+      expect(e.error).toBe(msg);
+      expect(e.errorDetail?.length).toBeGreaterThan(0);
+    }
   });
 
   it('picking a laminate while solving εr analyses the geometry instead of bouncing back to Custom', () => {

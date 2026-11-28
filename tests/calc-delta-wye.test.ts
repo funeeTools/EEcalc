@@ -114,12 +114,13 @@ describe('delta–wye — equivalence, round trips, limits', () => {
     expect(open.results.find((x) => x.key === 'rBC')!.display).toBe('open (∞)');
     expect(open.results.find((x) => x.key === 'pairBC')!.note).toBe('Δ and Y agree');
     clean(open);
-    expect(run({ given: 'wye', rA: 0, rB: 0 }).error).toMatch(/not unique/);
+    expect(run({ given: 'wye', rA: 0, rB: 0 }).error).toBe('The arms to A and B are both zero, so there is no unique delta.');
     const w = 2 * Math.PI * 1e6;
     const lr = 1e-6;
     const cr = 1 / (w * w * lr * 2); // jωL·2 cancels −j/(ωC)… loop sum: j(ωL + ωL − 1/(ωC)) = 0
     const r = run({ kind: 'z', f: 1e6, rAB: 0, rBC: 0, rCA: 0, lAB: lr, lBC: lr, lCA: 0, cAB: null, cBC: null, cCA: cr });
-    expect(r.error).toMatch(/series-resonant/);
+    expect(r.error).toBe('The three delta branches add up to zero impedance (a series-resonant loop), so there is no equivalent star.');
+    expect(r.errorDetail?.length).toBeGreaterThan(0);
   });
   it('the balanced check is shown, and only for balanced inputs', () => {
     expect(res(def.compute(ex('balanced')), 'rA')).toBeCloseTo(10, 12);
@@ -196,7 +197,7 @@ describe('delta–wye — review fixes', () => {
     const st: DyState = { ...def.defaults(), rAB: 0 };
     const r = flip(st, 'wye');
     expect(st.given).toBe('delta');
-    expect(r.notes.some((n) => n.includes('not unique'))).toBe(true);
+    expect(r.notes.some((n) => n.includes('no unique delta'))).toBe(true);
   });
   it('one zero arm → Δ (open branch) → Y gives the zero arm back exactly', () => {
     const st: DyState = { ...def.defaults(), given: 'wye', rA: 0, rB: 20, rC: 30 };
@@ -206,4 +207,27 @@ describe('delta–wye — review fixes', () => {
     expect(st.rA).toBe(0);
     expect(st.rB).toBeCloseTo(20, 9);
   });
+});
+
+describe('delta–wye — errors (style guide §5b)', () => {
+  const cases: [Partial<DyState>, string][] = [
+    [{ given: 'wye', rA: 0, rB: 0 }, 'The arms to A and B are both zero, so there is no unique delta.'],
+    [{ given: 'wye', rA: 0, rB: 0, rC: 0 }, 'All three star arms are zero, so there is no unique delta.'],
+    [{ given: 'delta', rAB: 0, rBC: 0, rCA: 0 }, 'All three delta branches are 0 Ω, so there is no equivalent star.'],
+    [{ given: 'wye', rA: 1e3, rB: 1e3, rC: 2e-9 }, 'The equivalent branch A–B would be 500 TΩ, more than this page handles (10 TΩ).'],
+    [{ given: 'delta', rAB: -1 }, 'Branch A–B cannot be negative.'],
+    [{ given: 'delta', rAB: Number.NaN }, 'Branch A–B is not a number.'],
+    [{ kind: 'z', f: 0 }, 'Frequency must be more than 0.'],
+    [{ kind: 'z', lAB: -1 }, 'Branch A–B series inductance cannot be negative.'],
+    [{ kind: 'z', cAB: 0 }, 'Branch A–B series capacitance must be more than 0.'],
+    [{ given: 'x' as never }, 'Unknown direction "x".'],
+    [{ kind: 'x' as never }, 'Unknown branch type "x".'],
+  ];
+  for (const [p, msg] of cases)
+    it(msg, () => {
+      const r = run(p);
+      expect(r.ok).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    });
 });

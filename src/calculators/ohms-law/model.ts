@@ -14,7 +14,9 @@
  */
 
 import { CHIP_SIZES } from '@/calculators/voltage-divider/model';
+import { InputError, type ErrorDetailItem } from '@/core/calc/types';
 import { POWER_RATINGS } from '@/core/eseries';
+import { si } from '@/core/units';
 
 export type Q = 'v' | 'i' | 'r' | 'p';
 export type Pair = 'vi' | 'vr' | 'vp' | 'ir' | 'ip' | 'rp';
@@ -28,8 +30,28 @@ export interface VIRP {
   p: number;
 }
 
-/** Thrown when the two known values do not describe a resistor (open, short, negative R…). */
-export class NoSolution extends Error {}
+/** Thrown when the two known values do not describe a resistor (open, short, negative R…): short message + Notes explanation (§5b). */
+export class NoSolution extends InputError {
+  constructor(message: string, detail: ErrorDetailItem[]) {
+    super(message, detail, 'NO SOLUTION');
+  }
+}
+
+const OHM = { eq: 'R = V / I' };
+const NONE = (a: string, b: string, other: string): ErrorDetailItem[] => [
+  `With 0 for both the ${a} and the ${b}, every resistor fits: nothing flows and nothing heats, whatever the resistance.`,
+  `To fix it, enter a non-zero ${a} or ${b}, or choose another pair of known values (the ${other}, say).`,
+];
+const OPEN = (what: string, val: string): ErrorDetailItem[] => [
+  `A voltage across a part with no current through it means the part is an open circuit: its resistance is infinite.`,
+  OHM,
+  `To fix it, enter the ${what} that actually flows with ${val} across the resistor.`,
+];
+const SHORT = (what: string, val: string): ErrorDetailItem[] => [
+  `Current through a part with no voltage across it means the part is a short circuit: its resistance is 0 Ω, below anything this page accepts.`,
+  OHM,
+  `To fix it, enter the ${what} across the resistor while ${val} flows.`,
+];
 
 /** The pair containing a and b, in canonical order. */
 export function pairOf(a: Q, b: Q): Pair {
@@ -42,26 +64,40 @@ export function solve(pair: Pair, x: Partial<VIRP>, signHint = 1): VIRP {
   const sgn = signHint < 0 ? -1 : 1;
   switch (pair) {
     case 'vi':
-      if (i === 0) throw new NoSolution(v === 0 ? 'V = 0 and I = 0 say nothing about R. Enter a non-zero voltage or current.' : 'I = 0 with a voltage across it is an open circuit (R → ∞). Enter a non-zero current.');
-      if (v === 0) throw new NoSolution('V = 0 with current flowing is a short circuit (R = 0). Enter a non-zero voltage.');
-      if (v * i < 0) throw new NoSolution('V and I have opposite signs, so the part would deliver power (R < 0). A resistor needs V and I of the same sign.');
+      if (i === 0) {
+        if (v === 0) throw new NoSolution('Voltage and current cannot both be zero: they say nothing about the resistance.', NONE('voltage', 'current', 'voltage and resistance'));
+        throw new NoSolution(`Current cannot be zero with a voltage across the resistor (${si(v, 'V', 4)}).`, OPEN('current', si(v, 'V', 4)));
+      }
+      if (v === 0) throw new NoSolution(`Voltage cannot be zero with current flowing (${si(i, 'A', 4)}).`, SHORT('voltage', si(i, 'A', 4)));
+      if (v * i < 0)
+        throw new NoSolution(`Voltage (${si(v, 'V', 4)}) and current (${si(i, 'A', 4)}) must have the same sign.`, [
+          'A resistor always takes power: current flows into its positive end, so the voltage and the current have the same sign and P = V × I is positive.',
+          'Opposite signs describe a part that delivers power, a source such as a battery, with a negative resistance.',
+          'To fix it, give the voltage and the current the same sign (both negative is fine: it is the same resistor turned round).',
+        ]);
       return { v, i, r: v / i, p: v * i };
     case 'vr':
       return { v, i: v / r, r, p: (v * v) / r };
     case 'ir':
       return { v: i * r, i, r, p: i * i * r };
     case 'vp':
-      if (v === 0) throw new NoSolution(p === 0 ? 'V = 0 and P = 0 say nothing about R or I. Enter a non-zero voltage.' : 'A resistor with V = 0 cannot dissipate power. Enter a non-zero voltage.');
-      if (p === 0) throw new NoSolution('P = 0 W with a voltage across it is an open circuit (R → ∞). Enter a non-zero power.');
+      if (v === 0) {
+        if (p === 0) throw new NoSolution('Voltage and power cannot both be zero: they say nothing about the resistance.', NONE('voltage', 'power', 'voltage and resistance'));
+        throw new NoSolution(`A resistor with no voltage across it cannot dissipate power (${si(p, 'W', 4)}).`, ['The power in a resistor comes from the voltage across it:', { eq: 'P = V² / R' }, 'With 0 V the power is 0 W for every resistance. To fix it, enter the voltage across the resistor.']);
+      }
+      if (p === 0) throw new NoSolution(`Power cannot be zero with a voltage across the resistor (${si(v, 'V', 4)}).`, ['A voltage across a resistor always drives some current, and so heats it:', { eq: 'P = V² / R' }, 'Only an infinite resistance, an open circuit, gives 0 W. To fix it, enter the power, or choose another pair of known values.']);
       return { v, i: p / v, r: (v * v) / p, p };
     case 'ip':
-      if (i === 0) throw new NoSolution(p === 0 ? 'I = 0 and P = 0 say nothing about R or V. Enter a non-zero current.' : 'A resistor with I = 0 cannot dissipate power. Enter a non-zero current.');
-      if (p === 0) throw new NoSolution('P = 0 W with current flowing is a short circuit (R = 0). Enter a non-zero power.');
+      if (i === 0) {
+        if (p === 0) throw new NoSolution('Current and power cannot both be zero: they say nothing about the resistance.', NONE('current', 'power', 'current and resistance'));
+        throw new NoSolution(`A resistor with no current through it cannot dissipate power (${si(p, 'W', 4)}).`, ['The power in a resistor comes from the current through it:', { eq: 'P = I² × R' }, 'With 0 A the power is 0 W for every resistance. To fix it, enter the current through the resistor.']);
+      }
+      if (p === 0) throw new NoSolution(`Power cannot be zero with current flowing (${si(i, 'A', 4)}).`, ['A current through a resistor always heats it:', { eq: 'P = I² × R' }, 'Only a 0 Ω resistor, a short circuit, gives 0 W. To fix it, enter the power, or choose another pair of known values.']);
       return { v: p / i, i, r: p / (i * i), p };
     case 'rp':
       return { v: sgn * Math.sqrt(p * r), i: sgn * Math.sqrt(p / r), r, p };
     default:
-      throw new Error(`Unknown known pair "${String(pair)}".`);
+      throw new InputError(`Unknown pair of known values "${String(pair)}".`, ['Choose which two of voltage, current, resistance and power you know under “Known values”.']);
   }
 }
 

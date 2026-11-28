@@ -147,7 +147,7 @@ describe('BGA land pad — fuzz (400 random states through runCompute)', () => {
       if (!r.ok) {
         expect(r.error).not.toMatch(BAD);
         // refusals: a ball at or above the pitch, or a land/package pad far outside the percentage range
-        expect(st.ball >= st.p || /range/.test(r.error ?? ''), r.error).toBe(true);
+        expect(st.ball >= st.p || /this page accepts|leaving no land/.test(r.error ?? ''), r.error).toBe(true);
         continue;
       }
       ok++;
@@ -172,5 +172,34 @@ describe('BGA land pad — examples', () => {
       const r = runCompute(def, { ...def.defaults(), ...structuredClone(ex.state) });
       expect(r.ok, `${ex.id}: ${r.error}`).toBe(true);
     }
+  });
+});
+
+describe('BGA land pad — error messages (style guide §5b)', () => {
+  const run = (p: Partial<LandState>) => def.compute({ ...def.defaults(), ...p });
+  const err = (p: Partial<LandState>, msg: string) => {
+    const r = run(p);
+    expect(r.ok, msg).toBe(false);
+    expect(r.error).toBe(msg);
+    expect(r.errorDetail?.length, msg).toBeGreaterThan(0);
+  };
+  it('every failure path has a short message and an explanation', () => {
+    err({ solveFor: 'x' as any }, 'Unknown solve-for choice "x".');
+    err({ rule: 'x' as any }, 'Unknown sizing rule "x".');
+    err({ ballType: 'x' as any }, 'Unknown ball type "x".');
+    err({ padDef: 'x' as any }, 'Unknown land definition "x".');
+    err({ p: 0 }, 'Ball pitch must be more than 0.');
+    err({ ball: NaN }, 'Nominal ball diameter is not a number.');
+    err({ maskClr: -1e-6 }, 'Mask clearance cannot be negative.');
+    err({ w: 0 }, 'Trace width must be more than 0.');
+    err({ s: 0 }, 'Clearance must be more than 0.');
+    err({ n: -1 }, 'Traces needed cannot be negative.');
+    err({ rule: 'pkg', pkgPad: 0 }, 'Package pad diameter must be more than 0.');
+    err({ ball: 0.8e-3, p: 0.8e-3 }, 'The ball diameter (800 µm) must be smaller than the ball pitch (800 µm).');
+    err({ rule: 'custom', pct: NaN }, 'Land change is not a number.');
+    err({ rule: 'custom', pct: 2e4 }, 'The land change (20000 %) is outside the range this page accepts (±10000 %).');
+    err({ rule: 'custom', pct: 150 }, 'A land change of 150 % takes away the whole ball, leaving no land.');
+    err({ rule: 'custom', pct: 99.99 }, 'The land diameter would have to be 45 nm, less than the smallest this page accepts (20 µm).');
+    err({ solveFor: 'pct', land: 0 }, 'Land diameter must be more than 0.');
   });
 });

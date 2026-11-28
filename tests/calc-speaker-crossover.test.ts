@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { runCompute } from '@/core/calc/page';
 import { def } from '@/calculators/speaker-crossover/def';
 import { PROTOS, dB, evaluate, lPad, sectionParts, type XoverType } from '@/calculators/speaker-crossover/model';
 
@@ -143,5 +144,22 @@ describe('speaker crossover: review regressions', () => {
   it('2nd-order phase difference reads +180°, not −180°', () => {
     expect(res(def.compute({ ...def.defaults(), type: 'lr2' }), 'phaseDiff')).toBe(180);
     expect(res(def.compute({ ...def.defaults(), type: 'bw3' }), 'phaseDiff')).toBeCloseTo(-90, 6);
+  });
+});
+
+describe('speaker crossover — error messages (style guide §5b)', () => {
+  const err = (p: Record<string, unknown>) => {
+    const r = runCompute(def, { ...def.defaults(), ...p });
+    expect(r.ok, JSON.stringify(p)).toBe(false);
+    expect(r.errorDetail?.length).toBeGreaterThan(0);
+    return r.error;
+  };
+  it('every failure path has a short message and an explanation', () => {
+    expect(err({ fc: NaN })).toBe('Crossover frequency is not a number.');
+    expect(err({ type: 'nope' })).toBe('Unknown alignment "nope".');
+    expect(err({ fc: 0 })).toBe('Crossover frequency must be more than 0.');
+    expect(err({ rW: 0 })).toBe('Woofer impedance must be more than 0.');
+    expect(err({ rT: 0 })).toBe('Tweeter impedance must be more than 0.');
+    expect(err({ padDb: -3 })).toBe('Tweeter L-pad cannot be negative.');
   });
 });

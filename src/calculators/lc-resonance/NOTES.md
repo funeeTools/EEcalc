@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `general/lc-resonance` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-lc-resonance.test.ts`
+**Id:** `general/lc-resonance` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-lc-resonance.test.ts`
 
 ## Purpose and scope
 f₀, L or C of an LC resonator; Z₀ = √(L/C), Q and −3 dB bandwidth of a series RLC or a parallel tank (coil resistance r_L, optional shunt R_p). Nearest E-series C and L with the f₀ each gives. Filter design (multi-pole) is on other pages.
@@ -44,3 +44,4 @@ f₀, L or C of an LC resonator; Z₀ = √(L/C), Q and −3 dB bandwidth of a s
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-22, reviewed and fixed 2026-11-22 (overdamped wording, double sign, half-power warning), circuit diagram added 2026-11-22, mode-switch harness 2026-11-23 (readable L/C units, graph label overlap).
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); compute returns an error report instead of throwing.

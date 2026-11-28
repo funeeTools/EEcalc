@@ -1,7 +1,7 @@
 /** PWM duty cycle for a brushed DC motor — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport, type ErrorDetailItem } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_FREQ, U_IND, withDefault } from '@/core/unitsets';
@@ -141,9 +141,19 @@ const fA = (i: number, d = 4) => si(i, 'A', d);
 const fW = (p: number) => si(p, 'W', 3);
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${NAME[name] ?? name} is not a number.`, [`${NAME[name] ?? name} needs a finite number. Take the motor values from its datasheet.`]);
   return v;
 }
+
+/** Plain-English names of the inputs, for messages (some field labels are short column headings). */
+const NAME: Record<string, string> = {
+  vs: 'Supply voltage', f: 'PWM frequency', ron: 'On-resistance', vd: 'Diode drop', r: 'Terminal resistance', l: 'Inductance', i0: 'No-load current', tW: 'Winding temperature',
+  lx: 'Series choke', kv: 'Speed constant', k: 'Torque constant', duty: 'Duty cycle', tL: 'Load torque', n: 'Speed',
+};
+const AVG = 'PWM switches the full supply on and off; the motor’s inductance smooths the current, so the motor runs as if it saw the average voltage, the duty cycle times the supply. That average must cover the back-EMF, which rises with speed, plus the voltage the current drops across the winding:';
+const AVG_EQ = { eq: 'D × V_s ≈ K × ω + R × (I₀ + T_L / K)' };
+const positive = (k: string, why: string) => new InputError(`${NAME[k]} must be more than 0.`, [why]);
+const nonNegative = (k: string, why: string) => new InputError(`${NAME[k]} cannot be negative.`, [why]);
 
 export function compute(st: PwmMotorState): CalcReport {
   try {
@@ -165,39 +175,47 @@ export function circuitOf(s: PwmMotorState): { c: PwmCircuit; m: MotorLoad; k: n
   };
 }
 
-function outOfRange(s: PwmMotorState, msg: string): CalcReport {
-  return { ...emptyReport(ID), ok: false, solveFor: s.solveFor, status: { text: 'OUT OF RANGE', tone: 'warn' }, error: msg };
+function outOfRange(s: PwmMotorState, msg: string, detail: ErrorDetailItem[]): CalcReport {
+  return failReport(ID, msg, detail, { solveFor: s.solveFor, status: 'OUT OF RANGE' });
 }
 
 function run(st: PwmMotorState): CalcReport {
   const s: PwmMotorState = { ...st };
   for (const key of ['vs', 'f', 'ron', 'vd', 'r', 'l', 'i0', 'tW'] as const) finite(key, s[key]);
   if (s.lx == null) s.lx = 0;
-  finite('Series choke', s.lx);
-  if (!(s.vs > 0)) throw new Error('Supply voltage must be > 0.');
-  if (!(s.f > 0)) throw new Error('PWM frequency must be > 0.');
-  if (!(s.r > 0)) throw new Error('Terminal resistance must be > 0.');
-  if (!(s.l > 0) || s.lx < 0) throw new Error('Inductance must be > 0 (series choke ≥ 0).');
-  if (s.ron < 0 || s.vd < 0 || s.i0 < 0) throw new Error('R_on, V_F and I₀ must be ≥ 0.');
-  const kRaw = s.kForm === 'kv' ? finite('K_v', s.kv) : finite('K_t', s.k);
-  if (!(kRaw > 0)) throw new Error(s.kForm === 'kv' ? 'Speed constant must be > 0.' : 'Torque constant must be > 0.');
-  if (s.kForm === 'kv' && (1 / kRaw > 100 || 1 / kRaw < 1e-6)) return outOfRange(s, `K_t = 1/K_v would be ${si(1 / kRaw, 'N·m/A', 3)}, outside the 1 µN·m/A … 100 N·m/A this input accepts. Check the K_v value and its unit.`);
+  finite('lx', s.lx);
+  if (!(s.vs > 0)) throw positive('vs', 'The supply is what the switches apply to the motor. Enter its voltage.');
+  if (!(s.f > 0)) throw positive('f', 'The PWM frequency sets how often the switches turn on. Typical motor drives use 20–40 kHz, above hearing.');
+  if (!(s.r > 0)) throw positive('r', 'Every winding has some resistance, and it is what limits the stall current. Take it from the datasheet.');
+  if (!(s.l > 0)) throw positive('l', 'The winding inductance is what smooths the current between PWM pulses. Every motor has some: take it from the datasheet (terminal inductance).');
+  for (const key of ['lx', 'ron', 'vd', 'i0'] as const) if (s[key] < 0) throw nonNegative(key, 'Enter 0 to leave it out, or the datasheet value.');
+  const kRaw = s.kForm === 'kv' ? finite('kv', s.kv) : finite('k', s.k);
+  if (!(kRaw > 0)) throw positive(s.kForm === 'kv' ? 'kv' : 'k', 'The torque constant is the torque per amp, and the speed constant (its inverse) the speed per volt. A motor with no torque constant makes no torque. Take it from the datasheet.');
+  if (s.kForm === 'kv' && (1 / kRaw > 100 || 1 / kRaw < 1e-6))
+    return outOfRange(s, `The speed constant gives a torque constant of ${si(1 / kRaw, 'N·m/A', 3)}, outside what this page accepts (1 µN·m/A to 100 N·m/A).`, [
+      'The torque constant is the inverse of the speed constant (in SI units):',
+      { eq: 'K_t = 1 / K_v' },
+      'Small DC motors are rated from about 10 to 5000 rpm/V. Check the speed constant and its unit.',
+    ]);
   if (s.solveFor !== 'duty') {
-    finite('Duty cycle', s.duty);
-    if (s.duty < 0 || s.duty > 100) throw new Error('Duty cycle must be 0 … 100 %.');
+    finite('duty', s.duty);
+    if (s.duty < 0 || s.duty > 100) throw new InputError(`Duty cycle (${s.duty} %) must be between 0 and 100 %.`, ['The duty cycle is the fraction of each PWM period the supply is switched on: 0 % is always off, 100 % always on.']);
   }
   if (s.solveFor !== 'tL') {
-    finite('Load torque', s.tL);
-    if (s.tL < 0) throw new Error('Load torque must be ≥ 0 (this page models motoring only).');
+    finite('tL', s.tL);
+    if (s.tL < 0) throw nonNegative('tL', 'This page models motoring only: the motor drives the load. A load that drives the motor (braking, regeneration) is not modelled.');
   }
   if (s.solveFor !== 'n') {
-    finite('Speed', s.n);
-    if (s.n < 0) throw new Error('Speed must be ≥ 0 (forward rotation).');
+    finite('n', s.n);
+    if (s.n < 0) throw nonNegative('n', 'This page models forward rotation only. Enter the speed as a positive number.');
   }
   const { c, m, k, rHot } = circuitOf(s);
-  if (!(rHot > 0)) throw new Error('Winding temperature gives a non-positive resistance.');
+  if (!(rHot > 0)) throw new InputError(`The winding temperature (${String(s.tW).replace('-', '−')} °C) is too low for this resistance model.`, ['Copper resistance is scaled linearly with temperature (about 0.4 % per kelvin), and that line reaches zero near −235 °C. Enter a temperature of −60 °C or more.']);
   if (s.drive === 'lowside' && s.solveFor !== 'tL' && !(currentNeeded(m) > 0))
-    throw new Error('With no load torque and no friction (I₀ = 0) a low-side drive spins the ideal motor up to E = V_s at any duty: enter I₀ > 0 or a load torque.');
+    throw new InputError('With no load torque and no no-load current, a low-side drive cannot set the speed.', [
+      'In a low-side drive the motor current can only flow one way. An ideal motor with nothing to drive and no friction needs no current at all, so after the first pulses it spins up until its back-EMF equals the supply and then just coasts, at any duty cycle above 0.',
+      'To fix it, enter the no-load current from the datasheet (it stands for the motor’s friction) or a load torque.',
+    ]);
 
   const warnings: string[] = [];
   const notes: string[] = [];
@@ -210,10 +228,19 @@ function run(st: PwmMotorState): CalcReport {
     const d = dutyFor(c, m, s.n);
     if (d == null) {
       const full = operate({ ...c, d: 1 }, m);
-      return {
-        ...emptyReport(ID), ok: false, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' },
-        error: `${fmtRpm(s.n)} at ${fmtT(s.tL)} needs more than 100 % duty: the top speed at this load is ${fmtRpm(full.speed)}. Lower the speed or load, or raise V_s.`,
-      };
+      if (!(full.speed > 0))
+        return failReport(ID, `Even at 100 % duty the motor cannot turn against this load torque (${fmtT(s.tL)}).`, [
+          AVG,
+          AVG_EQ,
+          `At standstill there is no back-EMF, but the whole supply (${si(s.vs, 'V', 3)}) still cannot drive enough current through the winding for ${fmtT(s.tL)} plus friction, so the motor stays stalled at any duty.`,
+          'To fix it, lower the load torque, raise the supply voltage, or gear the motor down.',
+        ], { solveFor: s.solveFor });
+      return failReport(ID, `The speed (${fmtRpm(s.n)}) is more than the motor reaches at this load even at 100 % duty (${fmtRpm(full.speed)}).`, [
+        AVG,
+        AVG_EQ,
+        `At 100 % duty the motor sees the whole supply (${si(s.vs, 'V', 3)}, less the switch drop) and with ${fmtT(s.tL)} on the shaft it settles at ${fmtRpm(full.speed)}. A higher speed needs more voltage than the supply has.`,
+        'To fix it, lower the speed target or the load, raise the supply voltage, or gear the motor for less speed and more torque.',
+      ], { solveFor: s.solveFor });
     }
     s.duty = d * 100;
     c.d = d;
@@ -226,15 +253,25 @@ function run(st: PwmMotorState): CalcReport {
     // zero load solved back from its own speed: the mean current equals I₀ up to round-off
     if (Math.abs(t) <= 1e-9 * k * Math.max(Math.abs(w0.iAvg), s.i0)) t = 0;
     if (t < 0) {
-      return {
-        ...emptyReport(ID), ok: false, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' },
-        error:
+      const duty = `${+s.duty.toPrecision(3)} %`;
+      return failReport(
+        ID,
+        s.n > 0
+          ? `At this duty cycle (${duty}) the motor cannot reach ${fmtRpm(s.n)} even with no load.`
+          : `At this duty cycle (${duty}) the motor cannot even overcome its own friction at standstill.`,
+        [
+          AVG,
+          AVG_EQ,
           s.n > 0
-            ? `At ${s.duty.toPrecision(3)} % duty the motor cannot reach ${fmtRpm(s.n)} even unloaded (the mean current there, ${fA(w0.iAvg, 3)}, is below I₀ = ${fA(s.i0, 3)}). Raise the duty or lower the speed.`
-            : `At ${s.duty.toPrecision(3)} % duty the motor cannot start: at standstill its mean current (${fA(w0.iAvg, 3)}) does not even cover friction (I₀ = ${fA(s.i0, 3)}), so no load torque ≥ 0 sets the speed to 0 rpm. Raise the duty or enter a speed above 0.`,
-      };
+            ? `At ${fmtRpm(s.n)} the back-EMF leaves room for a mean current of only ${fA(w0.iAvg, 3)}, less than the no-load current (${fA(s.i0, 3)}) the motor needs just to turn against its own friction. So no load torque of 0 or more gives this speed.`
+            : `At standstill the mean current would be ${fA(w0.iAvg, 3)}, less than the no-load current (${fA(s.i0, 3)}) that friction takes, so the motor stays still at any load and the load torque for 0 rpm is not defined.`,
+          s.n > 0 ? 'To fix it, raise the duty cycle or lower the speed.' : 'To fix it, raise the duty cycle, or enter a speed above 0.',
+        ],
+        { solveFor: s.solveFor },
+      );
     }
-    if (t > 1e4) return outOfRange(s, `T_L would be ${fmtT(t)}, above the 10 kN·m this input accepts: the motor constants and supply describe a very large machine. Check K_t / K_v, R and V_s.`);
+    if (t > 1e4)
+      return outOfRange(s, `The load torque would be ${fmtT(t)}, more than this page accepts (10 kN·m).`, [AVG, AVG_EQ, 'The motor constants and the supply describe a very large machine. Check the torque or speed constant, the resistance and the supply voltage for a wrong prefix or unit.']);
     s.tL = t;
     m.tL = t;
     speed = s.n;
@@ -242,7 +279,8 @@ function run(st: PwmMotorState): CalcReport {
     const op = operate(c, m);
     speed = op.speed;
     e = op.e;
-    if (speed > 1e6) return outOfRange(s, `The speed would be ${si(speed, 'rad/s', 3)} (${(speed / RPM).toPrecision(3)} rpm), above the 10⁶ rad/s this input accepts: V_s/K_t is unrealistically high. Check K_t / K_v and V_s.`);
+    if (speed > 1e6)
+      return outOfRange(s, `The speed would be ${(speed / RPM).toPrecision(3)} rpm, more than this page accepts (10⁶ rad/s).`, [AVG, AVG_EQ, 'The no-load speed is about the average voltage divided by the torque constant, so a very small torque constant gives an unrealistic speed. Check the torque or speed constant and the supply voltage for a wrong prefix or unit.']);
     s.n = speed;
     if (op.regime === 'stalled') {
       status = { text: 'STALLED', tone: 'fail' };
@@ -413,7 +451,7 @@ const oneOf = <T extends string>(name: string, ok: readonly T[]) => (raw: unknow
 
 export const def: CalcDef<PwmMotorState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Exact piecewise first-order L–R–EMF solution of the armature current per switch state (periodic steady state, CCM/DCM), exact mean/RMS integrals; torque balance K·Ī = T_L + K·I₀ solved with Brent for speed, duty or torque. Mohan, Undeland & Robbins, Power Electronics 3e ch. 7 & 13; brushed-motor model from maxon “Key information” and Hughes & Drury ch. 3.',
   fields,

@@ -65,12 +65,13 @@ describe('battery charge time — solve round trips and examples', () => {
   it('faster than the CV taper allows: no solution with a reason', () => {
     const r = run({ solveFor: 'iChg', t: 10 * 60 });
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/CV taper/);
+    expect(r.error).toBe('Even at the highest charge current (10 kA) the charge takes 71.7 min, longer than the charge time available (10.0 min).');
+    expect(r.errorDetail?.join(' ')).toMatch(/sets a floor/);
   });
   it('review: target above SoC_end while solving capacity gives the specific message', () => {
     const r = run({ solveFor: 'cap', target: 'soc', socT: 100, t: 10 * H });
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/charge stops at 98.51 %/);
+    expect(r.error).toBe('The charge stops at 98.51 %, below the target SoC (100 %), whatever the capacity.');
   });
   it('review: a root on the bracket end (1 µA) is found', () => {
     const r = run({ ...def.examples!.find((e) => e.id === 'nimh-std')!.state, solveFor: 'iChg', cap: 0.036, t: (0.036 * 1) / (0.7 * 1e-6) });
@@ -80,7 +81,8 @@ describe('battery charge time — solve round trips and examples', () => {
   it('target above the termination SoC is reported', () => {
     const r = run({ target: 'soc', socT: 99.9, cTerm: 20 });
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/never reached/);
+    expect(r.error).toMatch(/^The charge stops at .*, below the target SoC \(99.9 %\)\.$/);
+    expect(r.status?.text).toBe('UNREACHABLE');
   });
 });
 
@@ -138,5 +140,39 @@ describe('battery charge time — fuzz', () => {
       expect(r2.ok).toBe(true);
       expect(res(r2, k) / res(r, k)).toBeCloseTo(1, 5);
     }
+  });
+});
+
+describe('battery charge time — errors (style guide §5b)', () => {
+  const nimh = def.examples!.find((e) => e.id === 'nimh-std')!.state;
+  const cases: [Partial<ChgState>, string | RegExp, string?][] = [
+    [{ ns: 0 }, 'Cells in series must be 1 or more (not 0).'],
+    [{ eta: 0 }, 'Charge efficiency (0 %) must be more than 0 and at most 100 %.'],
+    [{ cap: 0 }, 'Capacity must be more than 0.'],
+    [{ iChg: -1 }, 'Charge current must be more than 0.'],
+    [{ vCv: 2.9 }, 'The CV / absorption voltage (2.9 V) must be above the voltage at empty (3 V).'],
+    [{ tau: 0 }, 'CV time constant must be more than 0.'],
+    [{ cTerm: 0 }, 'Termination current must be more than 0.'],
+    [{ soc0: 100 }, 'Start SoC (100 %) must be from 0 to 99.9 %.'],
+    [{ target: 'soc', socT: 10 }, 'Target SoC (10 %) must be above the start SoC (20 %).'],
+    [{ effCh: 0 }, 'Charger efficiency must be more than 0.'],
+    [{ solveFor: 'iChg', t: 0 }, 'Charge time must be more than 0.'],
+    [{ vIn: NaN }, 'Input voltage is not a number.'],
+    [{ solveFor: 'iChg', cap: 0.036, t: 1e8 }, /^Even at the lowest charge current \(1 µA\) the charge takes only .*, less than the charge time available/],
+    [{ ...nimh, iChg: 1e4, cap: 36 }, /^The charge current \(10 kA\) is far too large for the capacity \(.*\): the charge would take under a second\.$/, 'ALREADY FULL'],
+    [{ soc0: 99.9, cTerm: 50 }, /^Nothing is left to charge: at the start SoC \(99.9 %\) the current is already down to the termination current/, 'ALREADY FULL'],
+    [{ iChg: 1e-6 }, /^The charge would take .* years, longer than this calculator accepts \(about 3 years\)\.$/, 'TOO SLOW'],
+  ];
+  for (const [p, msg, status] of cases)
+    it(String(msg), () => {
+      const r = run(p);
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      if (typeof msg === 'string') expect(r.error).toBe(msg);
+      else expect(r.error).toMatch(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+      if (status) expect(r.status?.text).toBe(status);
+    });
+  it('regression: a termination current of 0 was "The charge would take Infinity years"', () => {
+    expect(run({ cTerm: 0 }).error).not.toMatch(/Infinity/);
   });
 });

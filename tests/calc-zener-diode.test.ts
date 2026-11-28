@@ -105,9 +105,32 @@ describe('zener shunt regulator — warnings, errors, examples', () => {
     expect(has({ izMin: 2e-3 }, /under 10 % of I_ZT/)).toBe(true);
     expect(has(ex('bzx84-3v3'), /Line regulation is poor/)).toBe(true);
     // a resistor too large for even the minimum load is a NO SOLUTION, with the largest usable R in the message
-    expect(run({ solveFor: 'ilMax', r: 2000 }).error).toMatch(/use R ≤ 1\.15 kΩ/);
+    expect(run({ solveFor: 'ilMax', r: 2000 }).errorDetail?.join(' ')).toMatch(/use a series resistor below 1\.15 kΩ/);
     expect(run({ vinMin: 5 }).error).toMatch(/not above the zener voltage/);
-    expect(run({ vinMax: 10 }).error).toMatch(/Swap them/);
+    expect(run({ vinMax: 10 }).error).toBe('The highest input (10 V) is below the lowest input (10.8 V).');
+  });
+  it('every failure has a short message and a Notes explanation', () => {
+    const cases: [Partial<ZenerState>, string | RegExp][] = [
+      [{ solveFor: 'ilMax', r: 2000 }, 'The series resistor (2 kΩ) is too large: even at the minimum load (0 A) the zener gets less than its minimum current (5 mA).'],
+      [{ vinMin: 5 }, /^The lowest input \(5 V\) is not above the zener voltage \(up to .+ with its tolerance\)\.$/],
+      [{ solveFor: 'r', ilMin: 0, ilMax: 0, izMin: 0 }, /^The series resistor would have to be .+, more than 1 GΩ\.$/],
+      [{ solveFor: 'r', ilMax: 1000, ilMin: 0 }, /^The series resistor would have to be .+, less than 10 mΩ\.$/],
+      [{ solveFor: 'ilMax', r: 0.01, vinMin: 1000, vinMax: 1000 }, /^The maximum load would be .+, more than 1 kA\.$/],
+      [{ solveFor: 'izMin', part: 'Custom', rz: 0, r: 0.01, vinMin: 1000, vinMax: 1000, ilMax: 0 }, /^The zener would carry .+ even at its lowest, more than 1 kA\.$/],
+      [{ solveFor: 'izMin', ilMin: 0.03, ilMax: 0.02 }, 'The maximum load current (20 mA) is below the minimum load current (30 mA).'],
+      [{ solveFor: 'izMin', r: 0 }, 'Series resistor must be more than 0.'],
+      [{ part: 'Custom', rz: 1e5 }, /^The dynamic resistance \(100 kΩ\) and the test current \(.+\) are too large for this zener voltage \(.+\)\.$/],
+      [{ part: 'Custom', pd: 0 }, 'Power rating must be more than 0.'],
+      [{ izMin: -1 }, 'Minimum zener current cannot be negative.'],
+      [{ vinMin: NaN }, 'Lowest input is not a number.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      if (typeof msg === 'string') expect(r.error).toBe(msg);
+      else expect(r.error).toMatch(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    }
   });
   it('every example computes; the first equals the defaults; preset edits fall back to Custom', () => {
     expect(def.examples![0].state).toEqual(def.defaults());

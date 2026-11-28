@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/solder-paste-volume` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-solder-paste.test.ts`
+**Id:** `pcb/solder-paste-volume` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-solder-paste.test.ts`
 
 ## Purpose and scope
 Stencil aperture area ratio and aspect ratio against the IPC-7525 release guidelines, printed paste volume, and the solder (metal) volume left after reflow. Aperture shapes: rectangle, rounded rectangle, circle. Solve options: paste volume (analysis, default), foil thickness T, aperture reduction.
@@ -42,6 +42,8 @@ This is **the stencil page**. `pcb/aperture-diagonal` is not a stencil page (rou
 - Area-ratio and aspect curves coincided on a circle. Explained on the graph.
 - Kester test circular (6.46 g/cm³). Replaced.
 - 2026-11-24 restyle review: numbers unchanged, diagram on kit materials.
+- 2026-11-28 (error-format pass): solve T with corner radius 50 mm (field maximum) on the default 1.5 × 0.8 mm pad gave T = −0.047 µm (negative area) → the radius is checked against the opening before solving.
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed and fixed 2026-11-23 (ranges, labels, density tests), diagram restyled to the PCB kit 2026-11-24.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: solving the foil with a corner radius too large for the opening gave a negative foil thickness.

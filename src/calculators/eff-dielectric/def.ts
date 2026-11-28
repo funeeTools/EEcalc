@@ -1,11 +1,11 @@
 /** Effective dielectric constant — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import { brent } from '@/core/calc/solve';
-import { type CalcDef, type CalcReport, type GraphRef, type GraphSpec, type ResultItem, emptyReport, errorReport } from '@/core/calc/types';
+import { type CalcDef, type CalcReport, type ErrorDetailItem, type GraphRef, type GraphSpec, type ResultItem, InputError, emptyReport, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_FREQ, U_LEN, U_LEN_PCB, U_THICK } from '@/core/unitsets';
-import { MATERIALS, geometryError } from '../controlled-impedance/def';
+import { MATERIALS, geometryError, geometryProblem } from '../controlled-impedance/def';
 import { ACCURACY } from '../controlled-impedance/model';
 import { C0, type EffInputs, type EffResult, type Structure, bareMicrostrip, delayOf, effDielectric, eeffOfDelay } from './model';
 
@@ -101,12 +101,12 @@ const fields: FieldSpec[] = [
     note: 'Computed from εr, or type a measured εeff or delay and click ◎ on εr.',
     fields: [
       {
-        kind: 'number', key: 'eeff', symbol: 'ε_eff', label: 'Effective permittivity', min: 1, max: 100, solvable: true,
+        kind: 'number', key: 'eeff', symbol: 'ε_eff', label: 'Effective permittivity', min: 1, max: 100, solvable: true, limitNote: 'A wave cannot travel faster than in vacuum, so the effective permittivity is at least 1.',
         solvedWhen: inSolve('eeff', 'erT'), onSolve: (_s, r) => (r.solveFor = 'eeff'), onUnsolve: (_s, r) => (r.solveFor = 'erE'),
         help: 'The permittivity a wave on this line effectively sees: c/v squared. Computed from the geometry and εr, or type a measured value and solve for εr. Click ◎ while it is computed to enter a measured value.',
       },
       {
-        kind: 'number', key: 'tpd', symbol: 't_pd', label: 'Delay per length', units: U_DELAY, unitKey: 'tpdUnit', unitFamily: 'none', min: 3.3e-9, max: 3.4e-8, solvable: true,
+        kind: 'number', key: 'tpd', symbol: 't_pd', label: 'Delay per length', units: U_DELAY, unitKey: 'tpdUnit', unitFamily: 'none', min: 3.3e-9, max: 3.4e-8, solvable: true, limitNote: 'Nothing travels faster than light: 3.34 ns/m in vacuum (an effective permittivity of 1); 34 ns/m is an effective permittivity of 100.',
         solvedWhen: inSolve('eeff', 'erE'), onSolve: (_s, r) => (r.solveFor = 'eeff'), onUnsolve: (_s, r) => (r.solveFor = 'erT'),
         help: 'Propagation delay per unit length, √εeff/c (e.g. from a TDR or a VNA phase measurement over a known length). Click ◎ while it is computed to enter a measured value and solve for εr.',
       },
@@ -129,9 +129,9 @@ const fields: FieldSpec[] = [
       { kind: 'number', key: 't', symbol: 'T', label: 'Copper thickness', units: U_THICK, unitKey: 'tUnit', min: 0, max: 0.5e-3, help: '1 oz ≈ 35 µm outer copper (plated), ½ oz ≈ 17.5 µm inner. Choose "oz" to type ounces.' },
       { kind: 'number', key: 'g', symbol: 'G', label: 'Gap to ground pour', units: U_LEN_PCB, unitKey: 'gUnit', min: 1e-6, max: 0.05, visible: (s) => s.structure === 'cpwg', help: 'Edge of the trace to the edge of the coplanar ground copper on each side.' },
       { kind: 'number', key: 'c', symbol: 'C', label: 'Mask thickness', units: U_THICK, unitKey: 'cUnit', min: 1e-6, max: 0.2e-3, visible: (s) => s.structure === 'mask', help: 'Liquid photo-imageable mask: about 10–25 µm over the laminate, thinner over the trace.' },
-      { kind: 'number', key: 'erm', symbol: 'ε_m', label: 'Mask permittivity', min: 1, max: 10, visible: (s) => s.structure === 'mask', help: 'Typically 3.3–4.0.' },
+      { kind: 'number', key: 'erm', symbol: 'ε_m', label: 'Mask permittivity', min: 1, max: 10, limitNote: 'No dielectric is below 1 (vacuum); solder masks are 3.3–4.', visible: (s) => s.structure === 'mask', help: 'Typically 3.3–4.0.' },
       { kind: 'number', key: 'hc', symbol: 'H_c', label: 'Cover above trace', units: U_LEN_PCB, unitKey: 'hcUnit', min: 1e-6, max: 0.05, visible: (s) => s.structure === 'emb', help: 'Dielectric from the top of the trace to the top of the cover (no plane above it).' },
-      { kind: 'number', key: 'erc', symbol: 'ε_c', label: 'Cover permittivity', min: 1, max: 100, visible: (s) => s.structure === 'emb', help: 'Usually the prepreg on top of the trace.' },
+      { kind: 'number', key: 'erc', symbol: 'ε_c', label: 'Cover permittivity', min: 1, max: 100, limitNote: 'No dielectric is below 1 (vacuum); prepregs are 3–5.', visible: (s) => s.structure === 'emb', help: 'Usually the prepreg on top of the trace.' },
     ],
   },
   {
@@ -154,7 +154,7 @@ const fields: FieldSpec[] = [
         help: 'Fills εr with a typical design value (manufacturer data, ~1–10 GHz).',
       },
       {
-        kind: 'number', key: 'er', symbol: 'εᵣ', label: 'Substrate εr', min: 1, max: 100, solvable: true,
+        kind: 'number', key: 'er', symbol: 'εᵣ', label: 'Substrate εr', min: 1, max: 100, solvable: true, limitNote: 'Relative permittivity compares a material with vacuum (1); no dielectric is below 1, and laminates are 2–10.',
         solvedWhen: inSolve('erE', 'erT'), onSolve: (_s, r) => (r.solveFor = 'erT'), onUnsolve: (_s, r) => (r.solveFor = 'eeff'),
         help: 'Relative permittivity (Dk) of the substrate. Click ◎ to find it from a measured delay (or εeff).',
       },
@@ -176,9 +176,12 @@ const FN_KJ = (0.13 * C0) / 1e6;
 const f4 = (x: number) => String(+x.toPrecision(4));
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 0.2 mm, 4.2 or 1 GHz.`]);
   return v;
 }
+
+const PERM_WHY = 'Relative permittivity compares a material with vacuum, which is 1; every real dielectric is higher. Solder mask is about 3.3–4, FR-4 prepreg about 4.';
+const positive = (label: string, why: string) => new InputError(`${label} must be more than 0.`, [why]);
 
 export const toInputs = (s: EffState): EffInputs => ({ structure: s.structure, w: s.w, h: s.h, t: s.t, er: s.er, c: s.c, erm: s.erm, hc: s.hc, erc: s.erc, g: s.g, f: s.f });
 
@@ -195,36 +198,61 @@ export function compute(st: EffState): CalcReport {
  *  • error-after-edit on a typed measured value (εeff or delay ×10, ÷10, at a field limit) is a genuine NO
  *    SOLUTION: no εr in 1–100 gives that value on this line, and the message gives the reachable range.
  */
-function fail(msg: string, s: EffState): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
+function fail(msg: string, detail: ErrorDetailItem[], s: EffState): CalcReport {
+  return failReport(ID, msg, detail, { solveFor: s.solveFor });
 }
 
 function run(st: EffState): CalcReport {
   const s: EffState = { ...st };
   const k = s.solveFor;
-  for (const key of ['w', 'h'] as const) if (!(finite(key.toUpperCase(), s[key]) > 0)) throw new Error(`${key === 'w' ? 'Trace width' : 'Dielectric height'} must be > 0.`);
-  if (!(finite('Copper thickness', s.t) >= 0)) throw new Error('Copper thickness must be ≥ 0.');
-  if (!(finite('Frequency', s.f) > 0)) throw new Error('Frequency must be > 0.');
-  if (!(finite('Line length', s.len) > 0)) throw new Error('Line length must be > 0.');
-  if (s.structure === 'cpwg' && !(finite('Gap', s.g) > 0)) throw new Error('The gap to the ground pour must be > 0.');
-  if (s.structure === 'mask' && !(finite('Mask thickness', s.c) > 0 && finite('Mask εr', s.erm) >= 1)) throw new Error('Mask thickness must be > 0 and its εr ≥ 1.');
-  if (s.structure === 'emb' && !(finite('Cover', s.hc) > 0 && finite('Cover εr', s.erc) >= 1)) throw new Error('Cover thickness must be > 0 and its εr ≥ 1.');
+  if (!(finite('Trace width', s.w) > 0)) throw positive('Trace width', 'A trace of zero width carries no signal. Enter the width of the copper trace.');
+  if (!(finite('Dielectric height', s.h) > 0)) throw positive('Dielectric height', 'With no dielectric the trace would sit on the ground plane. Enter the thickness of the substrate between the trace and its plane.');
+  if (!(finite('Copper thickness', s.t) >= 0)) throw new InputError('Copper thickness cannot be negative.', ['Outer copper is usually 35 µm (1 oz, plated), inner ½ oz = 17.5 µm. 0 gives the zero-thickness result.']);
+  if (!(finite('Frequency', s.f) > 0)) throw positive('Frequency', 'The frequency sets the dispersion of a surface microstrip and the wavelength results. Enter the frequency of interest, such as 1 GHz.');
+  if (!(finite('Line length', s.len) > 0)) throw positive('Line length', 'The line length gives the total delay and the electrical length. Enter the length of the line, such as 50 mm.');
+  if (s.structure === 'cpwg' && !(finite('Gap to ground pour', s.g) > 0)) throw positive('Gap to ground pour', 'A gap of 0 would join the trace to the coplanar ground copper beside it: a short circuit. Enter the edge-to-edge gap.');
+  if (s.structure === 'mask') {
+    if (!(finite('Mask thickness', s.c) > 0)) throw positive('Mask thickness', 'For a bare trace choose the surface microstrip structure instead. Liquid photo-imageable mask is about 10–25 µm thick.');
+    if (!(finite('Mask permittivity', s.erm) >= 1)) throw new InputError(`Mask permittivity (${f4(s.erm)}) must be at least 1.`, [PERM_WHY]);
+  }
+  if (s.structure === 'emb') {
+    if (!(finite('Cover above trace', s.hc) > 0)) throw positive('Cover above trace', 'For a trace with no dielectric above it choose the surface microstrip structure instead. Enter the dielectric from the top of the trace to the top of the cover.');
+    if (!(finite('Cover permittivity', s.erc) >= 1)) throw new InputError(`Cover permittivity (${f4(s.erc)}) must be at least 1.`, [PERM_WHY]);
+  }
   // a stripline’s εeff is εr whatever the geometry: copper the impedance model cannot take only loses Z₀ (a note)
-  const ge = geometryError(toInputs(s));
-  if (ge && s.structure !== 'sl') throw new Error(ge);
+  const ge = geometryProblem(toInputs(s));
+  if (ge && s.structure !== 'sl') throw new InputError(ge.msg, ge.detail);
 
   if (k === 'eeff') {
-    if (!(finite('εr', s.er) >= 1)) throw new Error('εr must be ≥ 1.');
+    if (!(finite('Substrate permittivity', s.er) >= 1)) throw new InputError(`Substrate permittivity (${f4(s.er)}) must be at least 1.`, [PERM_WHY]);
   } else {
     // measured εeff (or delay) → εr: εeff rises monotonically with εr, so a bracketed Brent search on 1…100
-    const target = k === 'erE' ? finite('Measured εeff', s.eeff) : eeffOfDelay(finite('Measured delay', s.tpd));
-    if (!(target > 0)) throw new Error('The measured value must be > 0.');
+    const target = k === 'erE' ? finite('Effective permittivity', s.eeff) : eeffOfDelay(finite('Delay per length', s.tpd));
+    if (!(target > 0)) throw new InputError(`${k === 'erE' ? 'Effective permittivity' : 'Delay per length'} must be more than 0.`, ['Enter the measured value: an effective permittivity of 1 or more, or the delay per length from a TDR or VNA measurement (about 6–7 ps/mm on FR-4).']);
+    if (k === 'erT' && target < 1)
+      return fail(`The delay per length (${si(s.tpd * 1e-3, 's', 4)}/mm) is shorter than light needs in vacuum (${si(1e-3 / C0, 's', 4)}/mm).`, [
+        'A signal on a line travels slower than light in vacuum, by the square root of the effective permittivity:',
+        { eq: `t_pd = √ε_eff / c ≥ 1 / c = ${si(1e-3 / C0, 's', 4)}/mm` },
+        'A shorter delay would need an effective permittivity below 1, which no material has. Check the measured delay, the length it was divided by, and the unit.',
+      ], s);
     const g = (er: number) => effDielectric({ ...toInputs(s), er }).eeff;
     const lo = g(1);
     const hi = g(100);
-    const what = k === 'erE' ? `ε_eff = ${f4(target)}` : `t_pd = ${si(s.tpd * 1e-3, 's', 4)}/mm (ε_eff = ${f4(target)})`;
-    if (!(target >= lo * (1 - 1e-12) && target <= hi * (1 + 1e-12)))
-      return fail(`No εr in 1–100 gives ${what} on this ${SNAME[s.structure]}: it reaches ε_eff = ${f4(lo)} … ${f4(hi)}${target < lo ? (lo > 1 + 1e-9 ? ' (the cover or mask alone already raises it above 1)' : '') : ''}. Check the measured value, its unit and the structure.`, s);
+    if (!(target >= lo * (1 - 1e-12) && target <= hi * (1 + 1e-12))) {
+      const low = target < lo;
+      const what = k === 'erE' ? `an effective permittivity of ${f4(target)}` : `a delay of ${si(s.tpd * 1e-3, 's', 4)}/mm (effective permittivity ${f4(target)})`;
+      const range = k === 'erE' ? `${f4(lo)} to ${f4(hi)}` : `${si(delayOf(lo) * 1e-3, 's', 4)}/mm to ${si(delayOf(hi) * 1e-3, 's', 4)}/mm`;
+      return fail(`No substrate permittivity from 1 to 100 gives ${what} on this ${SNAME[s.structure]}.`, [
+        s.structure === 'sl'
+          ? 'In a stripline the whole field is inside the dielectric, so the effective permittivity equals the substrate permittivity, and the delay follows from it:'
+          : 'Part of the field runs in the substrate and part in the air, mask or cover above it, so the effective permittivity lies between the two: it rises with the substrate permittivity, but never as fast. The delay follows from it:',
+        { eq: 't_pd = √ε_eff / c' },
+        `With the substrate between 1 and 100 this ${SNAME[s.structure]} can only reach ${range}.${low && lo > 1 + 1e-9 ? ' Even with a substrate of 1 (air), the mask or cover alone raises the effective permittivity above 1.' : ''}`,
+        low
+          ? 'To fix it, check the measured value and its unit (a delay of about 6–7 ps/mm is typical of FR-4), and the structure: a value below the range usually belongs to a line with less dielectric around it.'
+          : 'To fix it, check the measured value and its unit (ns/m and ps/mm differ by 1000), and that the structure matches the line you measured.',
+      ], s);
+    }
     s.er = Math.abs(target - lo) <= 1e-12 * lo ? 1 : Math.abs(target - hi) <= 1e-12 * hi ? 100 : brent((er) => g(er) - target, 1, 100, 1e-13);
   }
   const o = effDielectric(toInputs(s));
@@ -365,7 +393,7 @@ function graphs(s: EffState, o: EffResult): GraphSpec[] {
 
 export const def: CalcDef<EffState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Quasi-static εeff from the controlled-impedance models (Hammerstad–Jensen 1980 microstrip with thickness correction; Wan–Hoorfar 2000 cover filling factor for mask and embedded lines; εeff = εr for stripline; Ghione–Naldi conformal mapping for CPWG); surface-microstrip dispersion by Kirschning–Jansen (1982). t_pd = √εeff/c, λ_g = c/(f√εeff). εr from a measured εeff or delay by Brent root finding on the same forward model.',
   fields,

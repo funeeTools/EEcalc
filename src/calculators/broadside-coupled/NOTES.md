@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/broadside-coupled-pair` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-broadside-coupled.test.ts`
+**Id:** `pcb/broadside-coupled-pair` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-broadside-coupled.test.ts`
 
 ## Purpose and scope
 Two traces of width W stacked one above the other, facing gap S (a core), each H from its own plane, centred between planes (b = 2H + 2T + S) in one homogeneous dielectric. Gives Zdiff, Zcm, Z₀ₑ, Z₀ₒ and coupling. Solves for W, S or H (or analyses Zdiff).
@@ -39,6 +39,8 @@ Not covered: lateral offset between the two strips (Shelton 1966 — the builder
 - Review verdict 2026-11-24: ship. Fixes asked: Zcm caveat too optimistic for narrow strips with copper (W/S 10, T/H 0.2 gave −0.63 %; W/(b − S) 0.05–0.12 gave −0.83…−0.92 %) → keyed on W/(b − S).
 - T/b > 0.25 hard error too strict (1 oz on 2 mil blocked) → warning, error above 0.45.
 - Odd-mode field arrow ended in empty laminate beside the − strip; strips only about 4 px thick at hover size and "T" floated far right → fixed (see above).
+- errors rewritten in the §5b format (short message + Notes explanation; shared text in `controlled-impedance/errors.ts`); thick copper fails with the same explanation before and after a solve.
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-24, reviewed 2026-11-24 (Zcm band, T/b limit, arrows, hover-size drawing), fixed 2026-11-24.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation; shared text in `controlled-impedance/errors.ts`); thick copper fails with the same explanation before and after a solve.

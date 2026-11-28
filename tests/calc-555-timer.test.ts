@@ -7,6 +7,15 @@ import type { NumberField, SelectField, ToggleField } from '@/core/form/form';
 
 const res = (r: { results: { key: string; value: unknown }[] }, k: string) => r.results.find((x) => x.key === k)?.value as number;
 const run = (p: Partial<TimerState>) => def.compute({ ...def.defaults(), ...p });
+/** The InputError a state throws (style guide §5b: short message + Notes explanation). */
+const err = (p: Partial<TimerState>): { message: string; detail: unknown[] } => {
+  try {
+    run(p);
+  } catch (e) {
+    return e as { message: string; detail: unknown[] };
+  }
+  throw new Error(`no error for ${JSON.stringify(p)}`);
+};
 
 describe('555-timer: TI NE555 data-sheet equations', () => {
   it('astable t_H = 0.693(R_A+R_B)C, t_L = 0.693·R_B·C, f ≈ 1.44/((R_A+2R_B)C)', () => {
@@ -83,8 +92,8 @@ describe('555-timer: solve round trips', () => {
 
 describe('555-timer: limits and edge cases', () => {
   it('duty ≤ 50 % without the diode is an error that names the fix', () => {
-    expect(() => run({ solveFor: 'ra', f: 1e3, duty: 40, c: 100e-9 })).toThrow(/Diode across R_B/);
-    expect(() => run({ solveFor: 'ra', f: 1e3, duty: 50, c: 100e-9 })).toThrow(/R_A ≤ 0/);
+    expect(() => run({ solveFor: 'ra', f: 1e3, duty: 40, c: 100e-9 })).toThrow('The duty cycle (40 %) is too low for the standard circuit, which always gives more than 50.0 %.');
+    expect(err({ solveFor: 'ra', f: 1e3, duty: 50, c: 100e-9 }).detail.join(' ')).toMatch(/Diode across R_B/);
   });
   it('NE555 threshold-current limit: 3.4 MΩ at 5 V, 10 MΩ at 15 V', () => {
     expect(run({ ra: 1e6, rb: 2.2e6, vcc: 5 }).warnings.join(' ')).not.toMatch(/threshold input current/);
@@ -101,7 +110,7 @@ describe('555-timer: limits and edge cases', () => {
   it('bad inputs are errors, not NaN', () => {
     expect(() => run({ solveFor: 'f', c: 0 })).toThrow();
     expect(() => run({ vcv: 6, vcc: 5 })).toThrow();
-    expect(() => run({ diode: true, vf: 4.5, vcc: 5 })).toThrow(/never reaches/);
+    expect(() => run({ diode: true, vf: 4.5, vcc: 5 })).toThrow('The capacitor charges towards only 500 mV, so it never reaches the upper threshold (3.33 V).');
   });
   it('every example computes', () => {
     for (const ex of def.examples ?? []) {
@@ -197,5 +206,32 @@ describe('555-timer: mode-switch regressions', () => {
     expect(st.fUnit).toBe('µHz');
     const c = findField(def.fields, 'c')!.field as NumberField;
     expect(Object.keys(c.units!)).toEqual(['pF', 'nF', 'µF', 'mF']);
+  });
+});
+
+describe('555 timer: error messages (style guide §5b)', () => {
+  const msg = (p: Partial<TimerState>) => {
+    const r = runCompute(def, { ...def.defaults(), ...p });
+    expect(r.ok, JSON.stringify(p)).toBe(false);
+    expect(r.errorDetail?.length).toBeGreaterThan(0);
+    return r.error;
+  };
+  it('every failure path has a short message and an explanation', () => {
+    expect(msg({ ra: NaN })).toBe('Resistor R_A is not a number.');
+    expect(msg({ vcc: 0 })).toBe('Supply voltage must be more than 0.');
+    expect(msg({ vcv: 6, vcc: 5 })).toBe('CONT pin voltage (6 V) must be more than 0 and below the supply voltage (5 V).');
+    expect(msg({ diode: true, vf: -0.1 })).toBe('Diode forward drop cannot be negative.');
+    expect(msg({ diode: true, vf: 2, vcc: 2 })).toBe('Diode forward drop (2 V) must be below the supply voltage (2 V).');
+    expect(msg({ solveFor: 'ra', c: 0 })).toBe('Timing capacitor must be more than 0.');
+    expect(msg({ solveFor: 'ra', f: 0 })).toBe('Frequency must be more than 0.');
+    expect(msg({ solveFor: 'ra', duty: 100 })).toBe('Duty cycle (100 %) must be more than 0 % and less than 100 %.');
+    expect(msg({ solveFor: 'f', ra: 0 })).toBe('Resistor R_A must be more than 0.');
+    expect(msg({ solveFor: 'f', rb: 0 })).toBe('Resistor R_B must be more than 0.');
+    expect(msg({ solveFor: 'c', f: 0 })).toBe('Frequency must be more than 0.');
+    expect(msg({ solveFor: 'f', c: 0 })).toBe('Timing capacitor must be more than 0.');
+    expect(msg({ mode: 'monostable', solveFor: 'ra', tw: 0 })).toBe('Pulse width must be more than 0.');
+    expect(msg({ mode: 'monostable', solveFor: 'ra', c: 0 })).toBe('Timing capacitor must be more than 0.');
+    expect(msg({ mode: 'monostable', solveFor: 'c', ra: 0 })).toBe('Resistor R_A must be more than 0.');
+    expect(msg({ mode: 'monostable', solveFor: 'tw', c: 0 })).toBe('Timing capacitor must be more than 0.');
   });
 });

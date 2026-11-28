@@ -148,13 +148,15 @@ describe('rectangular waveguide — solve round trips', () => {
     expect(r1.ok).toBe(false);
     expect(r1.status?.text).toBe('NO SOLUTION');
     expect(r1.results).toEqual([]);
+    expect(r1.error).toBe('The cutoff (1 GHz) is below what the narrow wall (1 mm) allows for TE₁₁ (149.9 GHz).');
     const r2 = run({ solveFor: 'aLg', lg: 0.01, f: 10e9 });
-    expect(r2.error).toMatch(/longer than the wavelength/);
+    expect(r2.error).toBe('The guide λ (10 mm) must be longer than the wavelength in the filling (29.98 mm at 10 GHz).');
     const r3 = run({ solveFor: 'a', m: 0, n: 1 });
-    expect(r3.error).toMatch(/depends only on b/);
+    expect(r3.error).toBe('The broad wall does not change the TE₀₁ cutoff.');
     const r4 = run({ modeType: 'TM', m: 1, n: 0 });
     expect(r4.ok).toBe(false);
-    expect(r4.error).toMatch(/TM modes need/);
+    expect(r4.error).toBe('There is no TM₁₀ mode: TM modes need both indices to be 1 or more.');
+    for (const r of [r1, r2, r3, r4]) expect(r.errorDetail?.length).toBeGreaterThan(1);
   });
 });
 
@@ -313,5 +315,37 @@ describe('rectangular waveguide — mode-switch regressions', () => {
     expect(d.solveFor).toBe('fc');
     expect(runCompute(def, d).ok).toBe(true);
     expect(d.a).toBe(a);
+  });
+});
+
+describe('rectangular waveguide — errors (§5b)', () => {
+  const err = (p: Partial<WgState>, msg: string) => {
+    const r = run(p);
+    expect(r.ok).toBe(false);
+    expect(r.error).toBe(msg);
+    expect(r.errorDetail?.length).toBeGreaterThan(0);
+  };
+  it('every no-solution path names the inputs and the numbers', () => {
+    err({ solveFor: 'a', fc: 1e5 }, 'The broad wall for this cutoff (100 kHz) would be 1.499 km, more than the largest width this calculator accepts (10 m).');
+    err({ solveFor: 'f', lg: 1e-6 }, 'The frequency for this guide λ (1 µm) would be 299.8 THz, more than the highest frequency this calculator accepts (3 THz).');
+    err({ solveFor: 'aLg', m: 0, n: 1 }, 'The broad wall does not change the TE₀₁ guide wavelength.');
+    err({ solveFor: 'aLg', lg: 0.0397, m: 1, n: 10 }, 'This guide λ (39.7 mm) needs a TE₁,₁₀ cutoff (6.556 GHz) below what the narrow wall (10.16 mm) allows (147.5 GHz).');
+    err({ solveFor: 'aLg', lg: 0.04, f: 3e12 }, 'The broad wall for this guide λ (40 mm) would be 49.97 µm, less than the smallest width this calculator accepts (100 µm).');
+  });
+  it('invalid inputs are input errors with an explanation', () => {
+    err({ m: 0, n: 0 }, 'There is no TE₀₀ mode: at least one mode index must be 1 or more.');
+    err({ m: 1.5 }, 'The mode indices (1.5, 0) must be whole numbers of 0 or more.');
+    err({ a: 0 }, 'Broad wall must be more than 0.');
+    err({ f: 0 }, 'Frequency must be more than 0.');
+    err({ b: 0 }, 'Narrow wall must be more than 0.');
+    err({ er: 0.5 }, 'Permittivity (0.5) must be at least 1.');
+    err({ tanD: -1 }, 'Loss tangent cannot be negative.');
+    err({ sigma: 0 }, 'Conductivity must be more than 0.');
+    err({ len: -1 }, 'Guide length cannot be negative.');
+    err({ eBd: 0 }, 'Breakdown E must be more than 0.');
+    err({ solveFor: 'a', fc: 0 }, 'Cutoff must be more than 0.');
+    err({ solveFor: 'f', lg: 0 }, 'Guide λ must be more than 0.');
+    err({ er: NaN }, 'Permittivity is not a number.');
+    err({ solveFor: 'x' as never }, 'Unknown solve-for choice "x".');
   });
 });

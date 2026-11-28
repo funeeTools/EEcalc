@@ -1,7 +1,7 @@
 /** Circular waveguide — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { type ErrorDetailItem, InputError, emptyReport, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_COND, U_FREQ, U_LEN, withDefault } from '@/core/unitsets';
@@ -134,14 +134,18 @@ const mname = (t: ModeType, n: number, m: number) => modeName(t, n, m);
  * No answer is an error (style guide §5): the core then blanks the solved box and drops the graphs,
  * and nothing (round trips, the API) mistakes the stale input value for a result.
  */
-function fail(s: CwgState, msg: string): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
+function fail(s: CwgState, msg: string, detail: ErrorDetailItem[]): CalcReport {
+  return failReport(ID, msg, detail, { solveFor: s.solveFor });
 }
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 10.5m, 10G or 2.1.`]);
   return v;
 }
+
+const CUTOFF = 'A waveguide mode only travels above its cutoff frequency, which is set by the inner radius, the filling and the mode (through a Bessel-function zero p):';
+const FC_EQ = { eq: 'f_c = p × c / (2π × a × √ε_r)' };
+const LG_EQ = { eq: 'λ_g = λ / √(1 − (f_c / f)²),  λ = c / (f × √ε_r)' };
 
 export function compute(st: CwgState): CalcReport {
   try {
@@ -153,17 +157,18 @@ export function compute(st: CwgState): CalcReport {
 
 function run(st: CwgState): CalcReport {
   const s: CwgState = { ...st };
-  if (!['fc', 'a', 'f', 'aLg'].includes(s.solveFor)) throw new Error(`Unknown solve-for key "${String(s.solveFor)}".`);
-  for (const [k, name] of [['er', 'εr'], ['tanD', 'tan δ'], ['sigma', 'Conductivity'], ['len', 'Length'], ['m', 'Index m'], ['n', 'Index n']] as const) finite(name, s[k]);
-  if (s.solveFor !== 'a' && s.solveFor !== 'aLg' && !(finite('Radius a', s.a) > 0)) throw new Error('Radius a must be > 0.');
-  if (s.solveFor !== 'f' && !(finite('Frequency', s.f) > 0)) throw new Error('Frequency must be > 0.');
-  if (!(s.er >= 1)) throw new Error('εr must be ≥ 1.');
-  if (!(s.tanD >= 0)) throw new Error('tan δ must be ≥ 0.');
-  if (!(s.sigma > 0)) throw new Error('Wall conductivity must be > 0.');
-  if (!(s.len >= 0)) throw new Error('Length must be ≥ 0.');
+  if (!['fc', 'a', 'f', 'aLg'].includes(s.solveFor)) throw new InputError(`Unknown solve-for choice "${String(s.solveFor)}".`, ['Click ◎ beside the cutoff, the inner radius, the frequency or the guide wavelength to choose what to solve for.']);
+  for (const [k, name] of [['er', 'Permittivity'], ['tanD', 'Loss tangent'], ['sigma', 'Conductivity'], ['len', 'Guide length'], ['m', 'Index radial'], ['n', 'Index around']] as const) finite(name, s[k]);
+  if (s.solveFor !== 'a' && s.solveFor !== 'aLg' && !(finite('Inner radius', s.a) > 0)) throw new InputError('Inner radius must be more than 0.', ['The inner radius sets every cutoff frequency; a guide of zero size passes nothing.']);
+  if (s.solveFor !== 'f' && !(finite('Frequency', s.f) > 0)) throw new InputError('Frequency must be more than 0.', ['A waveguide only passes signals above a cutoff frequency, so it needs the operating frequency.']);
+  if (!(s.er >= 1)) throw new InputError(`Permittivity (${+s.er.toPrecision(4)}) cannot be less than 1.`, ['The relative permittivity of the filling is 1 for vacuum or air and higher for any material (2.1 for PTFE). No ordinary filling is below 1.']);
+  if (!(s.tanD >= 0)) throw new InputError('Loss tangent cannot be negative.', ['The loss tangent describes how much power the filling absorbs: 0 for air, about 0.0002 for PTFE. A negative value would add power.']);
+  if (!(s.sigma > 0)) throw new InputError('Conductivity must be more than 0.', ['The wall conductivity sets the wall loss: 58 MS/m for copper. A wall that does not conduct is not a waveguide.']);
+  if (!(s.len >= 0)) throw new InputError('Guide length cannot be negative.', ['The length only scales the total loss; enter 0 to skip it.']);
   const type: ModeType = s.modeType === 'TM' ? 'TM' : 'TE';
   const { n, m } = s;
-  if (!validCircMode(n, m)) throw new Error(`Mode indices must be integers with 0 ≤ n ≤ ${N_MAX} and 1 ≤ m ≤ ${M_MAX}.`);
+  if (!validCircMode(n, m))
+    throw new InputError(`The mode indices must be whole numbers, the index around from 0 to ${N_MAX} and the radial index from 1 to ${M_MAX} (not ${n} and ${m}).`, ['A circular-guide mode TE_nm or TM_nm has n full field cycles around the guide and m field maxima across the radius, so both count whole things and m starts at 1. TE11 is the dominant mode.']);
   const mn = mname(type, n, m);
   const p = besselZero(type, n, m);
 
@@ -172,21 +177,41 @@ function run(st: CwgState): CalcReport {
   const range = (k: 'a' | 'f', v: number) => v >= LIM[k][0] * (1 - 1e-9) && v <= LIM[k][1] * (1 + 1e-9);
   const clampTo = (k: 'a' | 'f', v: number) => Math.min(Math.max(v, LIM[k][0]), LIM[k][1]);
   if (s.solveFor === 'a') {
-    if (!(finite('Target cutoff', s.fc) > 0)) throw new Error('Target cutoff must be > 0.');
+    if (!(finite('Cutoff', s.fc) > 0)) throw new InputError('Cutoff must be more than 0.', [CUTOFF, FC_EQ, 'A 0 Hz cutoff would need an infinitely large guide.']);
     const a = radiusForCutoff(type, n, m, s.fc, s.er);
-    if (!range('a', a)) return fail(s, `A ${mn} cutoff of ${fHz(s.fc)} needs a = ${fLen(a)}, outside 50 µm … 5 m.`);
+    if (!range('a', a))
+      return fail(s, `A ${mn} cutoff of ${fHz(s.fc)} needs an inner radius of ${fLen(a)}, outside the range this calculator accepts (50 µm to 5 m).`, [
+        CUTOFF,
+        FC_EQ,
+        `To fix it, choose a cutoff that gives a radius between 50 µm and 5 m, or check the cutoff for a missing or extra prefix (M, G).`,
+      ]);
     s.a = clampTo('a', a);
   } else if (s.solveFor === 'f' || s.solveFor === 'aLg') {
-    if (!(finite('Target λg', s.lg) > 0)) throw new Error('Target guide wavelength must be > 0.');
+    if (!(finite('Guide wavelength', s.lg) > 0)) throw new InputError('Guide λ must be more than 0.', ['The guide wavelength is the distance over which the field pattern repeats along the guide; it is always longer than the wavelength in the filling.', LG_EQ]);
     if (s.solveFor === 'f') {
       const f = freqForGuideWavelength(circCutoff(type, s.a, n, m, s.er), s.lg, s.er);
-      if (!range('f', f)) return fail(s, `λg = ${fLen(s.lg)} needs f = ${fHz(f)}, outside 1 MHz … 3 THz.`);
+      if (!range('f', f))
+        return fail(s, `A guide wavelength of ${fLen(s.lg)} needs a frequency of ${fHz(f)}, outside the range this calculator accepts (1 MHz to 3 THz).`, [
+          LG_EQ,
+          'To fix it, check the guide wavelength and the radius for a missing or extra prefix (m, µ).',
+        ]);
       s.f = clampTo('f', f);
     } else {
       const fcNeed = cutoffForGuideWavelength(s.f, s.lg, s.er);
-      if (fcNeed == null) return fail(s, `λg must be longer than the wavelength in the filling (λ = ${fLen(C0 / Math.sqrt(s.er) / s.f)} at ${fHz(s.f)}); ${fLen(s.lg)} is not.`);
+      if (fcNeed == null)
+        return fail(s, `The guide wavelength (${fLen(s.lg)}) must be longer than the wavelength in the filling (${fLen(C0 / Math.sqrt(s.er) / s.f)} at ${fHz(s.f)}).`, [
+          'Inside a waveguide the wave zig-zags off the walls, so its pattern repeats over a longer distance than in the open filling; the guide wavelength only approaches the free wavelength far above cutoff:',
+          LG_EQ,
+          `So no radius gives ${fLen(s.lg)}. To fix it, ask for a guide wavelength above ${fLen(C0 / Math.sqrt(s.er) / s.f)}, or lower the frequency.`,
+        ]);
       const a = radiusForCutoff(type, n, m, fcNeed, s.er);
-      if (!range('a', a)) return fail(s, `λg = ${fLen(s.lg)} needs a = ${fLen(a)}, outside 50 µm … 5 m.`);
+      if (!range('a', a))
+        return fail(s, `A guide wavelength of ${fLen(s.lg)} needs an inner radius of ${fLen(a)}, outside the range this calculator accepts (50 µm to 5 m).`, [
+          CUTOFF,
+          FC_EQ,
+          LG_EQ,
+          'To fix it, check the guide wavelength and the frequency for a missing or extra prefix.',
+        ]);
       s.a = clampTo('a', a);
     }
   }
@@ -434,7 +459,7 @@ function graphs(s: CwgState, type: ModeType, modes: CircMode[], fc: number, wv: 
 
 export const def: CalcDef<CwgState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Circular-guide TE/TM modes: f_c = p·c/(2πa√εr) with p′_nm, p_nm the zeros of J_n′, J_n (tabulated to 15 digits, checked against Abramowitz & Stegun Table 9.5 and Pozar Tables 3.4/3.5), β, λg, Z_TE = kη/β, Z_TM = βη/k (Pozar, Microwave Engineering 4e, §3.1, §3.4); conductor loss α_c(TE) = R_s/(aη√(1−(f_c/f)²))·[(f_c/f)² + n²/(p′²−n²)], α_c(TM) = R_s/(aη√(1−(f_c/f)²)) (Marcuvitz, Waveguide Handbook §2.3; Pozar eq. 3.133 for TE₁₁); dielectric loss k²tanδ/2β. Radius and frequency are solved with exact closed-form inverses.',
   fields,

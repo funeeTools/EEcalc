@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `rf/waveguide-cutoff` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-waveguide-cutoff.test.ts`
+**Id:** `rf/waveguide-cutoff` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-waveguide-cutoff.test.ts`
 
 ## Purpose and scope
 Any TE_mn / TM_mn mode of a rectangular guide a × b with an optional dielectric filling: cutoff, β, λg, phase and group velocity, wave impedance, conductor and dielectric loss, TE10 power rating, a mode table, and the standard WR sizes (WR-650 to WR-10) as presets. Solve options: cutoff (analysis), width for a target cutoff, frequency for a target λg, width for a target λg. The round guide lives on `rf/circular-waveguide`, which imports `modeWave` and `surfaceResistance` from this model.
@@ -46,3 +46,4 @@ Any TE_mn / TM_mn mode of a rectangular guide a × b with an optional dielectric
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed and fixed 2026-11-23 (square guide, range write-back, mode-table tones), mode-switch fixes 2026-11-23 (no-solution as error, mode-type switch).
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation), limit note on the permittivity.

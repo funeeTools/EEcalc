@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `unit-conversion/angle-units` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-angle-units.test.ts`
+**Id:** `unit-conversion/angle-units` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-angle-units.test.ts`
 
 ## Purpose and scope
 Convert an angle between degrees, radians (with mrad and µrad), gradians, turns, arcminutes, arcseconds, DMS and NATO mils; normalise to 0–360° and ±180°, whole turns, quadrant, reference angle, and exact sin/cos/tan (with exact values on the axes). Any unit can be the input via its ◎. Other mils (6000 or 6300 per circle, true milliradian) are deliberately not used.
@@ -40,6 +40,8 @@ Convert an angle between degrees, radians (with mrad and µrad), gradians, turns
 - Typing 1° with rad selected: card said "rad" beside a box in mrad.
 - "tan θ = undefined" tripped the bad-text check.
 - Registry key mismatch showed the Planned placeholder.
+- Error review (2026-11-28): the note under the results read "tan θ is undefined at odd multiples of 90°" (NATO-mils example, 1600 mil), against the "never the word undefined" choice above; now "not defined".
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed and fixed 2026-11-23 (DMS carry, normalisation, 12 digits, signed zero), second review fixes 2026-11-23 (display at 360, whole turns, reference angle), mode-switch harness fixes 2026-11-23 (radians card unit, µrad, "not defined").
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation), limit notes on minutes and seconds; bug: the tan note at odd multiples of 90° said "undefined" (now "not defined", as the results already did).

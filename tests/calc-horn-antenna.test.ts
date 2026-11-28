@@ -149,9 +149,9 @@ describe('horn — solve round trips', () => {
   it('impossible targets fail with a reason', () => {
     const r = run({ solveFor: 'len', a1: 0.05, b1: 0.04, gain: 25 });
     expect(r.status?.text).toBe('NO SOLUTION');
-    expect(r.warnings[0]).toMatch(/infinitely long/);
+    expect(r.error).toMatch(/^Even an infinitely long horn with this aperture \(50 mm × 40 mm\) gives only [\d.]+ dBi, less than the target gain \(25 dBi\)\.$/);
     const r2 = run({ solveFor: 'design', gain: 1 });
-    expect(r2.warnings[0]).toMatch(/starts at about/);
+    expect(r2.error).toMatch(/is below what the smallest optimum horn on this feed gives/);
     expect(run({ a1: 0.01 }).ok).toBe(false);
   });
 });
@@ -253,15 +253,15 @@ describe('horn — review fixes', () => {
   const rc = (p: Partial<HornState>) => runCompute(def, normalizeState(def, { ...def.defaults(), ...p }));
   it('#7 gain range is consistent: 0 dBi target gives a clear "no solution", out-of-box analyses are not refused', () => {
     const d = rc({ solveFor: 'design', gain: 0 });
-    expect(d.ok).toBe(true);
+    expect(d.ok).toBe(false);
     expect(d.status?.text).toBe('NO SOLUTION');
-    expect(d.warnings[0]).toMatch(/starts at about/);
+    expect(d.error).toMatch(/^The target gain \(0 dBi\) is below what the smallest optimum horn on this feed gives \(about [\d.]+ dBi\)\.$/);
     const low = rc({ f: 100e6 }); // feed far below cutoff: −20.7 dBi, still a valid analysis
     expect(low.ok).toBe(true);
     expect(res(low, 'gain')).toBeCloseTo(-20.7, 1);
     expect(low.warnings[0]).toMatch(/below its TE₁₀ cutoff/);
     const big = rc({ solveFor: 'design', f: 1e12, gain: 120, a: 0.2e-3, b: 0.1e-3, wr: 'Custom' });
-    expect(big.ok).toBe(true);
+    expect(big.ok).toBe(false);
     expect(big.status?.text).toBe('NO SOLUTION');
     const nearFeed = rc({ solveFor: 'len', a1: 0.9 * INCH * (1 + 1e-9), b1: 0.4 * INCH * (1 + 1e-9), gain: -5 });
     expect(nearFeed.status?.text === 'OUT OF RANGE').toBe(false);
@@ -332,5 +332,32 @@ describe('horn — mode switches (review regressions)', () => {
         expect(def.compute(st).ok).toBe(true);
       }
     }
+  });
+});
+
+describe('horn — error messages (style guide §5b)', () => {
+  const err = (p: Partial<HornState>) => {
+    const r = runCompute(def, { ...def.defaults(), ...p });
+    expect(r.ok, JSON.stringify(p)).toBe(false);
+    expect(r.errorDetail?.length).toBeGreaterThan(0);
+    return r.error;
+  };
+  it('every failure path has a short message and an explanation', () => {
+    expect(err({ f: NaN })).toBe('Frequency is not a number.');
+    expect(err({ f: 0 })).toBe('Frequency must be more than 0.');
+    expect(err({ a: 0 })).toBe('Feed width must be more than 0.');
+    expect(err({ b: 0 })).toBe('Feed height must be more than 0.');
+    expect(err({ a1: 0 })).toBe('Aperture width must be more than 0.');
+    expect(err({ b1: 0 })).toBe('Aperture height must be more than 0.');
+    expect(err({ a1: 0.01 })).toBe('The aperture width (10 mm) must be at least the feed width (22.86 mm).');
+    expect(err({ b1: 0.005 })).toBe('The aperture height (5 mm) must be at least the feed height (10.16 mm).');
+    expect(err({ a1: 0.9 * INCH, b1: 0.4 * INCH })).toBe('The aperture is the same size as the feed (22.86 mm × 10.16 mm), so there is no horn.');
+    expect(err({ type: 'e-sectoral', b1: 0.4 * INCH })).toBe('An E-plane sectoral horn needs an aperture height larger than the feed height (10.16 mm).');
+    expect(err({ type: 'h-sectoral', a1: 0.9 * INCH })).toBe('An H-plane sectoral horn needs an aperture width larger than the feed width (22.86 mm).');
+    expect(err({ len: 0 })).toBe('Flare length must be more than 0.');
+    expect(err({ lenMode: 'rho', rho1: 0 })).toBe('E-plane apex distance must be more than 0.');
+    expect(err({ lenMode: 'rho', rho2: 0 })).toBe('H-plane apex distance must be more than 0.');
+    expect(err({ solveFor: 'design', gain: 140 })).toBe('The target gain (140 dBi) needs an aperture wider than this calculator allows (10 m).');
+    expect(err({ solveFor: 'len', gain: -60 })).toBe('No flare length up to 100 m gives the target gain (−60 dBi) with this aperture.');
   });
 });

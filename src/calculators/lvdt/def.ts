@@ -1,7 +1,7 @@
 /** LVDT sensitivity — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport, type ErrorDetailItem } from '@/core/calc/types';
 import type { FieldSpec, NumberField } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_FREQ, U_LEN, withDefault } from '@/core/unitsets';
@@ -109,7 +109,7 @@ const fields: FieldSpec[] = [
         options: [{ value: 'avg', label: 'Synchronous, averaging (0.900)' }, { value: 'rms', label: 'Scaled to rms (1.000)' }],
         help: 'A synchronous rectifier followed by a low-pass filter gives the average of the rectified sine: 2√2/π = 0.900 × V_rms. Some modules scale this to read rms.',
       },
-      { kind: 'number', key: 'phase', symbol: 'Δφ', label: 'Phase error', suffix: '°', min: -89, max: 89, help: 'Phase between the LVDT output and the demodulator reference. The DC output scales with cos Δφ; datasheets list the LVDT’s phase lead so it can be compensated.' },
+      { kind: 'number', key: 'phase', symbol: 'Δφ', label: 'Phase error', suffix: '°', min: -89, max: 89, limitNote: 'The demodulated output falls with the cosine of the phase error and vanishes at 90°, so the error must stay below 90° either way.', help: 'Phase between the LVDT output and the demodulator reference. The DC output scales with cos Δφ; datasheets list the LVDT’s phase lead so it can be compensated.' },
       { kind: 'number', key: 'gain', symbol: 'G', label: 'Gain', suffix: 'V/V', min: 1e-3, max: 1e6, help: 'DC gain between the demodulator and the ADC input.' },
       { kind: 'number', key: 'bits', symbol: 'N', label: 'ADC bits', suffix: 'bits', integer: true, min: 2, max: 32 },
       { kind: 'number', key: 'vref', symbol: 'V_ref', label: 'ADC range ±', unit: 'V', min: 1e-3, max: 100, help: 'Bipolar input range ±V_ref (a unipolar ADC with a mid-scale offset behaves the same).' },
@@ -121,9 +121,11 @@ const fields: FieldSpec[] = [
 const fV = (v: number, d = 4) => si(v, 'V', d);
 const fmm = (m: number, d = 4) => si(m, 'm', d);
 const finite = (name: string, v: unknown): number => {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 5, 2.5m or 0.1.`]);
   return v;
 };
+const LVDT = 'An LVDT outputs an AC voltage proportional to how far the core is from its centre (the electrical null) and to the excitation:';
+const LVDT_EQ = { eq: 'V_out = S × V_ex × x' };
 
 export function compute(st: LvdtState): CalcReport {
   try {
@@ -133,51 +135,65 @@ export function compute(st: LvdtState): CalcReport {
   }
 }
 
-function fail(msg: string, s: LvdtState): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
+function fail(msg: string, detail: ErrorDetailItem[], s: LvdtState): CalcReport {
+  return failReport(ID, msg, detail, { solveFor: s.solveFor });
 }
 
 function run(st: LvdtState): CalcReport {
   const s: LvdtState = { ...st };
-  if (!['vout', 'x', 'sens'].includes(s.solveFor)) throw new Error(`Unknown solve-for key "${String(s.solveFor)}".`);
-  const fs = finite('Rated range', s.fs);
+  if (!['vout', 'x', 'sens'].includes(s.solveFor)) throw new InputError(`Unknown solve-for choice "${String(s.solveFor)}".`, ['Click ◎ beside the sensitivity, the displacement or the output to choose what to solve for.']);
+  const fs = finite('Range', s.fs);
   const vex = finite('Excitation', s.vex);
-  const fex = finite('Excitation frequency', s.fex);
-  const lin = finite('Linearity error', s.lin) / 100;
+  const fex = finite('Frequency', s.fex);
+  const lin = finite('Linearity', s.lin) / 100;
   const phaseDeg = finite('Phase error', s.phase);
   const gain = finite('Gain', s.gain);
   const bits = Math.round(finite('ADC bits', s.bits));
   const vref = finite('ADC range', s.vref);
   const noise = finite('Noise', s.noise);
-  if (!(fs > 0)) throw new Error('Rated range must be > 0.');
-  if (!(vex > 0)) throw new Error('Excitation must be > 0 V.');
-  if (!(fex > 0)) throw new Error('Excitation frequency must be > 0.');
-  if (!(gain > 0)) throw new Error('Gain must be > 0.');
-  if (!(vref > 0)) throw new Error('ADC range must be > 0 V.');
-  if (bits < 2 || bits > 32) throw new Error('ADC resolution must be 2 … 32 bits.');
-  if (lin < 0 || noise < 0) throw new Error('Linearity error and noise must be ≥ 0.');
-  if (Math.abs(phaseDeg) >= 90) throw new Error('Phase error must be within ±90°: at 90° a synchronous demodulator outputs nothing.');
+  if (!(fs > 0)) throw new InputError('Range must be more than 0.', ['The rated range is how far the core may move each way from null while the output stays linear (±1 mm for a gauging probe, up to ±250 mm for long-stroke parts). Take it from the datasheet.']);
+  if (!(vex > 0)) throw new InputError('Excitation must be more than 0.', [LVDT, LVDT_EQ, 'With no excitation on the primary the secondaries see nothing. Most LVDTs are driven at 1–10 V rms.']);
+  if (!(fex > 0)) throw new InputError('Frequency must be more than 0.', ['An LVDT is a transformer, so it needs AC excitation: a DC primary induces nothing in the secondaries. Most are driven at 1–10 kHz.']);
+  if (!(gain > 0)) throw new InputError('Gain must be more than 0.', ['The gain scales the demodulated output onto the ADC range; with no gain the ADC sees 0 V.']);
+  if (!(vref > 0)) throw new InputError('ADC range must be more than 0.', ['The ADC range is the ± input voltage that gives its end codes, usually its reference voltage.']);
+  if (bits < 2 || bits > 32) throw new InputError(`ADC bits (${bits}) must be 2 to 32.`, ['A bipolar ADC needs at least 2 bits (one for the sign). Real converters have 8–24 bits.']);
+  if (lin < 0) throw new InputError('Linearity cannot be negative.', ['The linearity is a ± band around the straight line, so enter its size without a sign (0.25 % is typical).']);
+  if (noise < 0) throw new InputError('Noise cannot be negative.', ['The noise is an rms voltage, which is never negative. Enter 0 to leave it out.']);
+  if (Math.abs(phaseDeg) >= 90)
+    throw new InputError(`Phase error (${phaseDeg}°) must be less than 90° either way.`, [
+      'A synchronous demodulator multiplies the output by a reference in step with the excitation, so its DC output falls with the cosine of the phase error between them:',
+      { eq: 'V_DC ∝ V_out × cos φ' },
+      'At 90° the cosine is 0 and the demodulator outputs nothing whatever the core position. Compensate the LVDT’s phase shift (an RC network on the reference) to bring it well below 10°.',
+    ]);
 
   switch (s.solveFor) {
     case 'vout': {
       const sens = finite('Sensitivity', s.sens);
-      if (!(sens > 0)) throw new Error('Sensitivity must be > 0.');
+      if (!(sens > 0)) throw new InputError('Sens. (mV/V) must be more than 0.', SENS0);
       s.vout = lvdtOut(sens, vex, finite('Displacement', s.x));
       break;
     }
     case 'x': {
       const sens = finite('Sensitivity', s.sens);
-      if (!(sens > 0)) throw new Error('Sensitivity must be > 0.');
+      if (!(sens > 0)) throw new InputError('Sens. (mV/V) must be more than 0.', SENS0);
       s.x = lvdtX(sens, vex, finite('Output', s.vout));
       break;
     }
     case 'sens': {
       const x = finite('Displacement', s.x);
       const vo = finite('Output', s.vout);
-      if (x === 0) return fail('The calibration point is at null (x = 0): it carries no information about the sensitivity. Use a point near full scale.', s);
-      if (vo === 0) return fail('The calibration reading is 0 V: a zero output carries no information about the sensitivity. Enter the output measured at that displacement.', s);
+      if (x === 0)
+        return fail('Displacement cannot be zero when solving for the sensitivity.', [LVDT, LVDT_EQ, `At null (x = 0) the output is zero whatever the sensitivity, so a reading there carries no information about it. Calibrate at a point near full scale (±${fmm(fs, 3)}).`], s);
+      if (vo === 0)
+        return fail('Output cannot be zero when solving for the sensitivity.', [LVDT, LVDT_EQ, `A zero output with the core ${fmm(x, 3)} from null would mean a sensitivity of zero: a broken or unconnected sensor. Enter the output measured at that displacement.`], s);
       const sens = lvdtSens(vex, x, vo);
-      if (!(sens > 0)) return fail('Output and displacement have opposite signs: either the secondaries are swapped or the reading is in antiphase. Flip the sign of V_out.', s);
+      if (!(sens > 0))
+        return fail(`The output (${fV(vo)}) and the displacement (${fmm(x)}) have opposite signs.`, [
+          LVDT,
+          LVDT_EQ,
+          'Moving the core one way from null gives an output in phase with the excitation (positive here), the other way an output in antiphase (negative). Opposite signs mean the secondaries are wired the other way round, or the reading was taken in antiphase.',
+          'To fix it, flip the sign of the output, or swap the secondary connections.',
+        ], s);
       s.sens = sens;
       break;
     }
@@ -262,7 +278,7 @@ function run(st: LvdtState): CalcReport {
   report.details = { kd, fso, vdc, vdcFs, fill, gFull, lsb: adc.lsb, code: adc.code, clipped: adc.clipped, dxQ, dxN, dxRms, linX, pos, sens, x, vout };
   report.graphs = graphs(s, sens, vex, fs, lin, kd, gain, vref, dxRms);
   const outside = solvedOutOfRange(fields, report.results);
-  if (outside) return { ...emptyReport(ID), ok: false, error: outside, solveFor: s.solveFor, status: { text: 'OUT OF RANGE', tone: 'fail' } };
+  if (outside) return failReport(ID, outside.msg, [LVDT, LVDT_EQ, ...outside.detail], { solveFor: s.solveFor, status: 'OUT OF RANGE' });
   return report;
 }
 
@@ -350,7 +366,14 @@ function graphs(s: LvdtState, sens: number, vex: number, fs: number, lin: number
  * A solved value is written back into its input box, so it must respect that field's min/max.
  * Returns a message naming the first solved result outside its field's range, or null.
  */
-function solvedOutOfRange(spec: FieldSpec[], results: ResultItem[]): string | null {
+const SENS0 = [LVDT, LVDT_EQ, 'With no sensitivity the output would not change with the core position. Take the sensitivity from the datasheet (mV of output per V of excitation per mm of travel), or calibrate it.'];
+const OUT_FIX: Record<string, string> = {
+  x: 'This output would mean the core is far beyond any real LVDT stroke. Check the output (perhaps it is in mV, not V) and the sensitivity for a missing prefix.',
+  vout: 'To fix it, lower the displacement or the excitation, or check the sensitivity for an extra prefix.',
+  sens: 'A sensitivity this large or small means the calibration displacement or output is wrong by a prefix (mm against µm, V against mV). Check both.',
+};
+
+function solvedOutOfRange(spec: FieldSpec[], results: ResultItem[]): { msg: string; detail: ErrorDetailItem[] } | null {
   const find = (fs: FieldSpec[], key: string): NumberField | null => {
     for (const f of fs) {
       if (f.kind === 'number' && f.key === key) return f;
@@ -370,7 +393,12 @@ function solvedOutOfRange(spec: FieldSpec[], results: ResultItem[]): string | nu
     const hi = f.max ?? Infinity;
     if (!Number.isFinite(r.value) || r.value < lo - tol(lo) || r.value > hi + tol(hi)) {
       const shown = r.display.trim();
-      return `The computed ${f.symbol ?? f.label} = ${shown} is outside the range its input accepts (${fmtLim(f, lo)} … ${fmtLim(f, hi)}), so it is not a usable design. Change the target or the other inputs.`;
+      const low = r.value < lo;
+      const what = f.key === 'sens' ? 'sensitivity' : f.key === 'x' ? 'displacement' : 'output';
+      return {
+        msg: `The ${what} would be ${shown}, ${low ? 'less than the smallest' : 'more than the largest'} value this calculator accepts (${fmtLim(f, low ? lo : hi)}).`,
+        detail: [`This calculator accepts ${fmtLim(f, lo)} to ${fmtLim(f, hi)}. ${OUT_FIX[f.key] ?? 'Change the other inputs.'}`],
+      };
     }
   }
   return null;
@@ -381,7 +409,7 @@ function fmtLim(f: NumberField, v: number): string {
   if (f.key === 'sens') return `${Number(v.toPrecision(3))} mV/V/mm`;
   if (f.units) {
     const [u, k] = Object.entries(f.units)[0];
-    return `${Number((v / k).toPrecision(3))} ${u}`;
+    return `${Number((v / k).toPrecision(3))} ${u}`.replace('-', '−');
   }
   if (f.unit) return si(v, f.unit, 3).replace('-', '−');
   return `${Number(v.toPrecision(3))}${f.suffix ? ` ${f.suffix}` : ''}`.replace('-', '−');
@@ -389,7 +417,7 @@ function fmtLim(f: NumberField, v: number): string {
 
 export const def: CalcDef<LvdtState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Ratiometric LVDT transfer V_out = S·V_ex·x inside the rated range (Schaevitz 1947; TE/Measurement Specialties E-series datasheet units mV/V/mil), linearity as ± % of full-range output; synchronous averaging demodulation 2√2/π·cos Δφ (Pallás-Areny & Webster, Sensors and Signal Conditioning §3.5); bipolar N-bit ADC, LSB = 2V_ref/2^N, resolution = noise ⊕ LSB/√12 referred to displacement.',
   fields,

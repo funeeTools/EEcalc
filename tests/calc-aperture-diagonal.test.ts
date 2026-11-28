@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { normalizeState, runCompute } from '@/core/calc/page';
 import { findField } from '@/core/calc/fields';
 import type { CalcDef, CalcReport } from '@/core/calc/types';
+import { errorReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { def, type ApState } from '@/calculators/aperture-diagonal/def';
 import { cornerGrowth, gridUp, growth } from '@/calculators/aperture-diagonal/model';
@@ -215,8 +216,48 @@ describe('aperture diagonal — validity limits', () => {
   });
   it('no solution when the target diagonal is not longer than the other side', () => {
     const r = run({ solveFor: 'l', w: 1e-3, d: 0.8e-3 });
+    expect(r.ok).toBe(false);
     expect(r.status?.text).toBe('NO SOLUTION');
-    expect(r.warnings[0]).toMatch(/longer than the other side/);
+    expect(r.error).toBe('The diagonal (800 µm) must be longer than the width (1 mm).');
+    expect(r.errorDetail?.length).toBeGreaterThan(1);
+  });
+});
+
+describe('aperture diagonal — error messages (style guide §5b)', () => {
+  const err = (p: Partial<ApState>, msg: string) => {
+    const r = run(p);
+    expect(r.ok).toBe(false);
+    expect(r.error).toBe(msg);
+    expect(r.errorDetail?.length).toBeGreaterThan(0);
+  };
+  const thrown = (p: Partial<ApState>) => {
+    try {
+      return def.compute({ ...def.defaults(), ...p });
+    } catch (e) {
+      return errorReport(def.id, e);
+    }
+  };
+  it('every failure path has a short message and an explanation', () => {
+    for (const [p, msg] of [
+      [{ l: NaN }, 'Length is not a number.'],
+      [{ solveFor: 'x' as any }, 'Unknown solve-for choice "x".'],
+      [{ fit: 'x' as any }, 'Unknown clearance choice "x".'],
+      [{ c: -1e-4, fit: 'custom' }, 'Clearance cannot be negative.'],
+      [{ dMin: -1e-4 }, 'Smallest hole cannot be negative.'],
+      [{ step: 0 }, 'Hole size step must be more than 0.'],
+      [{ dMax: 0 }, 'Largest drill must be more than 0.'],
+      [{ dr: 0 }, 'Router cutter must be more than 0.'],
+      [{ l: 0 }, 'Length must be more than 0.'],
+      [{ w: 0 }, 'Width must be more than 0.'],
+      [{ solveFor: 'l', d: 0 }, 'Diagonal must be more than 0.'],
+    ] as [Partial<ApState>, string][]) {
+      const r = thrown(p);
+      expect(r.ok).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    }
+    err({ solveFor: 'w', l: 1e-3, d: 1.0000000001e-3 }, 'The diagonal (1 mm) is only just longer than the length (1 mm), leaving a width below 10 µm.');
+    err({ solveFor: 'l', w: 1e-3, d: 0.7 }, 'The length would have to be 700 mm, more than the 0.5 m this page accepts.');
   });
 });
 
@@ -232,6 +273,6 @@ describe('aperture diagonal — examples and fuzz', () => {
   it('defaults raise no warnings', () => expect(run({}).warnings).toEqual([]));
   it('fuzz: 400 random states through runCompute', () => {
     const ok = fuzz(def, 400, 5151, {});
-    expect(ok).toBeGreaterThan(300);
+    expect(ok).toBeGreaterThan(250); // 0.1.1: a side with no solution is now an error (ok: false), not an empty result
   });
 });

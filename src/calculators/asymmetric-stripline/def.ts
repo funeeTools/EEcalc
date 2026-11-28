@@ -1,7 +1,8 @@
 /** Asymmetric (offset) stripline — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import { invert } from '@/core/calc/solve';
-import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, emptyReport, errorReport } from '@/core/calc/types';
+import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, emptyReport, errorReport, failReport } from '@/core/calc/types';
+import { type Detail, WHY_COPPER, WHY_FREQUENCY, inField, nonNegative, outOfField, permittivity, positive, unreachable, whyHeight, whyTarget, whyWidth } from '../controlled-impedance/errors';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_FREQ, U_LEN_PCB, U_THICK } from '@/core/unitsets';
@@ -127,11 +128,6 @@ const fLen = (m: number) => si(m, 'm', 4);
 const fZ = (z: number) => si(z, 'Ω', 4);
 const mil = (m: number) => `${(m / 25.4e-6).toFixed(2)} mil`;
 
-function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
-  return v;
-}
-
 const zOf = (s: AsymState) => offsetStripline(s.w, s.t, s.h1, s.h2, s.er).z0;
 
 /** Search range of an unknown: field limits, and room for the copper (T/b_near) and the second layer. */
@@ -167,9 +163,32 @@ export function compute(st: AsymState): CalcReport {
  *  • "unreadable" with a unit the user picked (e.g. a solved 25 µm gap shown in inches): the inch entry has no
  *    prefixed forms for the core to move to; the value is right and the user chose the unit.
  */
-function fail(msg: string, s: AsymState): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
+function fail(e: { msg: string; detail: Detail }, s: AsymState, status?: 'OUT OF RANGE'): CalcReport {
+  return failReport(ID, e.msg, e.detail, { solveFor: s.solveFor, status });
 }
+
+/** The unknown in an unreachable-target message ("No … gives the target impedance"). */
+const NAME: Record<Key, string> = { w: 'trace width', h1: 'thickness below the trace', h2: 'thickness above the trace', er: 'permittivity' };
+const CAP = 'A stripline’s impedance is set by its capacitance to the two planes: the more capacitance per unit length, the lower the impedance.';
+const Z_FROM_C = { eq: 'Z₀ = √ε_r / (c₀ × C)' };
+const HOW: Record<Key, string> = {
+  w: 'A wider trace has more capacitance, so the impedance falls as the trace widens.',
+  h1: 'Moving the plane below further away lowers the capacitance, so the impedance rises with the dielectric below; the plane above caps how high it can go.',
+  h2: 'Moving the plane above further away lowers the capacitance, so the impedance rises with the dielectric above; the plane below caps how high it can go.',
+  er: 'A higher permittivity raises the capacitance, so the impedance falls as the permittivity rises.',
+};
+const UP: Record<Key, string> = {
+  w: 'use thicker dielectrics or a lower permittivity, or lower the target.',
+  h1: 'use a narrower trace, a thicker dielectric above or a lower permittivity, or lower the target.',
+  h2: 'use a narrower trace, a thicker dielectric below or a lower permittivity, or lower the target.',
+  er: 'use a narrower trace or thicker dielectrics, or lower the target.',
+};
+const DOWN: Record<Key, string> = {
+  w: 'use thinner dielectrics or a higher permittivity, or raise the target.',
+  h1: 'use a wider trace, a thinner dielectric above or a higher permittivity, or raise the target.',
+  h2: 'use a wider trace, a thinner dielectric below or a higher permittivity, or raise the target.',
+  er: 'use a wider trace or thinner dielectrics, or raise the target.',
+};
 
 /** Second-layer trace geometry: its distances to the two planes. */
 function layer2(s: AsymState): { below: number; above: number } {
@@ -179,37 +198,54 @@ function layer2(s: AsymState): { below: number; above: number } {
 function run(st: AsymState): CalcReport {
   const s: AsymState = { ...st };
   const k = s.solveFor;
-  for (const key of ['w', 'h1', 'h2'] as const) if (key !== k && !(finite(LABEL[key], s[key]) > 0)) throw new Error(`${LABEL[key]} must be > 0.`);
-  if (k !== 'er' && !(finite('εr', s.er) >= 1)) throw new Error('εr must be ≥ 1.');
-  if (!(finite('Copper thickness', s.t) >= 0)) throw new Error('Copper thickness must be ≥ 0.');
-  if (!(finite('Frequency', s.f) > 0)) throw new Error('Frequency must be > 0.');
-  if (s.dual && !(finite('Gap to layer 2', s.d) > 0)) throw new Error('The gap to layer 2 must be > 0.');
-  if (k !== 'z0' && !(finite('Target Z₀', s.z0) > 0)) throw new Error('Target Z₀ must be > 0.');
-  const thickCheck = (x: AsymState) => {
+  if (k !== 'w') positive('Trace width', s.w, whyWidth());
+  if (k !== 'h1') positive('Dielectric below', s.h1, whyHeight('dielectric below'));
+  if (k !== 'h2') positive('Dielectric above', s.h2, whyHeight('dielectric above'));
+  if (k !== 'er') permittivity('Permittivity', s.er);
+  nonNegative('Copper thickness', s.t, WHY_COPPER);
+  positive('Frequency', s.f, WHY_FREQUENCY);
+  if (s.dual) positive('Gap to layer 2', s.d, 'The gap is the dielectric between the top of this trace and the copper of the second signal layer. With none, the two layers would touch.');
+  if (k !== 'z0') positive('Impedance', s.z0, whyTarget('impedance'));
+  const thickCheck = (x: AsymState): { msg: string; detail: Detail } | null => {
     const near = Math.min(x.h1, x.h2);
+    const which = x.h1 <= x.h2 ? 'dielectric below' : 'dielectric above';
     const tb = x.t / (2 * near + x.t);
     if (tb > TB_MAX + 1e-12)
-      return `The copper (T = ${fLen(x.t)}) is too thick for the nearer dielectric (${fLen(near)}): T/(2H + T) = ${tb.toFixed(3)} is above ${TB_MAX}, where Cohn’s thin-strip thickness correction stops being meaningful. Use a 2-D field solver.`;
-    if (x.dual && !(x.h2 > x.d + x.t)) return `The second layer does not fit: H₂ = ${fLen(x.h2)} must exceed D + T = ${fLen(x.d + x.t)} (gap plus the layer-2 copper). Increase H₂ or reduce D.`;
+      return {
+        msg: `The copper (${fLen(x.t)}) is too thick for the ${which} (${fLen(near)}) in this model.`,
+        detail: [
+          'The model (Cohn) treats the trace as a thin strip with a correction for its thickness, worked out from the nearer plane. That correction has been checked against a 2-D field solver only while the copper is at most 0.45 of twice the nearer dielectric plus the copper:',
+          { eq: `T / (2H_near + T) = ${fLen(x.t)} / ${fLen(2 * near + x.t)} = ${tb.toFixed(3)}, above ${TB_MAX}` },
+          `To fix it, make the ${which} at least ${fLen((x.t * (1 / TB_MAX - 1)) / 2)}, use thinner copper, or use a 2-D field solver.`,
+        ],
+      };
+    if (x.dual && !(x.h2 > x.d + x.t))
+      return {
+        msg: `The second signal layer does not fit: the dielectric above (${fLen(x.h2)}) must be more than the gap to layer 2 plus the copper (${fLen(x.d + x.t)}).`,
+        detail: [
+          'The second layer sits inside the dielectric above this trace: first the gap, then its own copper (taken as the same thickness as this trace), then the rest of the dielectric up to the top plane. So the dielectric above has to hold both:',
+          { eq: `H₂ > D + T = ${fLen(x.d)} + ${fLen(x.t)} = ${fLen(x.d + x.t)}` },
+          `To fix it, make the dielectric above more than ${fLen(x.d + x.t)}, reduce the gap to layer 2 below ${fLen(Math.max(x.h2 - x.t, 0))}, or turn the second signal layer off.`,
+        ],
+      };
     return null;
   };
   if (k !== 'h1' && k !== 'h2') {
     const e = thickCheck(s);
-    if (e) throw new Error(e);
+    if (e) return fail(e, s);
   }
 
   if (k !== 'z0') {
     const r = solveKey(s, k, s.z0);
     if (!r.ok) {
       const fx = (x: number) => (k === 'er' ? String(+x.toPrecision(4)) : fLen(x));
-      const span = Number.isFinite(r.zLo) && Number.isFinite(r.zHi) ? ` (${SYM[k]} = ${fx(r.lo)} … ${fx(r.hi)} gives ${fZ(Math.min(r.zLo, r.zHi))} … ${fZ(Math.max(r.zLo, r.zHi))})` : '';
-      const lever: Record<Key, string> = {
-        w: 'Z₀ falls as the trace widens: change H₁, H₂ or the target.',
-        h1: 'Z₀ rises with the dielectric below and is capped by the plane above: change W or H₂.',
-        h2: 'Z₀ rises with the dielectric above and is capped by the plane below: change W or H₁.',
-        er: 'Z₀ falls as εr rises: change the geometry or the target.',
-      };
-      return fail(`No ${SYM[k]} gives Z₀ = ${fZ(s.z0)}${span}. ${lever[k]}`, s);
+      const extra: Detail = [];
+      if ((k === 'h1' || k === 'h2') && r.lo > DIM_MIN * (1 + 1e-9)) extra.push(`The ${LABEL[k].toLowerCase()} cannot go below ${fLen(r.lo)} here: thinner, and the copper ${k === 'h2' && s.dual ? 'or the second layer ' : ''}would not fit.`);
+      if (!(r.hi > r.lo)) {
+        const e = thickCheck({ ...s, [k]: r.hi });
+        if (e) return fail(e, s);
+      }
+      return fail(unreachable({ name: NAME[k], target: s.z0, lo: fx(r.lo), hi: fx(r.hi), zA: r.zLo, zB: r.zHi, how: [`${CAP} ${HOW[k]}`, Z_FROM_C, ...extra], up: UP[k], down: DOWN[k] }), s);
     }
     s[k] = r.x;
     const e = thickCheck(s);
@@ -217,7 +253,7 @@ function run(st: AsymState): CalcReport {
   }
   const o = offsetStripline(s.w, s.t, s.h1, s.h2, s.er);
   if (k === 'z0') {
-    if (!(o.z0 >= 1 && o.z0 <= 500)) return fail(`Z₀ = ${fZ(o.z0)} is outside 1–500 Ω, the range of the impedance field: check the dimensions and units.`, s);
+    if (!inField(o.z0, 1, 500)) return fail(outOfField(o.z0, 1, 500), s, 'OUT OF RANGE');
     s.z0 = o.z0;
   }
   return report(s, o);
@@ -336,7 +372,7 @@ function graphs(s: AsymState, o: OffsetResult): GraphSpec[] {
 
 export const def: CalcDef<AsymState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Offset stripline as one trace of a broadside pair in odd mode: Cohn (1960) broadside formulas with the narrow-strip deficit restored from Cohn’s exact centred stripline (1954), copper thickness by Wadell’s image method (§3.6.3) with Cohn/Wheeler thick-strip increments. Checked against a 2-D field solution. Solve-for uses bracketed Brent root finding on Z₀(x).',
   fields,

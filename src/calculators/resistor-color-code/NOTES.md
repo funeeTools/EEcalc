@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `general/resistor-color-code` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-resistor-color-code.test.ts`
+**Id:** `general/resistor-color-code` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-resistor-color-code.test.ts`
 
 ## Purpose and scope
 Read or make the colour bands of leaded resistors (3–6 bands: digits, multiplier, tolerance, TCR), read SMD markings, and check the value against the IEC 60063 E-series (E6–E192).
@@ -67,3 +67,4 @@ Out of scope: capacitor and inductor colour codes, military reliability bands, t
 
 ## Changelog
 - 0.1.0 (2026-11-26): first release. IEC 60062 band decode/encode (3–6 bands), SMD (3/4-digit, R/K/M, EIA-96) and the E6–E192 check.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); SMD code errors keep the NO CODE status.

@@ -1,7 +1,7 @@
 /** Via calculator — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import { brent } from '@/core/calc/solve';
-import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, emptyReport, errorReport } from '@/core/calc/types';
+import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, type ErrorDetailItem, InputError, emptyReport, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_LEN_PCB, U_ROUGH } from '@/core/unitsets';
@@ -92,6 +92,20 @@ export const defaults = (): ViaState => ({
 
 const solvedIn = (...k: ViaSolve[]) => (_s: unknown, r: Record<string, any>) => k.includes(r.solveFor);
 
+/** Plain-English reasons for the input limits: the field's limitNote and the Notes explanation (style guide §5b). */
+const WHY = {
+  d: 'The drill is the hole the barrel is plated into; with no hole there is no via. Mechanical drills go down to about 0.15 mm, lasers (microvias) to about 50 µm.',
+  t: 'The plating is the copper on the hole wall that carries the current. With none the hole is just a hole: IPC-6012 asks for 20 µm (Class 1–2) or 25 µm (Class 3).',
+  pad: 'The pad is the copper ring the hole is drilled through, so it must be larger than the drill, with an annular ring left on every side after drilling (typically 0.1–0.15 mm).',
+  Da: 'The antipad is the clearance hole cut in the planes around the via. It must be larger than the drill, or the barrel would touch, and short to, every plane it passes.',
+  h: 'A through via is as long as the board is thick; 1.6 mm is the most common board.',
+  er: 'The permittivity of any material is at least 1, the value of vacuum. FR-4 is about 4–4.6.',
+  arMax: 'The aspect ratio is board thickness over drill; fabricators plate 6:1 to 12:1 reliably.',
+  dT: 'The temperature rise is how much the current may heat the barrel. With no rise allowed, no current is allowed.',
+  kCu: 'The thermal conductivity of copper is about 390–400 W/m·K, a little lower for plated copper.',
+  fill: 'The plating grows inward from the hole wall on every side, so the finished hole is the drill minus twice the plating. Plating of half the drill or more would close the hole completely.',
+} as const;
+
 const fields: FieldSpec[] = [
   {
     kind: 'section',
@@ -100,11 +114,11 @@ const fields: FieldSpec[] = [
     fields: [
       { kind: 'number', key: 'iMax', symbol: 'I_max', label: 'Current capacity', unit: 'A', min: 1e-3, max: 1000, solvable: true, solvedWhen: solvedIn('iMax', 'Da'), onSolve: (_s, r) => (r.solveFor = 'iMax'), onUnsolve: (_s, r) => (r.solveFor = 'd'), help: 'Current that raises the barrel by ΔT on the IPC-2221 chart (via plating treated as a conductor of the same cross-section). Becomes the target when you solve for the drill or the plating.' },
       { kind: 'number', key: 'z', symbol: 'Z_via', label: 'Via impedance', unit: 'Ω', min: 1e-3, max: 500, solvable: true, solvedWhen: solvedIn('iMax', 'd', 't'), onSolve: (_s, r) => (r.solveFor = 'iMax'), onUnsolve: (_s, r) => (r.solveFor = 'Da'), help: 'Coaxial estimate of the barrel inside its antipad: (η₀/2π√εr)·ln(D_ap/d). Becomes the target when you solve for the antipad.' },
-      { kind: 'number', key: 'd', symbol: 'd', label: 'Drill diameter', units: U_LEN_PCB, unitKey: 'dUnit', min: 50e-6, max: 6e-3, solvable: true, help: 'Drilled hole diameter: the outside of the plating. The finished hole is d − 2t.' },
-      { kind: 'number', key: 't', symbol: 't', label: 'Plating thickness', units: U_ROUGH, unitKey: 'tUnit', min: 1e-6, max: 150e-6, solvable: true, help: 'Copper on the hole wall. IPC-6012 minimum average: 20 µm (Class 1 and 2), 25 µm (Class 3).' },
-      { kind: 'number', key: 'pad', symbol: 'D_pad', label: 'Pad diameter', units: U_LEN_PCB, unitKey: 'padUnit', min: 0.1e-3, max: 10e-3, help: 'Land around the hole on the signal layers. Used in Johnson’s capacitance estimate.' },
-      { kind: 'number', key: 'Da', symbol: 'D_ap', label: 'Antipad diameter', units: U_LEN_PCB, unitKey: 'DaUnit', min: 50e-6, max: 20e-3, solvable: true, help: 'Clearance hole in the reference planes around the via.' },
-      { kind: 'number', key: 'h', symbol: 'T', label: 'Board thickness', units: U_LEN_PCB, unitKey: 'hUnit', min: 0.1e-3, max: 10e-3, help: 'Via length: a through via spans the whole board.' },
+      { kind: 'number', key: 'd', symbol: 'd', label: 'Drill diameter', units: U_LEN_PCB, unitKey: 'dUnit', min: 50e-6, max: 6e-3, limitNote: WHY.d, solvable: true, help: 'Drilled hole diameter: the outside of the plating. The finished hole is d − 2t.' },
+      { kind: 'number', key: 't', symbol: 't', label: 'Plating thickness', units: U_ROUGH, unitKey: 'tUnit', min: 1e-6, max: 150e-6, limitNote: WHY.t, solvable: true, help: 'Copper on the hole wall. IPC-6012 minimum average: 20 µm (Class 1 and 2), 25 µm (Class 3).' },
+      { kind: 'number', key: 'pad', symbol: 'D_pad', label: 'Pad diameter', units: U_LEN_PCB, unitKey: 'padUnit', min: 0.1e-3, max: 10e-3, limitNote: WHY.pad, help: 'Land around the hole on the signal layers. Used in Johnson’s capacitance estimate.' },
+      { kind: 'number', key: 'Da', symbol: 'D_ap', label: 'Antipad diameter', units: U_LEN_PCB, unitKey: 'DaUnit', min: 50e-6, max: 20e-3, limitNote: WHY.Da, solvable: true, help: 'Clearance hole in the reference planes around the via.' },
+      { kind: 'number', key: 'h', symbol: 'T', label: 'Board thickness', units: U_LEN_PCB, unitKey: 'hUnit', min: 0.1e-3, max: 10e-3, limitNote: WHY.h, help: 'Via length: a through via spans the whole board.' },
     ],
   },
   {
@@ -112,9 +126,9 @@ const fields: FieldSpec[] = [
     title: 'Board & fab',
     fields: [
       { kind: 'select', key: 'material', label: 'Laminate', options: Object.keys(MATERIALS), apply: (v, s) => setMaterial(s as ViaState, v) },
-      { kind: 'number', key: 'er', symbol: 'εᵣ', label: 'Permittivity', min: 1, max: 20, help: 'Relative permittivity (Dk) of the laminate around the barrel.' },
+      { kind: 'number', key: 'er', symbol: 'εᵣ', label: 'Permittivity', min: 1, max: 20, limitNote: WHY.er, help: 'Relative permittivity (Dk) of the laminate around the barrel.' },
       { kind: 'select', key: 'fab', label: 'Fab capability', options: Object.keys(AR_PRESETS), apply: (v, s) => { const a = AR_PRESETS[v]; if (a) (s as ViaState).arMax = a; }, help: 'Largest board-thickness-to-drill ratio the fabricator plates reliably. Ask yours: it depends on the plating line.' },
-      { kind: 'number', key: 'arMax', symbol: 'AR_max', label: 'Max aspect ratio', suffix: ': 1', min: 1, max: 40 },
+      { kind: 'number', key: 'arMax', symbol: 'AR_max', label: 'Max aspect ratio', suffix: ': 1', min: 1, max: 40, limitNote: WHY.arMax },
       { kind: 'select', key: 'mask', label: 'Solder mask', options: [{ value: 'tented', label: 'Tented (covers the via)' }, { value: 'open', label: 'Open, ENIG pads' }], help: 'Drawing only: tenting does not change the electrical or thermal results.' },
     ],
   },
@@ -122,10 +136,10 @@ const fields: FieldSpec[] = [
     kind: 'section',
     title: 'Current & heat',
     fields: [
-      { kind: 'number', key: 'dT', symbol: 'ΔT', label: 'Temperature rise', suffix: '°C', min: 1, max: 150, help: 'Allowed rise of the barrel above ambient. The IPC-2221 charts span 10–100 °C.' },
+      { kind: 'number', key: 'dT', symbol: 'ΔT', label: 'Temperature rise', suffix: '°C', min: 1, max: 150, limitNote: WHY.dT, help: 'Allowed rise of the barrel above ambient. The IPC-2221 charts span 10–100 °C.' },
       { kind: 'number', key: 'ta', symbol: 'T_a', label: 'Ambient', suffix: '°C', min: -60, max: 200, help: 'Sets the copper resistivity at the conductor temperature T_a + ΔT.' },
       { kind: 'select', key: 'layer', label: 'IPC-2221 chart', options: [{ value: 'external', label: 'External (k = 0.048)' }, { value: 'internal', label: 'Internal (k = 0.024), conservative' }], help: 'The via has no chart of its own. The external curve is the usual choice; the internal curve halves the current for a buried via or a cautious rating.' },
-      { kind: 'number', key: 'kCu', symbol: 'k_Cu', label: 'Copper conductivity', suffix: 'W/m·K', min: 50, max: 420, help: 'Thermal conductivity of the plated copper. Pure copper ≈ 390–400 W/m·K; electroplated copper is a little lower.' },
+      { kind: 'number', key: 'kCu', symbol: 'k_Cu', label: 'Copper conductivity', suffix: 'W/m·K', min: 50, max: 420, limitNote: WHY.kCu, help: 'Thermal conductivity of the plated copper. Pure copper ≈ 390–400 W/m·K; electroplated copper is a little lower.' },
     ],
   },
 ];
@@ -137,15 +151,22 @@ function setMaterial(s: ViaState, v: string): void {
 
 const fLen = (m: number) => si(m, 'm', 4);
 
-function num(name: string, v: unknown, positive = true): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
-  if (positive && !(v > 0)) throw new Error(`${name} must be > 0.`);
+function num(name: string, v: unknown, why?: string): number {
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 0.3m, 25u or 4.4.`]);
+  if (why != null && !(v > 0)) throw new InputError(`${name} must be more than 0.`, [why]);
   return v;
 }
 
-function fail(msg: string, s: ViaState): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
+function fail(msg: string, detail: ErrorDetailItem[], s: ViaState, status?: 'OUT OF RANGE'): CalcReport {
+  return failReport(ID, msg, detail, { solveFor: s.solveFor, status });
 }
+
+const fI = (i: number) => si(i, 'A', 3);
+const fDT = (dT: number) => `${+dT.toPrecision(4)} °C`;
+const IPC_TEXT = 'The via is rated like a trace of the same copper cross-section on the IPC-2221 chart. The copper is the thin ring of plating on the hole wall, so the current grows with both the drill and the plating:';
+const IPC_EQ = { eq: 'I = k × ΔT^0.44 × A^0.725,   A = π × t × (d − t)' };
+const Z_EQ = { eq: 'Z_via = (η₀ / 2π√ε_r) × ln(D_ap / d)' };
+const PARALLEL = 'Vias in parallel share the current, so two vias carry twice as much as one.';
 
 /** Root of a monotonic g on [lo, hi]; null when the target is outside g's range there. */
 function solveMono(g: (x: number) => number, target: number, lo: number, hi: number): number | null {
@@ -172,60 +193,86 @@ export function compute(st: ViaState): CalcReport {
 function run(st: ViaState): CalcReport {
   const s: ViaState = { ...st };
   const k = s.solveFor;
-  if (!['iMax', 'd', 't', 'Da'].includes(k)) throw new Error('solveFor must be iMax, d, t or Da.');
-  if (s.layer !== 'external' && s.layer !== 'internal') throw new Error('IPC chart must be external or internal.');
-  if (k !== 'd') num('Drill diameter', s.d);
-  if (k !== 't') num('Plating thickness', s.t);
-  if (k !== 'Da') num('Antipad diameter', s.Da);
-  num('Pad diameter', s.pad);
-  num('Board thickness', s.h);
-  if (num('εr', s.er) < 1) throw new Error('εr must be ≥ 1.');
-  num('Max aspect ratio', s.arMax);
-  num('Temperature rise', s.dT);
-  num('Ambient temperature', s.ta, false);
-  num('Copper conductivity', s.kCu);
-  if (k === 'd' || k === 't') num('Target current', s.iMax);
-  if (k === 'Da') num('Target impedance', s.z);
+  if (!['iMax', 'd', 't', 'Da'].includes(k)) throw new InputError(`Unknown solve-for choice "${String(k)}".`, ['Click ◎ beside the current capacity, the drill, the plating or the antipad to choose what to solve for.']);
+  if (s.layer !== 'external' && s.layer !== 'internal') throw new InputError(`Unknown IPC-2221 chart "${String(s.layer)}".`, ['Choose External or Internal in the IPC-2221 chart box.']);
+  if (k !== 'd') num('Drill diameter', s.d, WHY.d);
+  if (k !== 't') num('Plating thickness', s.t, WHY.t);
+  if (k !== 'Da') num('Antipad diameter', s.Da, WHY.Da);
+  num('Pad diameter', s.pad, WHY.pad);
+  num('Board thickness', s.h, WHY.h);
+  if (num('Permittivity', s.er) < 1) throw new InputError('Permittivity must be at least 1.', [WHY.er]);
+  num('Max aspect ratio', s.arMax, WHY.arMax);
+  num('Temperature rise', s.dT, WHY.dT);
+  num('Ambient', s.ta);
+  num('Copper conductivity', s.kCu, WHY.kCu);
+  if (k === 'd' || k === 't') num('Current capacity', s.iMax, 'The current capacity is the target the drill or plating is sized for. With no current, any via will do: enter the current the via has to carry.');
+  if (k === 'Da') num('Via impedance', s.z, 'The via impedance is the target the antipad is sized for. A real via always has some impedance: enter the value you want, often the trace impedance (50 Ω).');
 
   // ── solve for the unknown on the forward equations
   if (k === 'd') {
     const lo = Math.max(2 * s.t * (1 + 1e-9), 50e-6);
     const hi = 6e-3;
-    if (!(hi > lo)) return fail(`Plating ${fLen(s.t)} leaves no drill size up to 6 mm with an open hole.`, s);
-    const r = solveMono((d) => viaCurrent(d, s.t, s.dT, s.layer), s.iMax, lo, hi);
-    if (r == null) return fail(`No drill between ${fLen(lo)} and 6 mm carries ${si(s.iMax, 'A', 4)} with ${fLen(s.t)} plating at ΔT = ${+s.dT.toPrecision(4)} °C (range ${si(viaCurrent(lo, s.t, s.dT, s.layer), 'A', 3)} … ${si(viaCurrent(hi, s.t, s.dT, s.layer), 'A', 3)}). Use thicker plating, several vias in parallel, or allow a larger rise.`, s);
+    if (!(hi > lo))
+      return fail(`The plating (${fLen(s.t)}) is too thick for any drill up to 6 mm.`, [WHY.fill, `To fix it, use a plating below 3 mm; 20–25 µm is normal (IPC-6012).`], s);
+    const g = (d: number) => viaCurrent(d, s.t, s.dT, s.layer);
+    const r = solveMono(g, s.iMax, lo, hi);
+    if (r == null) {
+      if (g(lo) > s.iMax)
+        return fail(`Even the smallest drill (${fLen(lo)}) carries more than the current capacity asked for (${fI(s.iMax)}).`, [IPC_TEXT, IPC_EQ, `With ${fLen(s.t)} plating a ${fLen(lo)} drill already carries ${fI(g(lo))} at ΔT = ${fDT(s.dT)}, so heating does not set the drill here. Use the smallest drill your fabricator offers at this board thickness, or solve for the current capacity instead.`], s);
+      return fail(`No drill up to 6 mm carries the current capacity asked for (${fI(s.iMax)}).`, [IPC_TEXT, IPC_EQ, `With ${fLen(s.t)} plating even a 6 mm drill carries only ${fI(g(hi))} at ΔT = ${fDT(s.dT)}.`, `To fix it, use ${Math.ceil(s.iMax / g(hi))} or more vias in parallel, thicker plating, or allow a larger temperature rise. ${PARALLEL}`], s);
+    }
     s.d = r;
   } else if (k === 't') {
     const hi = Math.min(150e-6, (s.d / 2) * (1 - 1e-9));
     const lo = 1e-6;
-    if (!(hi > lo)) return fail(`A ${fLen(s.d)} drill leaves no room for plating.`, s);
-    const r = solveMono((t) => viaCurrent(s.d, t, s.dT, s.layer), s.iMax, lo, hi);
-    if (r == null) return fail(`No plating between 1 µm and ${fLen(hi)} lets a ${fLen(s.d)} via carry ${si(s.iMax, 'A', 4)} at ΔT = ${+s.dT.toPrecision(4)} °C (range ${si(viaCurrent(s.d, lo, s.dT, s.layer), 'A', 3)} … ${si(viaCurrent(s.d, hi, s.dT, s.layer), 'A', 3)}). Use a larger drill or several vias in parallel.`, s);
+    if (!(hi > lo)) return fail(`The drill (${fLen(s.d)}) is too small to hold any plating.`, [WHY.fill, 'To fix it, use a drill of at least 50 µm; 0.2–0.3 mm is usual for a through via.'], s);
+    const g = (t: number) => viaCurrent(s.d, t, s.dT, s.layer);
+    const r = solveMono(g, s.iMax, lo, hi);
+    if (r == null) {
+      if (g(lo) > s.iMax)
+        return fail(`Even 1 µm of plating carries more than the current capacity asked for (${fI(s.iMax)}).`, [IPC_TEXT, IPC_EQ, `A ${fLen(s.d)} drill with 1 µm plating already carries ${fI(g(lo))} at ΔT = ${fDT(s.dT)}, so heating does not set the plating. Use the IPC-6012 minimum: 20 µm (Class 1–2) or 25 µm (Class 3).`], s);
+      return fail(`No plating up to ${fLen(hi)} lets this drill (${fLen(s.d)}) carry the current capacity asked for (${fI(s.iMax)}).`, [IPC_TEXT, IPC_EQ, `The thickest plating, ${fLen(hi)}, carries only ${fI(g(hi))} at ΔT = ${fDT(s.dT)}.`, `To fix it, use a larger drill, ${Math.ceil(s.iMax / g(hi))} or more vias in parallel, or allow a larger temperature rise. ${PARALLEL}`], s);
+    }
     s.t = r;
   } else if (k === 'Da') {
     const lo = Math.max(s.d * (1 + 1e-9), 50e-6);
     const hi = 20e-3;
     const r = lo < hi ? solveMono((D) => zcoax(s.d, D, s.er), s.z, lo, hi) : null;
-    if (r == null) return fail(`No antipad up to 20 mm gives Z_via = ${si(s.z, 'Ω', 4)} around a ${fLen(s.d)} drill in εr = ${+s.er.toPrecision(4)} (range 0 … ${si(zcoax(s.d, hi, s.er), 'Ω', 3)}).`, s);
+    if (r == null) {
+      const zMax = zcoax(s.d, hi, s.er);
+      return fail(`No antipad up to 20 mm reaches the via impedance asked for (${si(s.z, 'Ω', 4)}).`, [
+        'The barrel and the antipad edges in the planes act like a coaxial line: the wider the clearance, the higher the impedance, but only as the logarithm of the ratio:',
+        Z_EQ,
+        `With a ${fLen(s.d)} drill in ε_r = ${+s.er.toPrecision(4)}, even a 20 mm antipad gives only ${si(zMax, 'Ω', 3)}.`,
+        'To fix it, lower the target impedance, use a smaller drill, or a laminate with a lower permittivity.',
+      ], s);
+    }
     s.Da = r;
   }
 
   // ── geometry checks (typed values the via cannot have)
-  if (!(s.d > 2 * s.t)) throw new Error(`Plating ${fLen(s.t)} fills a ${fLen(s.d)} drill: the plating must be thinner than half the drill.`);
+  if (!(s.d > 2 * s.t)) throw new InputError(`The plating (${fLen(s.t)}) is too thick for the drill (${fLen(s.d)}): it would fill the hole.`, [WHY.fill, `To fix it, use a plating below ${fLen(s.d / 2)} (20–25 µm is normal), or a larger drill.`]);
   if (!(s.pad > s.d)) {
-    if (k === 'd') return fail(`${si(s.iMax, 'A', 4)} needs a ${fLen(s.d)} drill, which does not fit the ${fLen(s.pad)} pad. Enlarge the pad, plate thicker, or use several vias.`, s);
-    throw new Error(`Pad ${fLen(s.pad)} must be larger than the drill ${fLen(s.d)}.`);
+    const fix = `To fix it, use a pad of at least ${fLen(s.d + 0.2e-3)} (a 0.1 mm ring each side of the drill), `;
+    if (k === 'd') return fail(`The drill this current needs (${fLen(s.d)}) is larger than the pad (${fLen(s.pad)}).`, [WHY.pad, `${fix}thicker plating, or several vias in parallel. ${PARALLEL}`], s);
+    throw new InputError(`The pad (${fLen(s.pad)}) must be larger than the drill (${fLen(s.d)}).`, [WHY.pad, `${fix}or a smaller drill.`]);
   }
-  if (!(s.Da > s.d)) throw new Error(`Antipad ${fLen(s.Da)} must be larger than the drill ${fLen(s.d)}.`);
+  if (!(s.Da > s.d)) {
+    const detail = [WHY.Da, `To fix it, use an antipad larger than the drill; it is usually the pad plus 0.2–0.5 mm, here about ${fLen(Math.max(s.pad, s.d) + 0.3e-3)}.`];
+    if (k === 'd') return fail(`The drill this current needs (${fLen(s.d)}) is larger than the antipad (${fLen(s.Da)}).`, detail, s);
+    throw new InputError(`The antipad (${fLen(s.Da)}) must be larger than the drill (${fLen(s.d)}).`, detail);
+  }
 
   const i = viaCurrent(s.d, s.t, s.dT, s.layer);
   const z = zcoax(s.d, s.Da, s.er);
   if (k !== 'd' && k !== 't') {
-    if (!(i >= 1e-3 && i <= 1000)) return fail(`I_max = ${si(i, 'A', 3)} is outside the 1 mA – 1 kA range of the field.`, s);
+    if (!(i >= 1e-3 && i <= 1000))
+      return fail(`The current capacity (${fI(i)}) is outside the 1 mA to 1 kA this calculator accepts.`, [IPC_TEXT, IPC_EQ, 'A via this far outside that range is usually a typing slip in the drill, the plating or the temperature rise (a missing m or µ). Check those inputs.'], s, 'OUT OF RANGE');
     s.iMax = i;
   }
   if (k !== 'Da') {
-    if (!(z >= 1e-3 && z <= 500)) return fail(`Z_via = ${si(z, 'Ω', 3)} is outside the field range: the antipad is almost the drill size.`, s);
+    if (!(z >= 1e-3 && z <= 500))
+      return fail(`The via impedance (${si(z, 'Ω', 3)}) is outside the 1 mΩ to 500 Ω this calculator accepts.`, ['The barrel and the antipad edges act like a coaxial line:', Z_EQ, z < 1e-3 ? 'An impedance this low means the antipad is almost the size of the drill, leaving a hair-thin gap to the planes. Use an antipad at least 0.2 mm larger than the pad.' : 'An impedance this high needs an antipad hundreds of times the drill: check the antipad and the permittivity for a typing slip.'], s, 'OUT OF RANGE');
     s.z = z;
   }
   return report(s, i, z);
@@ -344,7 +391,7 @@ function graphs(s: ViaState, iCap: number, z: number): GraphSpec[] {
 
 export const def: CalcDef<ViaState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Plated barrel A = π·t·(d − t); DC resistance ρ(T)·h/A (IEC 60028 copper); thermal resistance h/(k·A) (1-D conduction, Shen et al., IEEE TPEL 2020); current capacity from the IPC-2221A Fig. 6-4 fit with the barrel as a conductor of equal area; coaxial barrel impedance (Pozar Table 2.1); Johnson & Graham (High-Speed Digital Design §7) pad capacitance and Rosa/Grover partial inductance. Drill, plating and antipad solved by Brent root finding on the same forward equations.',
   fields,

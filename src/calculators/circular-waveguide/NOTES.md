@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `rf/circular-waveguide` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-circular-waveguide.test.ts`
+**Id:** `rf/circular-waveguide` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-circular-waveguide.test.ts`
 
 ## Purpose and scope
 TE_nm / TM_nm modes of a circular guide of radius a with an optional dielectric filling: cutoffs from Bessel zeros, λg, impedance, evanescent decay, and wall loss for TE11, TM01 and TE01 (plus the selected mode). Solve options: cutoff (analysis), radius for a target cutoff, frequency for a target λg, radius for a target λg. The rectangular guide is `rf/waveguide-cutoff`, whose `modeWave` and `surfaceResistance` this page imports (dielectric loss, wave impedance and the rest are shared).
@@ -41,3 +41,4 @@ TE_nm / TM_nm modes of a circular guide of radius a with an optional dielectric 
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed and fixed 2026-11-23 (range write-back, tones), mode-switch fixes 2026-11-23.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).

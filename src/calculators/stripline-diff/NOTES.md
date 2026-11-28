@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/edge-coupled-internal-symmetric` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-stripline-diff.test.ts`
+**Id:** `pcb/edge-coupled-internal-symmetric` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-stripline-diff.test.ts`
 
 ## Purpose and scope
 Differential and common-mode impedance of two traces of width W, gap S, thickness T, centred between two ground planes b apart in a homogeneous dielectric. Gives Zdiff, Zcm, Z₀ₑ, Z₀ₒ, single-trace Z₀, coupling k, delay and λg. Solves for W, S or b (or analyses Zdiff). Table of widths for 85 / 90 / 100 Ω.
@@ -44,3 +44,4 @@ Not covered: an off-centre pair (`pcb/edge-coupled-internal-asymmetric`, dir `st
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed and fixed 2026-11-23 (bands, t/b limit, bounded searches), mode-switch fix 2026-11-23 (S = 5T step), diagram restyled to the PCB kit 2026-11-24 (+ arrow and label fixes).
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).

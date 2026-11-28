@@ -122,10 +122,11 @@ describe('edge-coupled embedded — solve-for', () => {
   it('unreachable targets give NO SOLUTION with a reason', () => {
     const a = run({ solveFor: 's', zdiff: 300 });
     expect(a.ok).toBe(false);
-    expect(a.error).toMatch(/2·Z₀ of a single trace/);
+    expect(a.error).toMatch(/^No edge gap gives the target differential impedance \(300 Ω\): the most any edge gap gives here is /);
+    expect(a.errorDetail?.join(' ')).toMatch(/twice the impedance of one trace on its own/);
     const b = run({ solveFor: 'w', zdiff: 5 });
     expect(b.ok).toBe(false);
-    expect(b.error).toMatch(/No W between/);
+    expect(b.error).toMatch(/^No trace width gives the target differential impedance \(5 Ω\): the least any trace width gives here is /);
   });
   it('validity warnings: outside KJ range, outside the checked range, gap narrower than copper', () => {
     expect(run({ solveFor: 'zdiff', w: 3e-3 }).warnings.join(' ')).toMatch(/Kirschning–Jansen range/);
@@ -203,5 +204,28 @@ describe('edge-coupled embedded — examples', () => {
       expect(r.graphs.length).toBe(3);
     }
     expect((performance.now() - t0) / def.examples!.length).toBeLessThan(50);
+  });
+});
+
+describe('edge-coupled embedded — error messages (style guide §5b)', () => {
+  const err = (p: Partial<EceState>, msg: string) => {
+    const r = run(p);
+    expect(r.ok, msg).toBe(false);
+    expect(r.error).toBe(msg);
+    expect(r.errorDetail?.length, msg).toBeGreaterThan(0);
+  };
+  it('every failure path has a short message and an explanation', () => {
+    err({ solveFor: 'zdiff', t: -1e-6 }, 'Copper thickness cannot be negative.');
+    err({ solveFor: 'zdiff', h: 0 }, 'Height to plane must be more than 0.');
+    err({ solveFor: 'zdiff', h2: -1e-6 }, 'Cover above copper cannot be negative.');
+    err({ solveFor: 'zdiff', er: 0.5 }, 'Substrate permittivity (0.5) must be at least 1.');
+    err({ solveFor: 'zdiff', cover: 'Custom', erc: 0.5 } as Partial<EceState>, 'Cover permittivity (0.5) must be at least 1.');
+    err({ solveFor: 'zdiff', f: NaN }, 'Frequency is not a number.');
+    err({ solveFor: 'zdiff', f: 0 }, 'Frequency must be more than 0.');
+    err({ solveFor: 'zdiff', w: 0 }, 'Trace width must be more than 0.');
+    err({ solveFor: 'zdiff', s: 0 }, 'Edge gap must be more than 0.');
+    err({ solveFor: 'w', zdiff: 0 }, 'Differential impedance must be more than 0.');
+    err({ solveFor: 'zdiff', w: 0.05 }, 'The trace width (50 mm) is more than 40 times the height to the plane (200 µm), outside this model.');
+    err({ solveFor: 'zdiff', t: 0.3e-3 }, 'The copper (300 µm) is thicker than the height to the plane (200 µm), outside this model.');
   });
 });

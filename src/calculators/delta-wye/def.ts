@@ -1,7 +1,7 @@
 /** Delta–wye conversion — calculator definition (resistors, or R–L–C impedances at one frequency). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport, type ErrorDetailItem } from '@/core/calc/types';
 import type { FieldSpec, NumberField } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_CAP, U_FREQ, U_IND, U_OHM, withDefault } from '@/core/unitsets';
@@ -112,7 +112,7 @@ function takeSide(root: DyState, side: Side): void {
   if (!r || !r.ok) {
     root.switchNote = clamped?.length
       ? `Stayed on ${here}: ${clamped.map((b) => `Z_${b}`).join(', ')} cannot be entered as part values (negative real part, or L or C beyond the box limits), so entering that side would change the network.`
-      : `Stayed on ${here}: the other side has no equivalent to convert back${r?.error ? ` (${r.error.replace(/\.$/, '')})` : ''}.`;
+      : `Stayed on ${here}: the other side has no equivalent to convert back${r?.error ? ` (${lower(r.error.replace(/\.$/, ''))})` : ''}.`;
     root.switchNoteAge = 0;
     return;
   }
@@ -124,7 +124,7 @@ function branchFields(b: Br): NumberField[] {
   const isGiven = (r: any) => r.given === side;
   return [
     {
-      kind: 'number', key: `r${b}`, symbol: `R_${b}`, label: NAME[b], units: U_R, unitKey: `r${b}Unit`, min: 0, max: R_MAX, digits: 12,
+      kind: 'number', key: `r${b}`, symbol: `R_${b}`, label: NAME[b], units: U_R, unitKey: `r${b}Unit`, min: 0, max: R_MAX, limitNote: 'A passive resistor cannot be negative. 0 Ω is allowed: a zero star arm makes its node the star point.', digits: 12,
       visible: (_s, r) => r.kind === 'r' || isGiven(r),
       solvable: true,
       solvedWhen: (_s, r) => !isGiven(r),
@@ -132,7 +132,7 @@ function branchFields(b: Br): NumberField[] {
       onUnsolve: (_s, r) => takeSide(r as DyState, side),
       help: side === 'delta' ? `Resistance (or the series resistance) of the delta branch between nodes ${b[0]} and ${b[1]}.` : `Resistance (or the series resistance) of the star arm from node ${b} to the centre.`,
     },
-    { kind: 'number', key: `l${b}`, symbol: `L_${b}`, label: 'Series inductance', units: U_L, unitKey: `l${b}Unit`, min: 0, max: 1e3, visible: (_s, r) => r.kind === 'z' && isGiven(r), help: 'Inductance in series with R in this branch (0 for none).' },
+    { kind: 'number', key: `l${b}`, symbol: `L_${b}`, label: 'Series inductance', units: U_L, unitKey: `l${b}Unit`, min: 0, max: 1e3, limitNote: 'An inductance cannot be negative; enter 0 for no inductor in this branch.', visible: (_s, r) => r.kind === 'z' && isGiven(r), help: 'Inductance in series with R in this branch (0 for none).' },
     { kind: 'number', key: `c${b}`, symbol: `C_${b}`, label: 'Series capacitance', units: U_CAP, unitKey: `c${b}Unit`, min: 1e-18, max: 10, optional: true, zeroHint: 'none (short)', visible: (_s, r) => r.kind === 'z' && isGiven(r), help: 'Capacitance in series with R and L in this branch. Leave blank for no capacitor (a DC path).' },
   ];
 }
@@ -180,21 +180,22 @@ export const fmtZ = (z: C, d = 4): string => {
 };
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 4.7k, 10m or 2.2u.`]);
   return v;
 }
+const lower = (t: string) => t[0].toLowerCase() + t.slice(1);
 
 /** The entered branches as impedances, and the converted ones. */
 export function convert(s: DyState): { inp: Record<Br, C>; out: Record<Br, C>; sum: C | null; prod: C | null } {
   const w = 2 * Math.PI * s.f;
   const zOf = (b: Br): C => {
-    const r = finite(`R_${b}`, s[`r${b}`]);
-    if (r < 0) throw new Error(`R_${b} must be ≥ 0.`);
+    const r = finite(NAME[b], s[`r${b}`]);
+    if (r < 0) throw new InputError(`${NAME[b]} cannot be negative.`, ['A passive resistor is 0 Ω or more. Negative real parts only appear in computed equivalents of mixed L and C branches; enter the resistance of the part.']);
     if (s.kind === 'r') return { re: r, im: 0 };
-    const l = finite(`L_${b}`, s[`l${b}`]);
-    if (l < 0) throw new Error(`L_${b} must be ≥ 0.`);
-    const c = s[`c${b}`] == null ? null : finite(`C_${b}`, s[`c${b}`]);
-    if (c != null && !(c > 0)) throw new Error(`C_${b} must be > 0 (leave it blank for none).`);
+    const l = finite(`${NAME[b]} series inductance`, s[`l${b}`]);
+    if (l < 0) throw new InputError(`${NAME[b]} series inductance cannot be negative.`, ['An inductor is 0 H or more. Enter 0 for no inductor in this branch.']);
+    const c = s[`c${b}`] == null ? null : finite(`${NAME[b]} series capacitance`, s[`c${b}`]);
+    if (c != null && !(c > 0)) throw new InputError(`${NAME[b]} series capacitance must be more than 0.`, ['A 0 F capacitor in series would be an open circuit and break the branch. Leave the box blank for no capacitor (a plain DC path).']);
     return branchZ(r, l, c, w);
   };
   const inp = {} as Record<Br, C>;
@@ -225,33 +226,43 @@ export function convert(s: DyState): { inp: Record<Br, C>; out: Record<Br, C>; s
     if (k === 'C') Object.assign(out, { AB: OPEN, BC: y.b, CA: y.a });
     return { inp, out, sum: null, prod: add(add(mul(y.a, y.b), mul(y.b, y.c)), mul(y.c, y.a)) };
   }
-  if (zero.length >= 2) throw new RangeError(`Arms ${zero.map(([k]) => `Z_${k}`).join(' and ')} are zero: those nodes are joined at the star point, and the delta between them is not unique. Give each arm a non-zero value.`);
+  if (zero.length >= 2) {
+    const ks = zero.map(([k]) => k);
+    throw new InputError(
+      `${zero.length === 3 ? 'All three star arms are' : `The arms to ${ks.join(' and ')} are both`} zero, so there is no unique delta.`,
+      [
+        `A zero arm joins its node to the star point. With ${zero.length === 3 ? 'all three' : 'two'} of them zero, nodes ${ks.join(' and ')} are the same point, so the delta branch between them is shorted and the remaining branches only fix their parallel combination: infinitely many deltas look the same from the terminals.`,
+        'To fix it, give each arm its real, non-zero value; one zero arm is fine (that node is then the star point).',
+      ],
+      'NO SOLUTION',
+    );
+  }
   const { d, prod } = wyeToDelta(y);
   Object.assign(out, { AB: d.ab, BC: d.bc, CA: d.ca });
   return { inp, out, sum: null, prod };
 }
 
-function fail(msg: string, s: DyState): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, status: { text: 'NO SOLUTION', tone: 'fail' }, details: { given: s.given } };
+/** No answer for these (valid) inputs: short message + Notes explanation (style guide §5b). */
+function fail(msg: string, detail: ErrorDetailItem[], s: DyState): CalcReport {
+  return { ...failReport(ID, msg, detail), details: { given: s.given } };
 }
 
 export function compute(st: DyState): CalcReport {
   try {
     return run(st);
   } catch (e) {
-    if (e instanceof RangeError) return fail(e.message, st);
-    return errorReport(ID, e);
+    return { ...errorReport(ID, e), details: { given: st.given } };
   }
 }
 
 const near = (a: C, b: C) => abs({ re: a.re - b.re, im: a.im - b.im }) <= 1e-9 * Math.max(abs(a), abs(b), 1e-300);
 
 function run(s: DyState): CalcReport {
-  if (s.given !== 'delta' && s.given !== 'wye') throw new Error('Direction must be delta or wye.');
-  if (s.kind !== 'r' && s.kind !== 'z') throw new Error('Branches must be r (resistors) or z (impedances).');
+  if (s.given !== 'delta' && s.given !== 'wye') throw new InputError(`Unknown direction "${String(s.given)}".`, ['Choose Δ → Y (enter the delta) or Y → Δ (enter the star) under “Direction”.']);
+  if (s.kind !== 'r' && s.kind !== 'z') throw new InputError(`Unknown branch type "${String(s.kind)}".`, ['Choose resistors, or impedances (R + L + C at one frequency), under “Branches”.']);
   if (s.kind === 'z') {
     finite('Frequency', s.f);
-    if (!(s.f > 0)) throw new Error('Frequency must be > 0.');
+    if (!(s.f > 0)) throw new InputError('Frequency must be more than 0.', ['The impedances of the inductors and capacitors depend on the frequency, so the conversion needs one. At 0 Hz (DC) a capacitor is an open circuit and an inductor a short: for DC use “Resistors” instead.']);
   }
   const { inp, out, sum, prod } = convert(s);
   const outBr = s.given === 'delta' ? Y_BR : D_BR;
@@ -261,7 +272,13 @@ function run(s: DyState): CalcReport {
   // Mode-switch harness: "error-after-edit" flags here are typed values (an arm at its min or max, or
   // values 10¹⁰ apart) whose equivalent exceeds 10 TΩ, or two zero arms; §5a wants typed numbers to say so.
   for (const b of outBr) {
-    if (!isOpen(b) && !(abs(out[b]) <= R_MAX * (1 + 1e-9))) return fail(`The equivalent ${s.given === 'delta' ? 'arm' : 'branch'} ${b} would be ${fmtZ(out[b], 4)}, beyond the 10 TΩ this page handles: one entered value is tiny compared with the others.`, s);
+    if (!isOpen(b) && !(abs(out[b]) <= R_MAX * (1 + 1e-9)))
+      return fail(`The equivalent ${lower(NAME[b])} would be ${fmtZ(out[b], 4)}, more than this page handles (10 TΩ).`, [
+        s.given === 'wye' ? 'Each delta branch is the sum of the arm products divided by the arm opposite it:' : 'Each star arm is the product of the two delta branches at its node divided by the sum of all three:',
+        s.given === 'wye' ? { eq: 'Z_AB = (Z_A Z_B + Z_B Z_C + Z_C Z_A) / Z_C' } : { eq: 'Z_A = Z_AB × Z_CA / (Z_AB + Z_BC + Z_CA)' },
+        s.given === 'wye' ? 'So an arm that is tiny compared with the other two makes the branch opposite it enormous.' : 'Mixed inductive and capacitive branches can nearly cancel in the sum, which makes the arms enormous.',
+        'To fix it, check the units of the entered values (a value in mΩ instead of kΩ, say). An arm that is really 0 Ω can be entered as 0: its node is then the star point and the branch opposite it is open.',
+      ], s);
   }
 
   const report: CalcReport = { ...emptyReport(ID) };
@@ -465,7 +482,7 @@ const L10M = 100 / (2 * Math.PI * 10e6); // 100 Ω at 10 MHz
 
 export const def: CalcDef<DyState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Kennelly’s Δ–Y transformation (Electrical World and Engineer 34, 1899): Z_A = Z_AB·Z_CA/ΣΔ etc. and Z_AB = (Z_AZ_B + Z_BZ_C + Z_CZ_A)/Z_C etc., exact for resistors and for complex R–L–C impedances at one frequency (Alexander & Sadiku, Fundamentals of Electric Circuits 6e §2.7); checked by the terminal-pair impedance with the third terminal open; balanced Z_Y = Z_Δ/3.',
   fields,

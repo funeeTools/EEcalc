@@ -80,13 +80,41 @@ describe('planar spiral — solve-for', () => {
   it('unreachable targets say why (too many turns / below one turn)', () => {
     const a = run({ solveFor: 'n', l: 1e-3 });
     expect(a.ok).toBe(false);
-    expect(a.error).toMatch(/more turns than fit/);
+    expect(a.error).toBe('The inductance (1 mH) needs more turns than fit in the outer diameter (25 mm): the most is 2.649 µH.');
     const b = run({ solveFor: 'n', l: 1e-12 });
     expect(b.ok).toBe(false);
-    expect(b.error).toMatch(/below one turn/);
+    expect(b.error).toBe('The inductance (1 pH) is less than one turn gives (90.38 nH).');
     const c = run({ solveFor: 'l', n: 40 });
     expect(c.ok).toBe(false);
-    expect(c.error).toMatch(/do not fit/);
+    expect(c.error).toBe('40 turns of this track (500 µm wide, 300 µm apart) do not fit in the outer diameter (25 mm).');
+  });
+  it('regression: a 1 m, 200-turn coil (inside every field limit) analyses to 25.2 mH instead of "more than the 10 mH this page accepts"', () => {
+    const r = run({ solveFor: 'l', dout: 1, n: 200, w: 1e-3, s: 1e-3 });
+    expect(r.ok, r.error).toBe(true);
+    expect(r.results.find((x) => x.key === 'l')?.value).toBeCloseTo(25.21e-3, 4);
+  });
+  it('every failure path gives the §5b short message and a Notes explanation', () => {
+    const cases: [Partial<SpiralState>, string][] = [
+      [{ shape: 'x' as any }, 'Unknown shape "x".'],
+      [{ w: 0 }, 'Track width must be more than 0.'],
+      [{ s: 0 }, 'Track spacing must be more than 0.'],
+      [{ t: 0 }, 'Copper thickness must be more than 0.'],
+      [{ f: 0 }, 'Frequency for Q must be more than 0.'],
+      [{ f: NaN }, 'Frequency for Q is not a number.'],
+      [{ solveFor: 'l', n: 0.5 }, 'Turns (0.5) must be at least 1.'],
+      [{ solveFor: 'l', dout: 0 }, 'Outer diameter must be more than 0.'],
+      [{ solveFor: 'n', l: 0 }, 'Inductance must be more than 0.'],
+      [{ solveFor: 'n', w: 0.05 }, 'Not even one turn of this track (50 mm) fits in the outer diameter (25 mm).'],
+      [{ solveFor: 'dout', w: 1 }, 'No outer diameter up to 1 m fits 6 turns of this track.'],
+      [{ solveFor: 'dout', l: 0.01 }, 'The inductance (10 mH) needs an outer diameter above 1 m, the largest this page accepts.'],
+      [{ solveFor: 'dout', n: 200 }, 'The inductance (1.5 µH) is less than 200 turns of this track can give (5.289 mH).'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length, r.error).toBeGreaterThan(0);
+    }
   });
 });
 
@@ -185,7 +213,7 @@ describe('planar spiral — fuzz (400 random states through runCompute)', () => 
       expect(again.ok, again.error).toBe(true);
       expect(res(again, 'l') / res(r, 'l')).toBeCloseTo(1, 7);
     }
-    expect(ok).toBeGreaterThan(150);
+    expect(ok).toBeGreaterThan(120); // 0.1.1: the inductance field reaches 1 H, so more random targets are out of reach
   });
 });
 

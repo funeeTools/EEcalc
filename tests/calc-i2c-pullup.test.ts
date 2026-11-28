@@ -92,7 +92,27 @@ describe('I²C pull-up — edge cases', () => {
   it('Rp(min) > Rp(max): no solution, with the capacitance the supply allows', () => {
     const r = run({ mode: 'fm', vdd: 5, cb: 380e-12 });
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/No pull-up meets/);
+    expect(r.error).toMatch(/^No pull-up resistor meets .+ with this bus capacitance \(380 pF\)\.$/);
+    expect(r.errorDetail?.join(' ')).toMatch(/can carry at most/);
+  });
+  it('input checks have a short message and an explanation', () => {
+    const cases: [Partial<I2cState>, string][] = [
+      [{ vdd: 0 }, 'Pull-up supply must be more than 0.'],
+      [{ rTol: 60 }, 'Resistor tolerance (60 %) must be from 0 % to less than 50 %.'],
+      [{ margin: 100 }, 'Rise-time margin (100 %) must be from 0 % to less than 100 %.'],
+      [{ mode: 'sm', sink: 'fm6' }, 'The 6 mA at 0.6 V sink condition is only defined for Fast-mode.'],
+      [{ nDev: 2.5 }, 'Devices on the bus must be a whole number of 1 or more (not 2.5).'],
+      [{ sink: 'custom', iol: 0 }, 'Sink current must be more than 0.'],
+      [{ sink: 'custom', vol: 5 }, 'Low-level output (5 V) must be from 0 V to below the pull-up supply (3.46 V).'],
+      [{ cb: 0 }, 'Bus capacitance must be more than 0.'],
+      [{ solveFor: 'tr', rp: 0 }, 'Pull-up resistor must be more than 0.'],
+      [{ vdd: NaN }, 'Pull-up supply is not a number.'],
+    ];
+    for (const [p, msg] of cases) {
+      const r = run(p);
+      expect(r.error).toBe(msg);
+      expect(r.errorDetail?.length).toBeGreaterThan(0);
+    }
   });
   it('custom sink values and Cb above the spec limit', () => {
     const r = run({ sink: 'custom', vol: 0.4, iol: 6e-3, cb: 450e-12, mode: 'sm' });
@@ -148,7 +168,7 @@ describe('I²C pull-up — review fixes', () => {
   it('Fast-mode 6 mA at 0.6 V sink makes a 400 pF bus possible (Table 10 note [4])', () => {
     const spec = run({ mode: 'fm', vdd: 3.3, vddTol: 5, cb: 400e-12, solveFor: 'rp' });
     expect(spec.ok).toBe(false);
-    expect(spec.error).toMatch(/6 mA at 0\.6 V/);
+    expect(spec.errorDetail?.join(' ')).toMatch(/6 mA at 0\.6 V/);
     const r = run({ mode: 'fm', vdd: 3.3, vddTol: 5, cb: 400e-12, solveFor: 'rp', sink: 'fm6', eseries: 'E24', rTol: 1 });
     expect(r.ok).toBe(true);
     expect(res(r, 'rpMin')).toBeCloseTo((3.465 - 0.6) / 6e-3, 9);
@@ -159,10 +179,10 @@ describe('I²C pull-up — review fixes', () => {
   it('fail message does not suggest Fm+ drivers when already Fm+ or at VDD ≤ 2 V', () => {
     const r = run({ mode: 'fmp', vdd: 1.8, vddTol: 5, cb: 300e-12 });
     expect(r.ok).toBe(false);
-    expect(r.error).not.toMatch(/Fm\+ \(20 mA\)/);
+    expect(r.errorDetail?.join(' ')).not.toMatch(/Fm\+ \(20 mA\)/);
     const s = run({ mode: 'fm', vdd: 1.8, vddTol: 5, cb: 500e-12 });
     expect(s.ok).toBe(false);
-    expect(s.error).not.toMatch(/Fm\+ \(20 mA\)/);
+    expect(s.errorDetail?.join(' ')).not.toMatch(/Fm\+ \(20 mA\)/);
   });
   it('a large margin alone is not reported as a narrow spec window', () => {
     const r = run({ mode: 'fm', vdd: 3.3, cb: 100e-12, margin: 90 });

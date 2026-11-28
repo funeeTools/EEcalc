@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/edge-coupled-internal-asymmetric` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-stripline-diff-asym.test.ts` (also uses `dual-stripline/scale.ts`)
+**Id:** `pcb/edge-coupled-internal-asymmetric` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-stripline-diff-asym.test.ts` (also uses `dual-stripline/scale.ts`)
 
 ## Purpose and scope
 Differential and common-mode impedance of an edge-coupled pair on one layer, off-centre between two planes (H₁ below, H₂ above, homogeneous εr). Solves for Zdiff (analysis), W, S, H₁ or H₂. Results: Zcm, Z₀ₒ, Z₀ₑ, k_b, single-trace Z₀, the centred and plain image-method values for comparison, b_eq, each with the accuracy band for its geometry. Graphs vs W, vs S (shows Cohn's step at S = 5T) and vs pair position.
@@ -37,7 +37,9 @@ Not covered: the centred pair (`stripline-diff`), microstrip pairs, broadside pa
 - Warning at ratio > 5.5 said "up to 4 %" while the bands show about 11 % at ratio ≤ 5 → threshold 5, real figures quoted.
 - Cut pair (W = 2 mm, S = 1 mm): S clamped to 200 px left about 67 px for the W label, so `cutW` arrows collapsed into 2 px heads pointing inward, the left one at x = 19 < board edge 20; dashed field arrows crossed W and εr labels; S clamp broke one-scale without a hint → fixed (see above).
 - At H₁ = 0.6 mm, H₂ = 0.1 mm the downward field arrow started against the W/S labels → starts clear of an S label stacked next to W.
+- 2026-11-28 (error-format pass): solve S with W = 100 km (W far beyond 100 × the dielectric) threw "brent: root not bracketed" → W/S checked against the model range before solving.
 - Harness: round trip of S in the "IN MODEL STEP" state returns the model value, not the target; round trip of S ≫ b (Zdiff flat at 2·Z₀) returns the first S that reaches it. Both expected and documented in def.ts.
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-25, reviewed 2026-11-25 (bands held on 239 of 240; warning text, cut-pair drawing), fixed 2026-11-25.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: solving S with an out-of-model trace width threw "brent: root not bracketed".

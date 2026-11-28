@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/dual-stripline` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `scale.ts` (one-scale layout), `tests/calc-dual-stripline.test.ts`
+**Id:** `pcb/dual-stripline` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `scale.ts` (one-scale layout), `tests/calc-dual-stripline.test.ts`
 
 ## Purpose and scope
 Two signal layers between one pair of planes (stack: plane · H₁ · trace 1 · D · trace 2 · H₂ · plane), routed at right angles. Gives Z₀ of a trace on each layer (Z₀₁, Z₀₂), delay, return-current split, f_PP, and the Zₒ / Zₑ / Zdiff / k_b that a **parallel** run on the two layers would have. Solve options: analysis, both widths (each for its own layer's target), H₁ for Z₀₁, H₂ for Z₀₂, εr for Z₀₁. Graphs: Z₀ of both layers vs W; Z₀ and k_b vs D.
@@ -43,3 +43,4 @@ Not covered: a full broadside pair design (`broadside-coupled`), edge-coupled pa
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-25, reviewed 2026-11-25 (composition, warning threshold, cut-pair arrows), fixed 2026-11-25.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation; shared text in `controlled-impedance/errors.ts`); thick copper fails with the same explanation before and after a solve.

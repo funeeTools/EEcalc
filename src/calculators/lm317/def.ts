@@ -1,7 +1,7 @@
 /** LM317 / LM337 resistors — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport, type ErrorDetailItem } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { bracketE } from '@/core/eseries';
 import { si } from '@/core/units';
@@ -107,18 +107,18 @@ const fields: FieldSpec[] = [
       },
       { kind: 'number', key: 'vout', symbol: 'V_out', label: 'Output voltage', unit: 'V', solvable: true, min: 0, max: 1e9, help: 'Output magnitude (OUT to GND). The LM317 can be set from 1.25 V to 37 V; the LM337 from −1.25 V to −37 V.' },
       { kind: 'number', key: 'r1', symbol: 'R₁', label: 'OUT → ADJ resistor', units: U_R, unitKey: 'r1Unit', solvable: true, min: 1, max: 1e6, help: 'Sets the divider current V_REF/R₁. TI uses 240 Ω (LM317, 5.2 mA) or 120 Ω (LM337, 10.4 mA); 120 Ω meets the 10 mA guaranteed minimum load by itself.' },
-      { kind: 'number', key: 'r2', symbol: 'R₂', label: 'ADJ → GND resistor', units: U_R, unitKey: 'r2Unit', solvable: true, min: 0, max: 1e8, help: 'Sets the output: V_out = V_REF(1 + R₂/R₁) + I_ADJ·R₂. R₂ = 0 gives V_out = V_REF.' },
+      { kind: 'number', key: 'r2', symbol: 'R₂', label: 'ADJ → GND resistor', units: U_R, unitKey: 'r2Unit', solvable: true, min: 0, max: 1e8, limitNote: 'A resistor cannot be negative; 0 Ω gives the lowest output, the reference voltage itself.', help: 'Sets the output: V_out = V_REF(1 + R₂/R₁) + I_ADJ·R₂. R₂ = 0 gives V_out = V_REF.' },
       { kind: 'number', key: 'vref', symbol: 'V_REF', label: 'Reference voltage', unit: 'V', min: 0.5, max: 5, help: 'Voltage held between OUT and ADJ: 1.25 V typical for both parts (1.2–1.3 V over line, load and temperature).' },
-      { kind: 'number', key: 'iadj', symbol: 'I_ADJ', label: 'ADJ pin current', unit: 'A', min: 0, max: 1e-3, help: 'Current out of the ADJ pin, through R₂: 50 µA typical (LM317), 65 µA (LM337). It raises the output by I_ADJ·R₂.' },
+      { kind: 'number', key: 'iadj', symbol: 'I_ADJ', label: 'ADJ pin current', unit: 'A', min: 0, max: 1e-3, limitNote: 'Voltages and currents are entered as sizes, without a sign; for the LM337 the page shows the minus signs itself.', help: 'Current out of the ADJ pin, through R₂: 50 µA typical (LM317), 65 µA (LM337). It raises the output by I_ADJ·R₂.' },
     ],
   },
   {
     kind: 'section',
     title: 'Operating point',
     fields: [
-      { kind: 'number', key: 'vin', symbol: 'V_in', label: 'Input voltage (min)', unit: 'V', min: 0, max: 1000, help: 'Lowest input magnitude (ripple valley, low line): the headroom check uses it. The dissipation also uses it; for the thermal worst case enter the highest input on the LDO thermal page.' },
-      { kind: 'number', key: 'iload', symbol: 'I_L', label: 'Load current', unit: 'A', min: 0, max: 100, help: 'Current drawn by the load at full load (not counting the R₁/R₂ divider).' },
-      { kind: 'number', key: 'ilmin', symbol: 'I_L,min', label: 'Minimum load current', unit: 'A', min: 0, max: 100, help: 'Smallest current the load ever draws (0 if it can be unplugged or switched off). With the divider current it must meet the regulator’s minimum load.' },
+      { kind: 'number', key: 'vin', symbol: 'V_in', label: 'Input voltage (min)', unit: 'V', min: 0, max: 1000, limitNote: 'Voltages and currents are entered as sizes, without a sign; for the LM337 the page shows the minus signs itself.', help: 'Lowest input magnitude (ripple valley, low line): the headroom check uses it. The dissipation also uses it; for the thermal worst case enter the highest input on the LDO thermal page.' },
+      { kind: 'number', key: 'iload', symbol: 'I_L', label: 'Load current', unit: 'A', min: 0, max: 100, limitNote: 'Voltages and currents are entered as sizes, without a sign; for the LM337 the page shows the minus signs itself.', help: 'Current drawn by the load at full load (not counting the R₁/R₂ divider).' },
+      { kind: 'number', key: 'ilmin', symbol: 'I_L,min', label: 'Minimum load current', unit: 'A', min: 0, max: 100, limitNote: 'Voltages and currents are entered as sizes, without a sign; for the LM337 the page shows the minus signs itself.', help: 'Smallest current the load ever draws (0 if it can be unplugged or switched off). With the divider current it must meet the regulator’s minimum load.' },
     ],
   },
   {
@@ -136,7 +136,7 @@ const fields: FieldSpec[] = [
     note: 'Filled by the regulator preset; values over the full temperature range.',
     fields: [
       { kind: 'number', key: 'vrefTol', symbol: 'ΔV_REF', label: 'V_REF tolerance', suffix: '%', min: 0, max: 20, help: '±4 % covers the 1.2–1.3 V data-sheet range of both parts (3 V ≤ Vin − Vout ≤ 40 V, 10 mA to 1.5 A).' },
-      { kind: 'number', key: 'iadjMax', symbol: 'I_ADJ,max', label: 'ADJ current max', unit: 'A', min: 0, max: 1e-3, help: '100 µA maximum for both parts. The data sheets give no minimum, so the worst case uses 0 … I_ADJ,max.' },
+      { kind: 'number', key: 'iadjMax', symbol: 'I_ADJ,max', label: 'ADJ current max', unit: 'A', min: 0, max: 1e-3, limitNote: 'Voltages and currents are entered as sizes, without a sign; for the LM337 the page shows the minus signs itself.', help: '100 µA maximum for both parts. The data sheets give no minimum, so the worst case uses 0 … I_ADJ,max.' },
       { kind: 'number', key: 'imin', symbol: 'I_min', label: 'Minimum load', unit: 'A', min: 0, max: 1, help: 'Minimum output current to stay in regulation: 10 mA maximum (3.5 mA typical LM317, 2.5 mA LM337) at 40 V differential; less at lower differential.' },
       { kind: 'number', key: 'vdo', symbol: 'V_DO', label: 'Headroom (dropout)', unit: 'V', min: 0, max: 20, help: 'Input–output difference needed to regulate. TI specifies the LM317/LM337 from 3 V and says it “requires up to 3 V headroom”; typical dropout is lower at light load and high temperature.' },
       { kind: 'number', key: 'vdiffMax', symbol: 'ΔV_max', label: 'Max Vin − Vout', unit: 'V', min: 1, max: 1000, help: 'Absolute-maximum input–output differential: 40 V for both parts.' },
@@ -153,14 +153,23 @@ const fI = (i: number) => si(i, 'A', 3);
 const fP = (p: number) => si(p, 'W', 3);
 const pct = (x: number, d = 2) => `${x >= 0 ? '+' : '−'}${Math.abs(x * 100).toFixed(d)} %`;
 
-function fail(msg: string, s: Lm317State): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
+/** No answer for these (valid) inputs: short message + Notes explanation (style guide §5b). */
+function fail(msg: string, detail: ErrorDetailItem[], s: Lm317State): CalcReport {
+  return failReport(ID, msg, detail, { solveFor: s.solveFor });
 }
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 5, 240 or 50u.`]);
   return v;
 }
+
+/** Field labels (style guide §5b: messages name inputs, not symbols). */
+const NAME: Record<string, string> = {
+  vout: 'Output voltage', r1: 'OUT → ADJ resistor', r2: 'ADJ → GND resistor', vref: 'Reference voltage', iadj: 'ADJ pin current', vin: 'Input voltage (min)', iload: 'Load current', ilmin: 'Minimum load current',
+  tol: 'Resistor tolerance', vrefTol: 'V_REF tolerance', iadjMax: 'ADJ current max', imin: 'Minimum load', vdo: 'Headroom (dropout)', vdiffMax: 'Max Vin − Vout', imax: 'Rated output current',
+};
+const SETS = 'The regulator holds its reference voltage between OUT and ADJ, so a fixed current V_REF/R₁ flows through the OUT → ADJ resistor and on through the ADJ → GND resistor, joined there by the small ADJ pin current. The output is the reference plus the drop across the ADJ → GND resistor:';
+const VOUT_EQ = { eq: 'V_out = V_REF × (1 + R₂/R₁) + I_ADJ × R₂' };
 
 export function compute(st: Lm317State): CalcReport {
   try {
@@ -172,18 +181,20 @@ export function compute(st: Lm317State): CalcReport {
 
 function run(st: Lm317State): CalcReport {
   const s: Lm317State = { ...st };
-  for (const k of ['vref', 'iadj', 'vin', 'iload', 'ilmin', 'tol', 'vrefTol', 'iadjMax', 'imin', 'vdo', 'vdiffMax', 'imax'] as const) finite(k, s[k]);
-  if (!(s.vref > 0)) throw new Error('V_REF must be > 0.');
-  if (s.iadj < 0 || s.iadjMax < 0 || s.iload < 0 || s.ilmin < 0 || s.vin < 0) throw new Error('Currents and the input voltage are magnitudes (≥ 0).');
-  if (s.tol < 0 || s.tol >= 100 || s.vrefTol < 0 || s.vrefTol >= 100) throw new Error('Tolerances must be between 0 and 100 %.');
+  for (const k of ['vref', 'iadj', 'vin', 'iload', 'ilmin', 'tol', 'vrefTol', 'iadjMax', 'imin', 'vdo', 'vdiffMax', 'imax'] as const) finite(NAME[k], s[k]);
+  if (!(s.vref > 0)) throw new InputError('Reference voltage must be more than 0.', ['The reference voltage is what the regulator holds between OUT and ADJ: 1.25 V for the LM317 and LM337. Enter its size; for a negative regulator the page applies the sign.']);
+  for (const k of ['iadj', 'iadjMax', 'iload', 'ilmin', 'vin'] as const)
+    if (s[k] < 0) throw new InputError(`${NAME[k]} cannot be negative.`, ['Voltages and currents are entered as sizes, without a sign. For the LM337 (a negative regulator) the page shows the minus signs itself.']);
+  for (const k of ['tol', 'vrefTol'] as const)
+    if (s[k] < 0 || s[k] >= 100) throw new InputError(`${NAME[k]} (${s[k]} %) must be at least 0 % and below 100 %.`, ['A tolerance is how far a part may be from its nominal value: 1 % for resistors and 4 % for the LM317 reference are typical. 100 % would allow a value of 0.']);
   const sgn = isNeg(s) ? -1 : 1;
   const fV = (v: number, d = 4) => si(sgn * v, 'V', d);
-  const need = (k: Lm317Solve) => (s.solveFor === k ? 0 : finite(LABEL[k], s[k]));
+  const need = (k: Lm317Solve) => (s.solveFor === k ? 0 : finite(NAME[k], s[k]));
   const vout = need('vout');
   const r1 = need('r1');
   const r2 = need('r2');
-  if (s.solveFor !== 'r1' && !(r1 > 0)) throw new Error('R₁ must be > 0.');
-  if (s.solveFor !== 'r2' && !(r2 >= 0)) throw new Error('R₂ must be ≥ 0.');
+  if (s.solveFor !== 'r1' && !(r1 > 0)) throw new InputError('OUT → ADJ resistor must be more than 0.', ['The OUT → ADJ resistor sets the current through the divider, V_REF/R₁. With 0 Ω the reference would be shorted. 120 Ω or 240 Ω are the usual values.']);
+  if (s.solveFor !== 'r2' && !(r2 >= 0)) throw new InputError('ADJ → GND resistor cannot be negative.', ['The ADJ → GND resistor is a real resistor, 0 Ω or more. 0 Ω gives the lowest output, the reference voltage itself.']);
 
   // ── solve: closed-form inverses of the single forward equation vOut(), so a solved value round-trips exactly.
   // Mode-switch harness: the remaining medium flags are "error-after-edit" from typed numbers that make the
@@ -194,22 +205,63 @@ function run(st: Lm317State): CalcReport {
       s.vout = vOut(s.vref, s.iadj, r1, r2);
       break;
     case 'r2': {
-      if (!(vout >= s.vref)) return fail(`The output cannot be below V_REF = ${fV(s.vref, 3)} (that is R₂ = 0). Raise the target V_out.`, s);
+      if (!(vout >= s.vref))
+        return fail(`Output voltage (${fV(vout)}) cannot be below the reference voltage (${fV(s.vref, 3)}).`, [
+          SETS,
+          VOUT_EQ,
+          `With the ADJ → GND resistor at 0 Ω the output is the reference voltage itself, ${fV(s.vref, 3)}; any larger resistor only raises it. So ${fV(vout)} is out of reach.`,
+          `To fix it, ask for ${fV(s.vref, 3)} or more. For a lower voltage use a regulator with a lower reference (0.6–0.8 V adjustable LDOs exist).`,
+        ], s);
       const x = r2For(vout, s.vref, s.iadj, r1);
-      if (x > 1e8) return fail(`This needs R₂ = ${fR(x, 3)}, above the 100 MΩ the page accepts. Lower R₁ or V_out.`, s);
+      if (x > 1e8)
+        return fail(`The ADJ → GND resistor would have to be ${fR(x, 3)}, more than the largest value this page accepts (100 MΩ).`, [
+          SETS,
+          VOUT_EQ,
+          `With an OUT → ADJ resistor of ${fR(r1, 3)} the current down the divider is only ${si(s.vref / r1 + s.iadj, 'A', 3)}, so it takes ${fR(x, 3)} to drop ${fV(vout - s.vref, 3)}. The regulator also needs about 10 mA of load to stay in regulation, which the divider normally supplies.`,
+          `To fix it, use an OUT → ADJ resistor of 100–250 Ω (with 120 Ω the ADJ → GND resistor would be ${fR(r2For(vout, s.vref, s.iadj, 120), 3)}), or check the output voltage.`,
+        ], s);
       s.r2 = x;
       break;
     }
     case 'r1': {
-      if (!(vout > s.vref)) return fail(`With a finite R₁ the output is above V_REF = ${fV(s.vref, 3)}. Raise the target V_out.`, s);
+      if (!(vout > s.vref))
+        return fail(`Output voltage (${fV(vout)}) must be more than the reference voltage (${fV(s.vref, 3)}) when solving for the OUT → ADJ resistor.`, [
+          SETS,
+          VOUT_EQ,
+          vout === s.vref
+            ? 'An output equal to the reference needs a 0 Ω ADJ → GND resistor, and then any OUT → ADJ resistor gives it: there is nothing to solve.'
+            : `Any real resistors put the output above the reference voltage, so ${fV(vout)} is out of reach.`,
+          `To fix it, ask for more than ${fV(s.vref, 3)}, or solve for the ADJ → GND resistor instead.`,
+        ], s);
       const x = r1For(vout, s.vref, s.iadj, r2);
-      if (!(x > 0)) return fail(`I_ADJ·R₂ = ${fV(s.iadj * r2, 3)} alone already lifts the output to ${fV(s.vref + s.iadj * r2, 3)} or more: lower R₂ (or raise V_out).`, s);
-      if (x < 1 || x > 1e6) return fail(`This needs R₁ = ${fR(x, 3)}, outside 1 Ω … 1 MΩ. Change R₂ so R₁ lands near 100–250 Ω.`, s);
+      if (r2 === 0)
+        return fail(`With a 0 Ω ADJ → GND resistor the output is the reference voltage (${fV(s.vref, 3)}) whatever the OUT → ADJ resistor.`, [
+          SETS,
+          VOUT_EQ,
+          `With R₂ = 0 Ω the ADJ pin sits at ground, so the output is just the reference voltage and the OUT → ADJ resistor only sets the current. No value of it gives ${fV(vout)}.`,
+          `To fix it, enter the ADJ → GND resistor (with 240 Ω on top, ${fR(r2For(vout, s.vref, s.iadj, 240), 3)} gives ${fV(vout)}), or solve for the ADJ → GND resistor instead.`,
+        ], s);
+      if (!(x > 0))
+        return fail(`The ADJ → GND resistor (${fR(r2, 3)}) is too large for this output voltage: the ADJ pin current alone lifts the output to ${fV(s.vref + s.iadj * r2, 3)}.`, [
+          SETS,
+          VOUT_EQ,
+          `Even with no current from the OUT → ADJ resistor, the ADJ pin current (${si(s.iadj, 'A', 3)}) through ${fR(r2, 3)} adds ${fV(s.iadj * r2, 3)} to the reference, which is already at or above the ${fV(vout)} you asked for.`,
+          `To fix it, use an ADJ → GND resistor well below ${fR((vout - s.vref) / s.iadj, 3)}, or raise the output voltage.`,
+        ], s);
+      if (x < 1 || x > 1e6)
+        return fail(`The OUT → ADJ resistor would have to be ${fR(x, 3)}, ${x < 1 ? 'less than the smallest' : 'more than the largest'} value this page accepts (${x < 1 ? '1 Ω' : '1 MΩ'}).`, [
+          SETS,
+          { eq: `R₁ = V_REF × R₂ / (V_out − V_REF − I_ADJ × R₂) = ${fR(x, 3)}` },
+          x < 1
+            ? `An OUT → ADJ resistor that small would draw ${si(s.vref / x, 'A', 3)} from the output just for the divider.`
+            : 'An OUT → ADJ resistor that large lets the ADJ pin current, which varies from part to part, set the output, and it no longer supplies the regulator’s minimum load.',
+          `To fix it, change the ADJ → GND resistor so the OUT → ADJ resistor lands at 100–250 Ω (with 120 Ω the ADJ → GND resistor would be ${fR(r2For(vout, s.vref, s.iadj, 120), 3)}).`,
+        ], s);
       s.r1 = x;
       break;
     }
     default:
-      throw new Error(`Unknown solve-for key "${String(s.solveFor)}".`);
+      throw new InputError(`Unknown solve-for choice "${String(s.solveFor)}".`, ['Click ◎ beside the output voltage or one of the two resistors to choose what to solve for.']);
   }
 
   const tol = s.tol / 100;
@@ -407,7 +459,7 @@ function graphs(s: Lm317State, vout: number, vinNeed: number, tol: number, vt: n
 
 export const def: CalcDef<Lm317State> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'V_out = V_REF(1 + R₂/R₁) + I_ADJ·R₂ with exact closed-form inverses for R₁ and R₂ (TI LM317 data sheet SLVS044Z eq. 1–2; LM337 SLVS047L for the negative part); worst case from V_REF, I_ADJ and resistor limits; headroom, minimum-load and dissipation checks against the data-sheet limits; IEC 60063 E-series pair search.',
   fields,

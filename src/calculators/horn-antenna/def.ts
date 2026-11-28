@@ -1,7 +1,7 @@
 /** Horn antenna (pyramidal / sectoral) — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport, type ErrorDetailItem } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_FREQ, U_LEN, withDefault } from '@/core/unitsets';
@@ -178,19 +178,23 @@ export function setFeed(s: HornState, wr: string): void {
 const fLen = (v: number, d = 4) => si(v, 'm', d);
 const fDeg = (r: number | null) => (r == null ? '> 180°' : `${(r * DEG).toFixed(1)}°`);
 const dB = (x: number) => 10 * Math.log10(x);
+/** A gain for messages: up to 4 significant digits, typographic minus. */
+const fG = (g: number) => `${+g.toPrecision(4)} dBi`.replace('-', '−');
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 10G, 22.86m or 150m.`]);
   return v;
 }
 
-function fail(s: HornState, msg: string, keys: string[]): CalcReport {
-  const r: CalcReport = { ...emptyReport(ID), solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
-  r.warnings.push(msg);
-  const label: Record<string, string> = { a1: 'Aperture width (H)', b1: 'Aperture height (E)', len: 'Axial flare length' };
-  for (const k of keys) r.results.push({ key: k, label: label[k] ?? k, value: null, display: '—', primary: true, solved: true });
-  return r;
+/** No answer for valid inputs (style guide §5b). The solved boxes keep their last value. */
+function fail(s: HornState, msg: string, detail: ErrorDetailItem[]): CalcReport {
+  return failReport(ID, msg, detail, { solveFor: s.solveFor });
 }
+
+const positive = (name: string, why: string) => new InputError(`${name} must be more than 0.`, [why]);
+const FLARES = 'A horn is a waveguide whose walls flare out to a larger mouth, the aperture. The aperture is where the horn ends, so in each flared plane it must be larger than the feed guide it grows from.';
+const APERTURE_GAIN = 'A horn\'s gain is set mainly by the area of its mouth measured in wavelengths. A long flare keeps the wave front nearly flat across the mouth; a short one makes it curved (phase error), which costs gain:';
+const APERTURE_EQ = { eq: 'G ≈ ε_ap × 4π a₁ b₁ / λ²,  ε_ap ≤ 0.81' };
 
 export function compute(st: HornState): CalcReport {
   try {
@@ -220,9 +224,14 @@ function geometryOf(s: HornState, lambda: number): HornGeom & { L: number | null
 
 function run(st: HornState): CalcReport {
   const s: HornState = { ...st };
-  if (!['gain', 'design', 'len'].includes(s.solveFor)) throw new Error(`Unknown solve-for key "${String(s.solveFor)}".`);
-  if (!['pyramidal', 'e-sectoral', 'h-sectoral'].includes(s.type)) throw new Error(`Unknown horn type "${String(s.type)}".`);
-  for (const [k, name] of [['f', 'Frequency'], ['a', 'Feed width a'], ['b', 'Feed height b']] as const) if (!(finite(name, s[k]) > 0)) throw new Error(`${name} must be > 0.`);
+  if (!['gain', 'design', 'len'].includes(s.solveFor)) throw new InputError(`Unknown solve-for choice "${String(s.solveFor)}".`, ['Click ◎ beside the gain (analysis), an aperture side (optimum design) or the flare length to choose what to solve for.']);
+  if (!['pyramidal', 'e-sectoral', 'h-sectoral'].includes(s.type)) throw new InputError(`Unknown horn type "${String(s.type)}".`, ['Choose pyramidal, E-plane sectoral or H-plane sectoral in the Horn type list.']);
+  const WHY: Record<'f' | 'a' | 'b', string> = {
+    f: 'The frequency sets the wavelength, and a horn\'s gain depends on its size in wavelengths. At 0 Hz there is no wave to radiate.',
+    a: 'The feed is the rectangular waveguide the horn grows from; its broad-wall width a sets the TE₁₀ cutoff frequency. WR-90 is 22.86 mm wide.',
+    b: 'The feed is the rectangular waveguide the horn grows from; b is its narrow-wall height. WR-90 is 10.16 mm high.',
+  };
+  for (const [k, name] of [['f', 'Frequency'], ['a', 'Feed width'], ['b', 'Feed height']] as const) if (!(finite(name, s[k]) > 0)) throw positive(name, WHY[k]);
   const lambda = C0 / s.f;
   const { a, b, type } = s;
   const solveDesign = s.solveFor === 'design';
@@ -231,19 +240,25 @@ function run(st: HornState): CalcReport {
     finite('Target gain', s.gain); // any value: too low or too high a target gets a specific "no solution" message
   }
   if (!solveDesign) {
-    if (type !== 'e-sectoral' && !(finite('Aperture width a₁', s.a1) > 0)) throw new Error('Aperture width a₁ must be > 0.');
-    if (type !== 'h-sectoral' && !(finite('Aperture height b₁', s.b1) > 0)) throw new Error('Aperture height b₁ must be > 0.');
-    if (type !== 'e-sectoral' && s.a1 < a) throw new Error(`The aperture width a₁ (${fLen(s.a1)}) must be at least the feed width a (${fLen(a)}).`);
-    if (type !== 'h-sectoral' && s.b1 < b) throw new Error(`The aperture height b₁ (${fLen(s.b1)}) must be at least the feed height b (${fLen(b)}).`);
-    if (type === 'pyramidal' && s.a1 <= a && s.b1 <= b) throw new Error('The aperture equals the feed: this is an open-ended waveguide, not a horn. Make a₁ > a or b₁ > b.');
-    if (type === 'e-sectoral' && !(s.b1 > b)) throw new Error('An E-plane sectoral horn needs b₁ > b.');
-    if (type === 'h-sectoral' && !(s.a1 > a)) throw new Error('An H-plane sectoral horn needs a₁ > a.');
+    if (type !== 'e-sectoral' && !(finite('Aperture width', s.a1) > 0)) throw positive('Aperture width', FLARES);
+    if (type !== 'h-sectoral' && !(finite('Aperture height', s.b1) > 0)) throw positive('Aperture height', FLARES);
+    const smaller = (what: string, ap: number, feed: number) =>
+      new InputError(`The aperture ${what} (${fLen(ap)}) must be at least the feed ${what} (${fLen(feed)}).`, [FLARES, `To fix it, make the aperture ${what} ${fLen(feed)} or more, or choose a smaller feed guide. Check the units too: mm, not m.`]);
+    if (type !== 'e-sectoral' && s.a1 < a) throw smaller('width', s.a1, a);
+    if (type !== 'h-sectoral' && s.b1 < b) throw smaller('height', s.b1, b);
+    if (type === 'pyramidal' && s.a1 <= a && s.b1 <= b)
+      throw new InputError(`The aperture is the same size as the feed (${fLen(a)} × ${fLen(b)}), so there is no horn.`, ['With no flare this is an open-ended waveguide, which radiates a broad beam of about 5–7 dBi, and the horn formulas do not apply.', `To fix it, make the aperture width larger than ${fLen(a)} or the aperture height larger than ${fLen(b)}.`]);
+    const sectoral = (plane: 'E' | 'H', what: string, feed: number) =>
+      new InputError(`An ${plane}-plane sectoral horn needs an aperture ${what} larger than the feed ${what} (${fLen(feed)}).`, [`An ${plane}-plane sectoral horn flares in one plane only, so its aperture ${what} is the only dimension that grows. With it equal to the feed there is no flare at all, just an open-ended waveguide.`, `To fix it, make the aperture ${what} larger than ${fLen(feed)}.`]);
+    if (type === 'e-sectoral' && !(s.b1 > b)) throw sectoral('E', 'height', b);
+    if (type === 'h-sectoral' && !(s.a1 > a)) throw sectoral('H', 'width', a);
   }
   if (!solveDesign && !solveLen) {
     if (s.lenMode === 'rho') {
-      if (type !== 'h-sectoral' && !(finite('ρ₁', s.rho1) > 0)) throw new Error('ρ₁ must be > 0.');
-      if (type !== 'e-sectoral' && !(finite('ρ₂', s.rho2) > 0)) throw new Error('ρ₂ must be > 0.');
-    } else if (!(finite('Length L', s.len) > 0)) throw new Error('Axial length L must be > 0.');
+      const APEX = 'The apex distance is measured along the axis from the point where the flared walls would meet to the aperture. It is always longer than the flare itself, so it must be more than 0.';
+      if (type !== 'h-sectoral' && !(finite('E-plane apex distance', s.rho1) > 0)) throw positive('E-plane apex distance', APEX);
+      if (type !== 'e-sectoral' && !(finite('H-plane apex distance', s.rho2) > 0)) throw positive('H-plane apex distance', APEX);
+    } else if (!(finite('Flare length', s.len) > 0)) throw positive('Flare length', 'The flare length runs along the axis from the end of the feed guide to the aperture. A horn with no length would jump from the feed to the aperture in a step, which is not a horn.');
   }
 
   // ── solve
@@ -251,13 +266,33 @@ function run(st: HornState): CalcReport {
   if (solveDesign) {
     const xMax = Math.min(LIM.a1[1], 400 * lambda);
     const res = designOptimum(type, d0, a, b, lambda, xMax);
+    const OPTIMUM = 'An optimum horn is the one that gives the most gain for its length: the flare is chosen so the phase error across the mouth is just right (Balanis §13.4). Its gain rises steadily with its size.';
     if ('error' in res) {
-      const keys = type === 'e-sectoral' ? ['b1', 'len'] : type === 'h-sectoral' ? ['a1', 'len'] : ['a1', 'b1', 'len'];
-      return fail(s, s.gain < dB(res.dMin) ? `An optimum horn on this ${fLen(a, 3)} × ${fLen(b, 3)} feed starts at about ${dB(res.dMin).toFixed(1)} dBi (the bare flare). Ask for more gain, or use a smaller feed / lower frequency.` : `${s.gain} dBi needs an aperture beyond ${fLen(xMax, 3)} (${(xMax / lambda).toFixed(0)} λ). Lower the target or use a reflector antenna.`, keys);
+      if (s.gain < dB(res.dMin))
+        return fail(s, `The target gain (${fG(s.gain)}) is below what the smallest optimum horn on this feed gives (about ${dB(res.dMin).toFixed(1)} dBi).`, [
+          OPTIMUM,
+          `On this ${fLen(a, 3)} × ${fLen(b, 3)} feed at ${si(s.f, 'Hz', 4)} even the smallest optimum horn, barely flared, gives about ${dB(res.dMin).toFixed(1)} dBi, so a lower gain has no optimum design.`,
+          `To fix it, ask for ${dB(res.dMin).toFixed(1)} dBi or more, use a smaller feed (a higher waveguide band) or a lower frequency, or enter a short horn and solve for its gain instead.`,
+        ]);
+      return fail(s, `The target gain (${fG(s.gain)}) needs an aperture wider than this calculator allows (${fLen(xMax, 3)}).`, [
+        APERTURE_GAIN,
+        APERTURE_EQ,
+        `This calculator designs horns with an aperture up to ${fLen(xMax, 3)} (10 m, or 400 wavelengths at most). The largest optimum horn it can build here gives about ${dB(res.dMax).toFixed(1)} dBi.`,
+        'To fix it, lower the target gain; for more gain a designer uses a reflector antenna (a dish) fed by a small horn.',
+      ]);
     }
     const g = res.geom;
-    if (g.a1 > LIM.a1[1] || g.b1 > LIM.a1[1] || g.L > LIM.len[1]) return fail(s, `The optimum horn for ${s.gain} dBi is too large for this page (aperture ${fLen(g.a1, 3)} × ${fLen(g.b1, 3)}, length ${fLen(g.L, 3)}; limits 10 m and 100 m).`, ['a1', 'b1', 'len']);
-    if (g.L < LIM.len[0]) return fail(s, `The optimum horn for ${s.gain} dBi is barely wider than the feed (flare length ${fLen(g.L, 3)}, below 10 µm). Ask for more gain.`, ['a1', 'b1', 'len']);
+    if (g.a1 > LIM.a1[1] || g.b1 > LIM.a1[1] || g.L > LIM.len[1])
+      return fail(s, `The optimum horn for the target gain (${fG(s.gain)}) is too large for this calculator (aperture ${fLen(g.a1, 3)} × ${fLen(g.b1, 3)}, length ${fLen(g.L, 3)}).`, [
+        OPTIMUM,
+        'This calculator accepts apertures up to 10 m and flare lengths up to 100 m. An optimum horn grows much longer than it is wide as the gain rises, because its flare must stay gentle.',
+        'To fix it, lower the target gain or raise the frequency; for very high gain a designer uses a reflector antenna (a dish) fed by a small horn.',
+      ]);
+    if (g.L < LIM.len[0])
+      return fail(s, `The optimum horn for the target gain (${fG(s.gain)}) is barely larger than the feed (flare length ${fLen(g.L, 3)}).`, [
+        OPTIMUM,
+        `A flare shorter than 10 µm is no horn at all: the target is about what the open-ended feed gives by itself. To fix it, ask for more gain.`,
+      ]);
     if (type !== 'e-sectoral') s.a1 = g.a1;
     if (type !== 'h-sectoral') s.b1 = g.b1;
     s.len = g.L;
@@ -269,14 +304,35 @@ function run(st: HornState): CalcReport {
     const lMax = Math.min(LIM.len[1], 2e4 * lambda);
     const res = lengthForDirectivity(type, d0, a1, b1, a, b, lambda, lMax);
     if ('error' in res) {
-      return fail(s, s.gain >= dB(res.dInf) ? `Even an infinitely long horn with this ${fLen(a1, 3)} × ${fLen(b1, 3)} aperture gives only ${dB(res.dInf).toFixed(2)} dBi (no phase error, 81 % taper efficiency). Enlarge the aperture or lower the target.` : `No length between ${fLen(lambda * 1e-3, 2)} and ${fLen(lMax, 3)} gives ${s.gain} dBi with this aperture.`, ['len']);
+      if (s.gain >= dB(res.dInf))
+        return fail(s, `Even an infinitely long horn with this aperture (${fLen(a1, 3)} × ${fLen(b1, 3)}) gives only ${dB(res.dInf).toFixed(2)} dBi, less than the target gain (${fG(s.gain)}).`, [
+          APERTURE_GAIN,
+          APERTURE_EQ,
+          `A longer flare only removes phase error; once it is gone the gain stops rising, at ${dB(res.dInf).toFixed(2)} dBi for this mouth (81 % efficiency, from the way the field tapers across the mouth).`,
+          `To fix it, lower the target gain, or make the aperture about ${(10 ** ((s.gain - dB(res.dInf)) / 10)).toPrecision(3)} times larger in area (plus a little more, since a real length leaves some phase error).`,
+        ]);
+      return fail(s, `No flare length up to ${fLen(lMax, 3)} gives the target gain (${fG(s.gain)}) with this aperture.`, [
+        APERTURE_GAIN,
+        APERTURE_EQ,
+        `Even the shortest flare gives about ${dB(res.dMin).toFixed(2)} dBi with this ${fLen(a1, 3)} × ${fLen(b1, 3)} aperture, and the gain only rises from there as the flare gets longer.`,
+        'To fix it, raise the target gain, or use a smaller aperture.',
+      ]);
     }
     s.len = res.L;
     if (type !== 'h-sectoral') s.rho1 = apexDistance(b1, b, res.L);
     if (type !== 'e-sectoral') s.rho2 = apexDistance(a1, a, res.L);
-    if (res.L < LIM.len[0]) return fail(s, `${s.gain} dBi needs a flare only ${fLen(res.L, 3)} long (below 10 µm): the aperture alone almost gives the target. Lower the aperture or raise the target.`, ['len']);
+    if (res.L < LIM.len[0])
+      return fail(s, `The target gain (${fG(s.gain)}) needs a flare only ${fLen(res.L, 3)} long: this aperture gives it almost with no horn.`, [
+        APERTURE_GAIN,
+        'A flare shorter than 10 µm is a step from the feed to the mouth, not a horn, and the phase-error model does not hold there.',
+        'To fix it, raise the target gain or use a smaller aperture.',
+      ]);
     const rhoMax = Math.max(type !== 'h-sectoral' ? s.rho1 : 0, type !== 'e-sectoral' ? s.rho2 : 0);
-    if (rhoMax > LIM.rho[1]) return fail(s, `The solved length puts the flare apex ${fLen(rhoMax, 3)} away (limit 1000 km): the aperture is barely wider than the feed. Widen the aperture.`, ['len']);
+    if (rhoMax > LIM.rho[1])
+      return fail(s, `The solved flare length puts the point where the walls would meet ${fLen(rhoMax, 3)} away: the aperture is barely wider than the feed.`, [
+        'The apex distance is where the flared walls, extended backwards, would meet. When the aperture is only a hair wider than the feed, the walls are almost parallel and that point is very far away; this calculator stops at 1000 km.',
+        'To fix it, widen the aperture so the horn has a real flare.',
+      ]);
   }
 
   // ── forward (in "rho" mode the solved / designed horn is described by its apex distances)
@@ -488,7 +544,7 @@ function graphs(s: HornState, geo: HornGeom, G: number, hpE: number | null, hpH:
 
 export const def: CalcDef<HornState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Balanis aperture model (Antenna Theory, ch. 13): TE₁₀ amplitude with quadratic phase k(x²/2ρ₂ + y²/2ρ₁) across the mouth, far field via Fresnel integrals with the (1 + cos θ)/2 Huygens factor; directivity 4π|∫E|²/(λ²∫|E|²) = Balanis eq. 13-52; HPBW from the computed patterns; optimum-gain design with s = 1/4, t = 3/8 and p_e = p_h solved exactly for the target gain, plus Balanis’ closed-form procedure (eqs. 13-56 … 13-58) for comparison; Fresnel integrals per Numerical Recipes §6.8.',
   fields,

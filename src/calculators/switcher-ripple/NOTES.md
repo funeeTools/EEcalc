@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `power/switching-regulator-ripple` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-switcher-ripple.test.ts`
+**Id:** `power/switching-regulator-ripple` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `diagram.ts`, `index.ts`, `tests/calc-switcher-ripple.test.ts`
 
 ## Purpose and scope
 Ripple analysis page (distinct from the Buck / Boost design pages): input and output ripple of a buck, boost or
@@ -62,3 +62,4 @@ for a ripple target. Not covered: DCM, losses/duty with drops, transients (→ b
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: buck/boost/buck-boost input and output ripple with C/ESR/ESL parts, exact sum vs
   simple sum vs RSS, DC-bias derating; solve C or ESR for a target.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); the no-solution cases (ESR/ESL floor, no C or ESR, ESR not limiting) are now errors with the old results hidden, instead of a warning beside them; ripple above 1 MV is a NO SOLUTION error instead of a plain exception.

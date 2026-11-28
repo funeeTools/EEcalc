@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `power/three-phase-power` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-three-phase-power.test.ts`
+**Id:** `power/three-phase-power` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-three-phase-power.test.ts`
 
 ## Purpose and scope
 Balanced Y or Δ load: line ↔ phase voltages and currents, P/Q/S from V_L, I_L and PF, per-phase impedance (R, X, L or C equivalent, Y-equivalent of a Δ), kVA ↔ current. Optional unbalanced 4-wire Y: neutral current and sequence components from three current phasors. Not covered: unbalanced Δ loads, unbalanced voltages, harmonic (triplen) neutral current, capacitor correction (→ `power/power-factor`).
@@ -42,3 +42,4 @@ Balanced Y or Δ load: line ↔ phase voltages and currents, P/Q/S from V_L, I_L
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: balanced Y/Δ power, solve I_L/V_L/PF, per-phase Z, 4-wire neutral current.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); the no-solution cases (answer outside the field range, P above S) are now errors with the old results hidden, instead of a warning beside them.

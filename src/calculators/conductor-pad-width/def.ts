@@ -1,6 +1,6 @@
 /** Conductor-to-pad width — calculator definition (inputs, solve-for, report). DOM-free. */
 
-import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, emptyReport, errorReport } from '@/core/calc/types';
+import { type CalcDef, type CalcReport, type ErrorDetailItem, type GraphSpec, InputError, type ResultItem, emptyReport, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_LEN_PCB } from '@/core/unitsets';
@@ -154,17 +154,36 @@ const fields: FieldSpec[] = [
 const f = (m: number) => (m === 0 ? '0' : si(m, 'm', 4));
 const f3 = (m: number) => (m === 0 ? '0' : si(m, 'm', 3));
 const pc = (x: number) => `${x.toFixed(1)} %`;
+/** A percentage for error messages: three significant figures, so 0.01 % does not read “0.0 %”. */
+const pcm = (x: number) => `${+x.toPrecision(3)} %`;
 const mm2 = (a: number) => `${+(a * 1e6).toPrecision(3)} mm²`;
 
+/** Why each input must be positive (or not negative): the Notes explanation of its error. */
+const WHY: Record<string, string> = {
+  'Width limit': 'The width limit is the largest trace width allowed, as a percentage of the land width: 66 % in TI’s guideline. A limit of 0 % would allow no trace at all.',
+  'Trace / land width': 'This is the trace width at the land divided by the land width, in percent. A trace of 0 % is no trace.',
+  'Land width': 'The land width is the copper pad’s width across the trace direction. Enter it from the land pattern.',
+  'Trace width at land': 'This is the width of the trace where it joins the land. Enter it from the layout.',
+  'Routing width': 'The routing width is the trace width away from the land, before any neck-down. Enter it from the layout.',
+  'Mask clearance': 'The mask clearance is how far the solder-mask opening extends beyond the land on each side, typically 0.05 mm. Use 0 for an opening the size of the land.',
+  'Mask registration': 'The registration is how far the fabricator may shift the mask against the copper, typically 0.05 mm. Use 0 to ignore it.',
+  'Land length': 'The land length is the copper pad’s length along the trace direction. Enter it from the land pattern.',
+  'Its trace width': 'This is the width of the trace on the other terminal of the part. Enter it from the layout.',
+  Spokes: 'A thermal relief has 1 to 8 spokes joining the land to the pour; 4 is usual.',
+  'Spoke width': 'This is the width of each thermal-relief spoke, typically 0.25–0.5 mm.',
+};
+
 function num(name: string, v: unknown, strict = true): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
-  if (strict ? !(v > 0) : !(v >= 0)) throw new Error(`${name} must be ${strict ? '> 0' : '≥ 0'}.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 0.4 (in the box’s unit).`]);
+  if (strict ? !(v > 0) : !(v >= 0)) throw new InputError(strict ? `${name} must be more than 0.` : `${name} cannot be negative.`, [WHY[name] ?? `Enter ${name.toLowerCase()} from the layout.`]);
   return v;
 }
 
-function noSol(s: CpwState, error: string): CalcReport {
-  return { ...emptyReport(ID), ok: false, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' }, error };
+function noSol(s: CpwState, error: string, detail: ErrorDetailItem[]): CalcReport {
+  return failReport(ID, error, detail, { solveFor: s.solveFor, status: 'OUT OF RANGE' });
 }
+
+const UNITS = 'An answer this far out usually means a width typed in the wrong unit (mm instead of mil, say) or a percentage far from the 30–70 % that real lands use. Check the trace and land widths and the target.';
 
 const inRange = (k: keyof typeof LIM, v: number) => v >= LIM[k][0] * (1 - 1e-9) && v <= LIM[k][1] * (1 + 1e-9);
 
@@ -184,35 +203,38 @@ export function compute(st: CpwState): CalcReport {
 function run(st: CpwState): CalcReport {
   const s: CpwState = { ...st };
   const k = s.solveFor;
-  if (!['ratio', 'w', 'd'].includes(k)) throw new Error('solveFor must be ratio, w or d.');
-  if (s.shape !== 'rect' && s.shape !== 'round') throw new Error('Unknown land shape.');
-  if (s.padDef !== 'nsmd' && s.padDef !== 'smd') throw new Error('Unknown land definition.');
-  if (!['none', 'trace', 'spokes', 'pour'].includes(s.other)) throw new Error('Unknown connection.');
+  if (!['ratio', 'w', 'd'].includes(k)) throw new InputError(`Unknown solve-for choice "${String(k)}".`, ['Click ◎ beside the trace / land width, the land width or the trace width to choose what to solve for.']);
+  if (s.shape !== 'rect' && s.shape !== 'round') throw new InputError(`Unknown land shape "${String(s.shape)}".`, ['Choose a rectangular or a round land from the list.']);
+  if (s.padDef !== 'nsmd' && s.padDef !== 'smd') throw new InputError(`Unknown land definition "${String(s.padDef)}".`, ['Choose copper-defined (NSMD) or mask-defined (SMD) from the list.']);
+  if (!['none', 'trace', 'spokes', 'pour'].includes(s.other)) throw new InputError(`Unknown connection "${String(s.other)}".`, ['Choose how the other terminal is connected: none, a trace, thermal spokes or a pour.']);
   num('Width limit', s.k);
-  if (k !== 'ratio') num('Trace / land target', s.ratio);
+  if (k !== 'ratio') num('Trace / land width', s.ratio);
   if (k !== 'd') num('Land width', s.d);
-  if (k !== 'w') num('Trace width', s.w);
+  if (k !== 'w') num('Trace width at land', s.w);
   num('Routing width', s.wr);
   num('Mask clearance', s.e, false);
   num('Mask registration', s.reg, false);
   if (s.shape === 'rect') num('Land length', s.l);
   if (s.shape === 'round') s.other = 'none'; // a round land has no partner terminal (on this copy only: the setting is kept for rect)
-  if (s.other === 'trace') num('Other trace width', s.wb);
+  if (s.other === 'trace') num('Its trace width', s.wb);
   if (s.other === 'spokes') {
     s.ns = Math.round(num('Spokes', s.ns));
     num('Spoke width', s.wsp);
   }
   if (k === 'w') {
     const w = (s.ratio / 100) * s.d;
-    if (!inRange('w', w)) return noSol(s, `The trace would be ${f(w)}, outside the 5 µm – 5 mm field range.`);
+    if (!inRange('w', w))
+      return noSol(s, `The trace width at the land would have to be ${f(w)}, ${w > LIM.w[1] ? 'more than the largest' : 'less than the smallest'} this page accepts (${f(w > LIM.w[1] ? LIM.w[1] : LIM.w[0])}).`, ['The trace width is the target percentage of the land width:', { eq: `W = ${pcm(s.ratio)} × ${f(s.d)} = ${f(w)}` }, UNITS]);
     s.w = w;
   } else if (k === 'd') {
     const d = s.w / (s.ratio / 100);
-    if (!inRange('d', d)) return noSol(s, `The land would be ${f(d)}, outside the 0.02–10 mm field range.`);
+    if (!inRange('d', d))
+      return noSol(s, `The land width would have to be ${f(d)}, ${d > LIM.d[1] ? 'more than the largest' : 'less than the smallest'} this page accepts (${f(d > LIM.d[1] ? LIM.d[1] : LIM.d[0])}).`, ['The land width is the trace width divided by the target percentage:', { eq: `D = ${f(s.w)} / ${pcm(s.ratio)} = ${f(d)}` }, UNITS]);
     s.d = d;
   } else {
     const r = (s.w / s.d) * 100;
-    if (!inRange('ratio', r)) return noSol(s, `W / D = ${pc(r)} is outside the field range. Check the trace and land widths.`);
+    if (!inRange('ratio', r))
+      return noSol(s, `The trace is ${pcm(r)} of the land width, ${r > LIM.ratio[1] ? 'more' : 'less'} than this page accepts (${pcm(r > LIM.ratio[1] ? LIM.ratio[1] : LIM.ratio[0])}).`, ['The percentage is the trace width at the land divided by the land width:', { eq: `W / D = ${f(s.w)} / ${f(s.d)} = ${pcm(r)}` }, UNITS]);
     s.ratio = r;
   }
   return report(s);
@@ -261,7 +283,7 @@ function report(s: CpwState): CalcReport {
       item('cuB', 'Copper leaving the other land', b, 'm', f3(b), { group: 'Thermal balance', note: s.other === 'trace' ? 'trace W_b' : s.other === 'spokes' ? `${s.ns} × ${f3(s.wsp)} spokes` : 'whole perimeter (direct)' }),
       item('balance', 'Imbalance', bal, '', `${bal.toFixed(2)} : 1`, { group: 'Thermal balance', tone: bal > 1.5 ? 'warn' : '', note: bal > 1 + 1e-9 ? `${heavy} land heats slower` : 'balanced' }),
     );
-    if (bal > 1.5) rep.warnings.push(`The two lands lose heat unequally: ${f3(Math.max(a, b))} of copper leaves the ${heavy} land against ${f3(Math.min(a, b))} (${bal.toFixed(1)} : 1). In reflow the lighter land melts first and can pull a small part upright (tombstoning). ${s.other === 'pour' ? 'Connect the pour through thermal-relief spokes whose total width matches the trace on the other land' : s.other === 'spokes' ? 'Match the total spoke width to the trace on the other land' : 'Use equal widths near both lands (neck the wider one)'}. The 1.5 : 1 flag is a rule of thumb, not a standard.`);
+    if (bal > 1.5) rep.warnings.push(`The two lands lose heat unequally: ${f3(Math.max(a, b))} of copper leaves ${heavy === 'this' ? 'this' : 'the other'} land against ${f3(Math.min(a, b))} (${bal.toFixed(1)} : 1). In reflow the lighter land melts first and can pull a small part upright (tombstoning). ${s.other === 'pour' ? 'Connect the pour through thermal-relief spokes whose total width matches the trace on the other land' : s.other === 'spokes' ? 'Match the total spoke width to the trace on the other land' : 'Use equal widths near both lands (neck the wider one)'}. The 1.5 : 1 flag is a rule of thumb, not a standard.`);
   }
   rep.results = [...prim, ...sec];
 
@@ -317,7 +339,7 @@ function graphs(s: CpwState, lim: number, area: number): GraphSpec[] {
 
 export const def: CalcDef<CpwState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Guideline check, not a physical law: trace width at an NSMD land ≤ 2/3 of the land (TI AN-1112 §4.1; same rule in TI power-device datasheets), solved for the widest trace or the smallest land. Exact plane geometry for the trace copper exposed in the mask opening (rectangle: min(W, D+2e)·e; circle: difference of circular segments) and the neck length e + δ_reg; thermal-balance indicator = ratio of copper widths leaving the two lands (Suntron 0402 study, 2011; 1.5 : 1 flag is a labelled rule of thumb).',
   fields,

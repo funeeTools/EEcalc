@@ -1,8 +1,8 @@
 /** PCB crosstalk — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import { invert } from '@/core/calc/solve';
-import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import type { CalcDef, CalcReport, ErrorDetailItem, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_LEN, U_LEN_PCB, U_THICK, withDefault } from '@/core/unitsets';
@@ -119,7 +119,7 @@ const fields: FieldSpec[] = [
           if (m != null) s.er = m;
         },
       },
-      { kind: 'number', key: 'er', symbol: 'εᵣ', label: 'Permittivity', min: 1, max: 18 },
+      { kind: 'number', key: 'er', symbol: 'εᵣ', label: 'Permittivity', min: 1, max: 18, limitNote: 'Relative permittivity compares a material with vacuum (1); no dielectric is below 1, and laminates are 2–10.' },
     ],
   },
   {
@@ -138,9 +138,15 @@ const fPct = (x: number) => `${(100 * x).toPrecision(3)} %`;
 const dB = (x: number) => (x > 0 ? `${(20 * Math.log10(x)).toFixed(1)} dB` : '−∞ dB');
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 0.1 mm, 4.3 or 100 ps.`]);
   return v;
 }
+
+const XNAME = { next: 'near-end crosstalk', fext: 'far-end crosstalk' } as const;
+const HOW_XT = 'Crosstalk comes from the mutual capacitance and inductance between the two traces. Near-end crosstalk grows with the coupled length until the run is half the rise time long, then stays at the backward coupling coefficient K_b; far-end crosstalk keeps growing with length and falls as the edge slows:';
+const XT_EQ = { eq: 'NEXT = K_b × min(1, 2ℓ·t_pd / t_r) · FEXT = K_f × ℓ·t_pd / t_r' };
+const RANGE_WHY = (what: string, v: number, h: number) =>
+  [`The coupled-line models hold for ${what}s from ${RATIO_MIN} to ${RATIO_MAX} times the height to the plane (here ${fLen(RATIO_MIN * h)} to ${fLen(RATIO_MAX * h)}); outside that their formulas were not checked, and ${fLen(v)} is far outside any real layout for this height.`, 'A ratio this extreme is usually a typing slip: a missing or extra prefix, or a value typed in the wrong unit (mm for mil).'];
 
 export function compute(st: XtState): CalcReport {
   try {
@@ -150,8 +156,9 @@ export function compute(st: XtState): CalcReport {
   }
 }
 
-function fail(msg: string, s: XtState): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
+/** No answer for these (valid) inputs: short message + Notes explanation (style guide §5b). */
+function fail(msg: string, detail: ErrorDetailItem[], s: XtState): CalcReport {
+  return failReport(ID, msg, detail, { solveFor: s.solveFor });
 }
 
 const geomOf = (s: XtState): XtGeom => ({ topo: s.topo, w: s.w, s: s.s, h: s.h, t: s.t, er: s.er });
@@ -170,7 +177,7 @@ const metricOf = (s: XtState, k: Coupling) => (s.metric === 'next' ? nextOf(k, s
  * Smallest gap that keeps the budget metric at `target` (crosstalk falls as S grows). A root at the stripline
  * model's S = 5T step (Cohn's eq. 20/22 switch) is accepted: there the budget is met at S = 5T within the model error.
  */
-export function solveGap(s: XtState, target: number): { ok: true; x: number } | { ok: false; reason: string; any?: boolean } {
+export function solveGap(s: XtState, target: number): { ok: true; x: number } | { ok: false; reason: string; detail?: ErrorDetailItem[]; any?: boolean } {
   const isFext = s.metric === 'fext';
   const lo = Math.max(RATIO_MIN * s.h, LIM.s[0]);
   const hi = Math.min(RATIO_MAX * s.h, LIM.s[1]);
@@ -186,9 +193,19 @@ export function solveGap(s: XtState, target: number): { ok: true; x: number } | 
     if (v > peak) [peak, atPeak] = [v, x];
   }
   if (target >= peak) return { ok: false, any: true, reason: `${isFext ? 'FEXT' : 'NEXT'} is at most ${fPct(peak)} (at S = ${fLen(atPeak)}): any gap meets a ${fPct(target)} budget.` };
-  if (target <= atHi) return { ok: false, reason: `${isFext ? 'FEXT' : 'NEXT'} is still ${fPct(atHi)} at S = ${fLen(hi)} (${RATIO_MAX}·H): no gap in range meets ${fPct(target)}. Shorten the coupled run, slow the edge, or move the traces closer to their plane.` };
+  if (target <= atHi)
+    return {
+      ok: false,
+      reason: `Even the widest gap this page covers (${fLen(hi)}) leaves ${fPct(atHi)} ${XNAME[s.metric]}, above the ${fPct(target)} budget.`,
+      detail: [
+        HOW_XT,
+        XT_EQ,
+        `Coupling falls as the gap widens, but at ${fLen(hi)} (${RATIO_MAX} times the height to the plane, the edge of the model) the ${XNAME[s.metric]} is still ${fPct(atHi)}.`,
+        `To fix it, ${isFext ? 'shorten the coupled run, slow the edge, or use stripline (no far-end crosstalk in a uniform dielectric)' : 'shorten the coupled run below half the rise time, slow the edge'}, move the traces closer to their plane, or allow a larger budget.`,
+      ],
+    };
   const inv = invert(g, target, { lo, hi, log: true, samples: 80 });
-  if (!inv.roots.length) return { ok: false, reason: `No gap between ${fLen(lo)} and ${fLen(hi)} gives ${fPct(target)}.` };
+  if (!inv.roots.length) return { ok: false, reason: `No gap between ${fLen(lo)} and ${fLen(hi)} gives ${fPct(target)} ${XNAME[s.metric]}.`, detail: [HOW_XT, XT_EQ, 'The search found no gap that gives this budget. Check the budget, the coupled length and the rise time.'] };
   return { ok: true, x: Math.max(...inv.roots) };
 }
 
@@ -197,23 +214,40 @@ function run(st: XtState): CalcReport {
   let satNote = false;
   let passNote = '';
   const key = s.solveFor;
-  for (const [k, name] of [['w', 'Trace width'], ['h', 'Height'], ['er', 'εr'], ['tr', 'Rise time'], ['v', 'Swing']] as const) if (!(finite(name, s[k]) > 0)) throw new Error(`${name} must be > 0.`);
-  if (!(finite('Copper thickness', s.t) >= 0)) throw new Error('Copper thickness must be ≥ 0.');
-  if (s.er < 1) throw new Error('εr must be ≥ 1.');
-  if (key !== 's' && !(finite('Edge gap', s.s) > 0)) throw new Error('Edge gap must be > 0.');
-  if (key !== 'len' && !(finite('Coupled length', s.len) > 0)) throw new Error('Coupled length must be > 0.');
-  if (key !== 'xt' && !(finite('Crosstalk budget', s.xt) > 0)) throw new Error('The crosstalk budget must be > 0 %.');
+  const POS: Record<'w' | 'h' | 'tr' | 'v', [string, string]> = {
+    w: ['Trace width', 'A trace of zero width carries no signal. Enter the width of the two traces.'],
+    h: ['Height to plane', 'With no dielectric the traces would sit on their plane. Enter the dielectric thickness between the traces and the reference plane.'],
+    tr: ['Rise time', 'An edge with zero rise time would be infinitely fast, and the crosstalk would have no limit. Enter the aggressor’s 10–90 % rise time, such as 100 ps.'],
+    v: ['Aggressor swing', 'The swing only scales the noise voltages. Enter the aggressor’s logic swing, such as 3.3 V.'],
+  };
+  for (const k of ['w', 'h', 'tr', 'v'] as const) if (!(finite(POS[k][0], s[k]) > 0)) throw new InputError(`${POS[k][0]} must be more than 0.`, [POS[k][1]]);
+  if (!(finite('Copper thickness', s.t) >= 0)) throw new InputError('Copper thickness cannot be negative.', ['1 oz copper is about 35 µm, ½ oz about 17.5 µm. 0 gives the zero-thickness result.']);
+  if (!(finite('Permittivity', s.er) >= 1)) throw new InputError(`Permittivity (${+s.er.toPrecision(4)}) must be at least 1.`, ['Relative permittivity compares a material with vacuum, which is 1; every real dielectric is higher. FR-4 is about 4.3.']);
+  if (key !== 's' && !(finite('Edge gap', s.s) > 0)) throw new InputError('Edge gap must be more than 0.', ['An edge gap of 0 joins the two traces. Enter the edge-to-edge spacing between aggressor and victim.']);
+  if (key !== 'len' && !(finite('Coupled length', s.len) > 0)) throw new InputError('Coupled length must be more than 0.', ['With no parallel run there is no coupling. Enter the length over which the two traces run side by side.']);
+  if (key !== 'xt' && !(finite('Crosstalk', s.xt) > 0)) throw new InputError('Crosstalk must be more than 0 %.', ['When you solve for the gap or the length, the crosstalk is the budget: the most victim noise allowed, as a percentage of the swing (such as 5 %). No real layout reaches 0 %.']);
   const u = s.w / s.h;
-  if (u < RATIO_MIN || u > RATIO_MAX) throw new Error(`W/H = ${u.toPrecision(3)} is outside the model range (${RATIO_MIN}–${RATIO_MAX}). Check the units.`);
-  if (s.topo === 'stripline' && s.t / (2 * s.h + s.t) > TB_MAX) throw new Error(`T/b = ${(s.t / (2 * s.h + s.t)).toFixed(3)} is above ${TB_MAX}, the limit of the stripline thickness correction: copper this thick next to its planes needs a field solver.`);
-  if (s.topo === 'microstrip' && s.t / s.h > 1) throw new Error('Copper thicker than the dielectric height is outside the model range.');
-  if (key !== 's' && (s.s / s.h < RATIO_MIN || s.s / s.h > RATIO_MAX)) throw new Error(`S/H = ${(s.s / s.h).toPrecision(3)} is outside the model range (${RATIO_MIN}–${RATIO_MAX}). Check the units.`);
+  if (u < RATIO_MIN || u > RATIO_MAX) throw new InputError(`The trace width (${fLen(s.w)}) is ${u < RATIO_MIN ? 'far too small' : 'far too large'} for the height to the plane (${fLen(s.h)}).`, RANGE_WHY('trace width', s.w, s.h));
+  if (s.topo === 'stripline' && s.t / (2 * s.h + s.t) > TB_MAX) {
+    const b = 2 * s.h + s.t;
+    throw new InputError(`The copper (${fLen(s.t)}) is too thick for the height to the planes (${fLen(s.h)}).`, [
+      `The stripline model treats the traces as thin strips, with Cohn’s correction for their thickness. It has been checked against a field solver only up to a copper thickness of ${TB_MAX} × the plane spacing:`,
+      { eq: `T / (2H + T) = ${fLen(s.t)} / ${fLen(b)} = ${(s.t / b).toPrecision(3)} (limit ${TB_MAX})` },
+      `To fix it, use a height of at least ${fLen((s.t / TB_MAX - s.t) / 2)}, thinner copper, or a 2-D field solver.`,
+    ]);
+  }
+  if (s.topo === 'microstrip' && s.t / s.h > 1)
+    throw new InputError(`The copper (${fLen(s.t)}) is thicker than the height to the plane (${fLen(s.h)}).`, [
+      'The microstrip model treats a trace as a flat strip over its plane, with a correction for its thickness that holds only while the copper is thinner than the dielectric under it.',
+      `To fix it, use a height of at least ${fLen(s.t)}, thinner copper, or a 2-D field solver.`,
+    ]);
+  if (key !== 's' && (s.s / s.h < RATIO_MIN || s.s / s.h > RATIO_MAX)) throw new InputError(`The edge gap (${fLen(s.s)}) is ${s.s / s.h < RATIO_MIN ? 'far too small' : 'far too large'} for the height to the plane (${fLen(s.h)}).`, RANGE_WHY('edge gap', s.s, s.h));
   const target = s.xt / 100;
   const isFext = s.metric === 'fext';
 
   if (key === 's') {
     const r = solveGap(s, target);
-    if (!r.ok && !r.any) return fail(r.reason, s);
+    if (!r.ok && !r.any) return fail(r.reason, r.detail ?? [HOW_XT, XT_EQ], s);
     // Budget met at every gap: answer the smallest gap in the model range, with a pass note (not a red error).
     if (r.ok) s.s = r.x;
     else {
@@ -223,18 +257,40 @@ function run(st: XtState): CalcReport {
   } else if (key === 'len') {
     const k = coupling(geomOf(s));
     if (isFext) {
-      if (k.kf === 0) return fail('FEXT is zero in a homogeneous stripline: any coupled length meets the budget. Solve for NEXT instead.', s);
-      if (target >= 0.5) return fail('FEXT cannot exceed 50 % of the swing (the even and odd modes fully separated): any coupled length meets this budget.', s);
+      if (k.kf === 0)
+        return fail('A stripline has no far-end crosstalk, so the far-end budget does not limit the coupled length.', [
+          'Far-end crosstalk comes from the difference in speed between the even and odd modes of the pair. In a stripline the field is all inside one uniform dielectric, so both modes travel at the same speed and the far-end coupling K_f is zero at any spacing.',
+          'Any coupled length meets the budget. To size the run, apply the budget to near-end crosstalk instead.',
+        ], s);
+      if (target >= 0.5)
+        return fail(`The far-end budget (${fPct(target)}) is more than far-end crosstalk can ever reach (50 % of the swing).`, [
+          'Far-end crosstalk builds up as the even and odd modes of the pair drift apart along the run. At most the two modes separate completely, which puts half the swing on the victim:',
+          { eq: 'FEXT ≤ 50 %' },
+          'So any coupled length meets this budget. Use a real budget, such as 5 %, to size the run.',
+        ], s);
       s.len = (target * s.tr) / (Math.abs(k.kf) * k.tpd);
     } else {
       // A budget exactly at the saturated NEXT (as an analysis of a long run leaves it) is reached at L_sat and
       // never exceeded: answer L_sat with a note rather than an error. Any length ≥ L_sat gives the same NEXT, so a
       // round trip from a saturated state returns L_sat, not the run entered (expected; harness "roundtrip").
-      if (target > k.kb * (1 + 1e-9)) return fail(`NEXT saturates at K_b = ${fPct(k.kb)} at this spacing, below the ${fPct(target)} budget: any coupled length meets it.`, s);
+      if (target > k.kb * (1 + 1e-9))
+        return fail(`Near-end crosstalk at this gap never exceeds ${fPct(k.kb)}, below the budget (${fPct(target)}), so any coupled length meets it.`, [
+          HOW_XT,
+          XT_EQ,
+          `Once the run is longer than half the rise time, near-end crosstalk stops growing and stays at the backward coupling coefficient, here ${fPct(k.kb)}. The budget is above that, so the length is not limited by near-end crosstalk.`,
+          'To size the run, lower the budget below that value, or apply it to far-end crosstalk.',
+        ], s);
       if (target >= k.kb) satNote = true;
       s.len = (Math.min(target, k.kb) * s.tr) / (2 * k.kb * k.tpd);
     }
-    if (!(s.len >= LIM.len[0] && s.len <= LIM.len[1])) return fail(`The coupled length would be ${fLen(s.len)}, outside ${fLen(LIM.len[0])} … ${fLen(LIM.len[1])}.`, s);
+    if (!(s.len >= LIM.len[0] && s.len <= LIM.len[1])) {
+      const big = s.len > LIM.len[1];
+      return fail(`The coupled length would be ${fLen(s.len)}, ${big ? 'more' : 'less'} than the ${fLen(big ? LIM.len[1] : LIM.len[0])} this page accepts.`, [
+        HOW_XT,
+        XT_EQ,
+        big ? 'A run this long would stay within the budget: the coupling is so weak that board size, not crosstalk, limits the length.' : `At this gap the traces couple so strongly that even a ${fLen(LIM.len[0])} run exceeds the budget. To fix it, widen the gap, slow the edge, or allow a larger budget.`,
+      ], s);
+    }
   }
   const k = coupling(geomOf(s));
   const val = metricOf(s, k);
@@ -425,7 +481,7 @@ function budgetTable(s: XtState): TableSpec {
 
 export const def: CalcDef<XtState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Weak-coupling crosstalk from the per-unit-length L and C matrices (Hall & Heck 2009; Bogatin 2009): K_b = ¼(L_m/L + C_m/C), NEXT = K_b·min(1, 2TD/t_r), FEXT = ½(C_m/C − L_m/L)·TD/t_r. Even/odd modes from Kirschning–Jansen coupled microstrip (with Jansen’s thickness rules) or Cohn’s coupled stripline (FEXT = 0). Solve-for by bracketed Brent root finding (gap) or in closed form (length).',
   fields,

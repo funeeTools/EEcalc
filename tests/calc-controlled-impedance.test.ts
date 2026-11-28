@@ -142,7 +142,8 @@ describe('controlled impedance — solve-for', () => {
     const r = run({ z0: 400 });
     expect(r.ok).toBe(false);
     expect(r.status?.text).toBe('NO SOLUTION');
-    expect(r.error).toMatch(/Z₀ falls as the trace widens/);
+    expect(r.error).toMatch(/^No trace width gives the target impedance \(400 Ω\): the most any trace width gives here is /);
+    expect(r.errorDetail?.join(' ')).toMatch(/impedance falls as the trace widens/);
     const s = st({ structure: 'cpwg', solveFor: 'g' });
     const field = def.fields.flatMap((f: any) => f.fields ?? [f]).find((f: any) => f.key === 'structure');
     s.structure = 'sl';
@@ -176,13 +177,15 @@ describe('controlled impedance — validity warnings', () => {
     expect(has(run({ solveFor: 'z0', structure: 'ms', f: 300e9 }), /TE₁ surface-wave/)).toBe(true);
     expect(has(run({ solveFor: 'z0', structure: 'cpwg', g: 0.3e-3 }), /G = 1.50·H/)).toBe(true);
     expect(has(run({ solveFor: 'z0', structure: 'cpwg', g: 20e-6 }), /narrower than the copper is thick/)).toBe(true);
-    expect(run({ solveFor: 'z0', structure: 'sl', t: 0.2e-3, h: 0.1e-3 }).error).toMatch(/T\/b = 0.500 is above 0.45/);
+    const thick = run({ solveFor: 'z0', structure: 'sl', t: 0.2e-3, h: 0.1e-3 });
+    expect(thick.error).toBe('The copper (200 µm) is too thick for the dielectric height (100 µm) in the stripline model.');
+    expect(JSON.stringify(thick.errorDetail)).toMatch(/T \/ \(2H \+ T\) = 200 µm \/ 400 µm = 0.500, above 0.45/);
     // review: 1 oz on 2-mil dielectric is allowed, with the measured band as a warning
     const thin = run({ solveFor: 'z0', structure: 'sl', t: 35e-6, h: 50.8e-6 });
     expect(thin.ok).toBe(true);
     expect(has(thin, /T\/b = 0.256 > 0.2: .* −1.1 … \+0.6 %/)).toBe(true);
     // review: solving W where the copper limit (not the target) is the obstacle says so
-    expect(run({ structure: 'sl', t: 35e-6, h: 20e-6 }).error).toMatch(/copper is too thick for the dielectric/);
+    expect(run({ structure: 'sl', t: 35e-6, h: 20e-6 }).error).toMatch(/^The copper \(35 µm\) is too thick for the dielectric height/);
     expect(run({}).warnings).toEqual([]);
   });
 });
@@ -265,5 +268,40 @@ describe('controlled impedance — examples', () => {
     const t0 = performance.now();
     for (const ex of def.examples!) run(ex.state);
     expect((performance.now() - t0) / def.examples!.length).toBeLessThan(50);
+  });
+});
+
+describe('controlled impedance — error messages (style guide §5b)', () => {
+  const err = (p: Partial<CiState>, msg: string) => {
+    const r = run(p);
+    expect(r.ok, msg).toBe(false);
+    expect(r.error).toBe(msg);
+    expect(r.errorDetail?.length, msg).toBeGreaterThan(0);
+    return r;
+  };
+  it('every failure path has a short message and an explanation', () => {
+    err({ structure: 'x' as any }, 'Unknown line type "x".');
+    err({ solveFor: 'z0', w: 0 }, 'Trace width must be more than 0.');
+    err({ solveFor: 'z0', h: NaN }, 'Dielectric height is not a number.');
+    err({ solveFor: 'z0', h: 0 }, 'Dielectric height must be more than 0.');
+    err({ solveFor: 'z0', g: 0 }, 'Gap to ground pour must be more than 0.');
+    err({ solveFor: 'z0', er: 0.5 }, 'Permittivity (0.5) must be at least 1.');
+    err({ solveFor: 'z0', t: -1e-6 }, 'Copper thickness cannot be negative.');
+    err({ solveFor: 'z0', c: -1e-6 }, 'Mask thickness cannot be negative.');
+    err({ solveFor: 'z0', hc: -1e-6 }, 'Cover above trace cannot be negative.');
+    err({ solveFor: 'z0', erm: 0 }, 'Mask permittivity (0) must be at least 1.');
+    err({ solveFor: 'z0', erc: 0 }, 'Cover permittivity (0) must be at least 1.');
+    err({ solveFor: 'z0', f: 0 }, 'Frequency must be more than 0.');
+    err({ solveFor: 'w', z0: 0 }, 'Impedance must be more than 0.');
+    err({ solveFor: 'g', structure: 'ms' }, 'The gap to ground pour is only an input of the grounded coplanar (CPWG) line type.');
+    err({ solveFor: 'z0', structure: 'ms', w: 1e-5, t: 35e-6 }, 'The copper (35 µm) is more than three times as thick as the trace is wide (10 µm).');
+    err({ solveFor: 'z0', w: 0.05 }, 'These dimensions give an impedance of 724.7 mΩ, less than this page accepts (1 Ω).');
+    err({ solveFor: 'w', z0: 500 }, 'No trace width gives the target impedance (500 Ω): the most any trace width gives here is 125.2 Ω.');
+    err({ solveFor: 'w', h: 0.05 }, 'No trace width gives the target impedance (50 Ω): the least any trace width gives here is 72.43 Ω.');
+  });
+  it('regression 0.1.1: a width solved for the 1 Ω field limit analyses again (it read 0.99999999 Ω, "outside 1–500 Ω")', () => {
+    const s = st({ solveFor: 'w', z0: 1 });
+    expect(runCompute(def, s).ok).toBe(true);
+    expect(runCompute(def, { ...s, solveFor: 'z0' }).ok).toBe(true);
   });
 });

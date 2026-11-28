@@ -318,8 +318,10 @@ export function applyValues(spec: FieldSpec[], state: Scope, values: Record<stri
           throw new Error(`is calculated in the current mode${root.solveFor ? ` (solveFor = "${root.solveFor}")` : ''} — choose a different unknown / input mode to set it`);
         }
         const { value, unitChoice } = parseFieldValue(f, raw);
-        let v = f.integer ? Math.round(value) : value;
+        let v = value;
         if (!Number.isFinite(v)) throw new Error('not finite');
+        // as in the form: a whole-number field never rounds silently (style guide §5b)
+        if (f.integer && !Number.isInteger(v)) throw new Error(`not a whole number (${v})`);
         v = snapToLimit(v, f.min, f.max);
         if (f.min != null && v < f.min) throw new Error(`below minimum ${f.min}`);
         if (f.max != null && v > f.max) throw new Error(`above maximum ${f.max}`);

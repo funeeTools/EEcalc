@@ -2,6 +2,7 @@
 
 import { invert } from '@/core/calc/solve';
 import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
+import { InputError, errorReport } from '@/core/calc/types';
 import { bracketE } from '@/core/eseries';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
@@ -87,6 +88,18 @@ const U_FREQ_K = withDefault(U_FREQ, 'kHz');
 
 const rippleComputed = (_s: any, root: any) => root.solveFor === 'ripplePct' || root.solveFor === 'cout';
 
+/** Plain-English reasons for the input limits: the field's limitNote and the Notes explanation (style guide §5b). */
+const WHY = {
+  iout: 'The output current is the load the stage is sized for; with no load there is nothing to size. For light-load behaviour enter the smallest real load.',
+  fsw: 'The switching frequency sets how often the inductor is charged; with 0 Hz the switch never turns on. Boost controllers run from about 100 kHz to a few MHz.',
+  l: 'The inductor stores the energy each cycle; with no inductance the switch would short the input.',
+  cout: 'The output capacitor carries the load while the switch is on; with none the output would collapse every cycle.',
+  ripplePct: 'The ripple ratio is the target for the inductor ripple when solving for L or f_sw: 20–40 % of the average inductor current is usual. 0 % would need an infinite inductance.',
+  dvOut: 'The output ripple is the target when solving for C_out: often about 1 % of the output voltage. 0 V would need an infinite capacitance.',
+  cin: 'The input capacitor supplies the ripple of the inductor current; with none the input ripple would be unlimited.',
+  parasitic: 'Resistances, losses, charges, edge times and drive voltages are 0 for an ideal part and never negative.',
+} as const;
+
 const fields: FieldSpec[] = [
   {
     kind: 'section',
@@ -95,8 +108,8 @@ const fields: FieldSpec[] = [
       { kind: 'number', key: 'vin', symbol: 'V_in', label: 'Input voltage', unit: 'V', min: 0.1, max: 1000, help: 'Design point for the ripple and the inductor. The inductor ripple of a boost is largest near Vin = Vout/2 (SLVA372).' },
       { kind: 'number', key: 'vinMin', symbol: 'V_in,min', label: 'Lowest input voltage', unit: 'V', min: 0.1, max: 1000, help: 'Worst case for the duty cycle and the peak switch / inductor current (SLVA372 uses the minimum Vin for Isw,max). Set it equal to Vin to skip the check.' },
       { kind: 'number', key: 'vout', symbol: 'V_out', label: 'Output voltage', unit: 'V', min: 0.1, max: 2000 },
-      { kind: 'number', key: 'iout', symbol: 'I_out', label: 'Output current', unit: 'A', min: 1e-6, max: 1000, help: 'Load current. The average inductor (input) current is Iout/(1 − D), larger by the step-up ratio.' },
-      { kind: 'number', key: 'fsw', symbol: 'f_sw', label: 'Switching frequency', units: U_FREQ_K, unitKey: 'fswUnit', unitFamily: 'none', solvable: true, min: 1e3, max: 100e6 },
+      { kind: 'number', key: 'iout', symbol: 'I_out', label: 'Output current', unit: 'A', min: 1e-6, max: 1000, limitNote: WHY.iout, help: 'Load current. The average inductor (input) current is Iout/(1 − D), larger by the step-up ratio.' },
+      { kind: 'number', key: 'fsw', symbol: 'f_sw', label: 'Switching frequency', units: U_FREQ_K, unitKey: 'fswUnit', unitFamily: 'none', solvable: true, min: 1e3, max: 100e6, limitNote: WHY.fsw },
     ],
   },
   {
@@ -117,7 +130,7 @@ const fields: FieldSpec[] = [
         onUnsolve: (_s, root) => (root.solveFor = 'l'),
         help: 'r = ΔIL/I_L,avg: peak-to-peak inductor ripple as a percentage of the average inductor (input) current. 20–40 % is the usual choice (SLVA372). A diode boost enters discontinuous conduction above 200 %.',
       },
-      { kind: 'number', key: 'l', symbol: 'L', label: 'Inductance', units: U_IND_U, unitKey: 'lUnit', solvable: true, min: 1e-9, max: 1, help: 'Use the inductance at the operating current; cores lose inductance towards saturation.' },
+      { kind: 'number', key: 'l', symbol: 'L', label: 'Inductance', units: U_IND_U, unitKey: 'lUnit', solvable: true, min: 1e-9, max: 1, limitNote: WHY.l, help: 'Use the inductance at the operating current; cores lose inductance towards saturation.' },
       { kind: 'number', key: 'dcr', symbol: 'DCR', label: 'Winding resistance', units: U_MOHM, unitKey: 'dcrUnit', min: 0, max: 100 },
       { kind: 'number', key: 'pCore', symbol: 'P_core', label: 'Core loss', unit: 'W', min: 0, max: 1000, help: 'From the inductor maker’s loss calculator at this ripple and frequency (it depends on ΔIL, fsw and the core material). Added to the loss budget as entered.' },
     ],
@@ -126,7 +139,7 @@ const fields: FieldSpec[] = [
     kind: 'section',
     title: 'Output capacitor',
     fields: [
-      { kind: 'number', key: 'cout', symbol: 'C_out', label: 'Output capacitance', units: U_CAP_U, unitKey: 'coutUnit', solvable: true, min: 1e-9, max: 1, help: 'Effective capacitance at Vout. Ceramic X5R/X7R parts lose much of their rated value under DC bias, worst at the high output voltage of a boost.' },
+      { kind: 'number', key: 'cout', symbol: 'C_out', label: 'Output capacitance', units: U_CAP_U, unitKey: 'coutUnit', solvable: true, min: 1e-9, max: 1, limitNote: WHY.cout, help: 'Effective capacitance at Vout. Ceramic X5R/X7R parts lose much of their rated value under DC bias, worst at the high output voltage of a boost.' },
       { kind: 'number', key: 'esr', symbol: 'ESR', label: 'Output cap ESR', units: U_MOHM, unitKey: 'esrUnit', min: 0, max: 100, help: 'ESR of the whole output bank. A boost’s output capacitor sees the pulsed diode current, so ESR·I_pk is often the larger ripple term.' },
       {
         kind: 'number',
@@ -170,7 +183,7 @@ const fields: FieldSpec[] = [
     title: 'Input capacitor',
     collapsed: true,
     fields: [
-      { kind: 'number', key: 'cin', symbol: 'C_in', label: 'Input capacitance', units: U_CAP_U, unitKey: 'cinUnit', min: 1e-9, max: 1 },
+      { kind: 'number', key: 'cin', symbol: 'C_in', label: 'Input capacitance', units: U_CAP_U, unitKey: 'cinUnit', min: 1e-9, max: 1, limitNote: WHY.cin },
       { kind: 'number', key: 'esrIn', symbol: 'ESR_in', label: 'Input cap ESR', units: U_MOHM, unitKey: 'esrInUnit', min: 0, max: 100 },
     ],
   },
@@ -208,19 +221,41 @@ const LABEL: Record<string, string> = { l: 'Inductance', fsw: 'Switching frequen
 
 const pct = (x: number, d = 1) => `${(x * 100).toFixed(d)} %`;
 
+const ID = 'power/boost-converter';
+const NAME: Record<string, string> = { vin: 'Input voltage', vinMin: 'Lowest input voltage', vout: 'Output voltage', iout: 'Output current', fsw: 'Switching frequency', ripplePct: 'Ripple ratio', l: 'Inductance', dcr: 'Winding resistance', pCore: 'Core loss', cout: 'Output capacitance', esr: 'Output cap ESR', dvOut: 'Output ripple (p-p)', rSw: 'Switch on-resistance', rRect: 'Sync FET on-resistance', vf: 'Diode forward voltage', qrr: 'Diode recovery charge', tsw: 'Switch-node edges', qg: 'Total gate charge', vdrv: 'Gate drive voltage', cin: 'Input capacitance', esrIn: 'Input cap ESR' };
+const GAIN = 'A boost converter stores energy in the inductor while the switch is on and releases it on top of the input voltage while it is off, so the output is always above the input:';
+const GAIN_EQ = { eq: 'V_out = V_in / (1 − D)   (ideal, D = duty cycle)' };
+const LOSSY = 'The resistance in the current path (winding, switch, rectifier) takes a drop that grows with the inductor current, which is the output current times the step-up ratio. So the real gain rises with duty only up to a peak and then falls again:';
+const LOSSY_EQ = { eq: 'V_out / V_in = (1 / D′) / (1 + R / (D′² × R_load)),   D′ = 1 − D' };
+
 export function compute(st: BoostState): CalcReport {
+  try {
+    return run(st);
+  } catch (e) {
+    return { ...errorReport(ID, e), solveFor: st.solveFor };
+  }
+}
+
+function run(st: BoostState): CalcReport {
   const num = ['vin', 'vinMin', 'vout', 'iout', 'fsw', 'ripplePct', 'l', 'dcr', 'pCore', 'cout', 'esr', 'dvOut', 'rSw', 'rRect', 'vf', 'qrr', 'tsw', 'qg', 'vdrv', 'cin', 'esrIn'] as const;
-  for (const k of num) if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new Error(`${k} must be a finite number.`);
-  if (!(st.vin > 0) || !(st.vout > 0)) throw new Error('Input and output voltages must be > 0.');
-  if (st.vout <= st.vin) throw new Error(`A boost converter steps up: Vout (${si(st.vout, 'V')}) must be above Vin (${si(st.vin, 'V')}). Use a buck or buck-boost topology.`);
-  if (!(st.iout > 0)) throw new Error('Output current must be > 0.');
-  if (st.solveFor !== 'fsw' && !(st.fsw > 0)) throw new Error('Switching frequency must be > 0.');
-  if (st.solveFor !== 'l' && !(st.l > 0)) throw new Error('Inductance must be > 0.');
-  if (st.solveFor !== 'cout' && !(st.cout > 0)) throw new Error('Output capacitance must be > 0.');
-  if ((st.solveFor === 'l' || st.solveFor === 'fsw') && !(st.ripplePct > 0)) throw new Error('Ripple ratio must be > 0.');
-  if (st.solveFor === 'cout' && !(st.dvOut > 0)) throw new Error('Target output ripple must be > 0.');
-  if (!(st.cin > 0)) throw new Error('Input capacitance must be > 0.');
-  for (const k of ['dcr', 'pCore', 'esr', 'rSw', 'rRect', 'vf', 'qrr', 'tsw', 'qg', 'vdrv', 'esrIn'] as const) if (st[k] < 0) throw new Error(`${k} must be ≥ 0.`);
+  for (const k of num) if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new InputError(`${NAME[k]} is not a number.`, [`${NAME[k]} needs a finite number, such as 12, 4.7u or 500k.`]);
+  if (!(st.vin > 0)) throw new InputError('Input voltage must be more than 0.', ['A boost converter raises a positive input voltage; with no input there is no energy to transfer.']);
+  if (!(st.vout > 0)) throw new InputError('Output voltage must be more than 0.', ['A boost converter makes a positive output above its input. For a negative output use an inverting buck-boost.']);
+  if (st.vout <= st.vin)
+    throw new InputError(st.vout === st.vin ? `Output voltage (${si(st.vout, 'V')}) cannot equal the input voltage.` : `Output voltage (${si(st.vout, 'V')}) must be above the input voltage (${si(st.vin, 'V')}): a boost converter only steps up.`, [
+      GAIN,
+      GAIN_EQ,
+      'With the switch never on (D = 0) the output is the input minus the rectifier drop, and any duty raises it. No duty gives an output at or below the input.',
+      'To fix it, use a buck converter (or an LDO) to step down, or a buck-boost or SEPIC when the input can be on either side of the output.',
+    ]);
+  if (!(st.iout > 0)) throw new InputError('Output current must be more than 0.', [WHY.iout]);
+  if (st.solveFor !== 'fsw' && !(st.fsw > 0)) throw new InputError('Switching frequency must be more than 0.', [WHY.fsw]);
+  if (st.solveFor !== 'l' && !(st.l > 0)) throw new InputError('Inductance must be more than 0.', [WHY.l]);
+  if (st.solveFor !== 'cout' && !(st.cout > 0)) throw new InputError('Output capacitance must be more than 0.', [WHY.cout]);
+  if ((st.solveFor === 'l' || st.solveFor === 'fsw') && !(st.ripplePct > 0)) throw new InputError('Ripple ratio must be more than 0.', [WHY.ripplePct]);
+  if (st.solveFor === 'cout' && !(st.dvOut > 0)) throw new InputError('Output ripple (p-p) must be more than 0.', [WHY.dvOut]);
+  if (!(st.cin > 0)) throw new InputError('Input capacitance must be more than 0.', [WHY.cin]);
+  for (const k of ['dcr', 'pCore', 'esr', 'rSw', 'rRect', 'vf', 'qrr', 'tsw', 'qg', 'vdrv', 'esrIn'] as const) if (st[k] < 0) throw new InputError(`${NAME[k]} cannot be negative.`, [WHY.parasitic]);
 
   const s: BoostState = { ...st };
   const warnings: string[] = [];
@@ -229,9 +264,19 @@ export function compute(st: BoostState): CalcReport {
   const d0 = ccmDuty(toInputs(s));
   if (d0 == null) {
     const iMax = maxOutputCurrent(toInputs(s));
-    throw new Error(`With these conduction losses the boost cannot reach ${si(s.vout, 'V', 4)} at ${si(I, 'A', 3)}: it delivers at most ${si(iMax, 'A', 3)} at Vin = ${si(s.vin, 'V', 3)}. Lower DCR / R_on or the load, or raise Vin.`);
+    throw new InputError(`The output current (${si(I, 'A', 3)}) is more than this boost can deliver at ${si(s.vout, 'V', 4)} with these losses (at most ${si(iMax, 'A', 3)}).`, [
+      LOSSY,
+      LOSSY_EQ,
+      `At ${si(s.vin, 'V', 3)} in, the peak of that curve reaches ${si(s.vout, 'V', 4)} only up to ${si(iMax, 'A', 3)} of load. Beyond it no duty cycle gives the output voltage; a real converter would hit its current limit or collapse.`,
+      'To fix it, lower the winding resistance (DCR) or the switch on-resistance, lower the load, raise the input voltage, or lower the output voltage.',
+    ], 'NO SOLUTION');
   }
-  if (d0 < 0) throw new Error(`Vin (${si(s.vin, 'V', 3)}) is too close to Vout: even at zero duty the output would be ${si(s.vin, 'V', 3)} minus the rectifier and DCR drops, above ${si(s.vout, 'V', 3)}. Use a buck-boost or SEPIC.`);
+  if (d0 < 0)
+    throw new InputError(`The input voltage (${si(s.vin, 'V', 3)}) is too close to the output voltage (${si(s.vout, 'V', 3)}) for a boost.`, [
+      GAIN,
+      `With the switch never on, the input passes straight through the inductor and rectifier, losing only their drops (${s.rect === 'diode' ? `V_F = ${si(s.vf, 'V', 3)}` : 'the sync FET'} and the winding resistance). That already leaves more than ${si(s.vout, 'V', 3)}, and switching can only raise it.`,
+      'To fix it, use a buck-boost or SEPIC converter, an LDO, or a lower input voltage.',
+    ], 'NO SOLUTION');
 
   const report: CalcReport = { calc: 'power/boost-converter', ok: true, solveFor: s.solveFor, results: [], graphs: [], tables: [], warnings, notes };
   // The CCM duty does not depend on L, fsw or C; a null (no self-consistent waveform, extreme drops) reads as NaN.
@@ -240,7 +285,12 @@ export function compute(st: BoostState): CalcReport {
   // keep only true roots (a jump in the forward model can look like a sign change)
   const realRoots = (xs: number[], g: (x: number) => number, target: number) => xs.filter((x) => Math.abs(g(x) - target) <= 1e-6 * Math.abs(target));
 
-  const inconsistent = () => new Error(`No self-consistent waveform: the inductor ripple is so large that the resistive drops (DCR + R_on) change the duty cycle within a cycle (L/R = ${si(s.l / (s.dcr + s.rSw), 's', 3)}). Raise L or fsw, or lower the resistances.`);
+  const inconsistent = () =>
+    new InputError(`The inductance (${si(s.l, 'H', 3)}) is far too small at this switching frequency (${si(s.fsw, 'Hz', 3)}): no consistent waveform exists.`, [
+      'The duty cycle is set by the voltage drops in the winding and the switch, which depend on the inductor current. With a tiny inductance the current swings so far within one cycle that those drops change the duty they set, and no repeating waveform fits.',
+      { eq: `L / R = ${si(s.l, 'H', 3)} / ${si(s.dcr + s.rSw, 'Ω', 3)} = ${si(s.l / (s.dcr + s.rSw), 's', 3)}, against a period of ${si(1 / s.fsw, 's', 3)}` },
+      'To fix it, raise the inductance or the switching frequency (solve for the inductance with a 20–40 % ripple ratio), or lower the resistances.',
+    ], 'NO SOLUTION');
   if ((s.solveFor === 'cout' || s.solveFor === 'ripplePct') && !analyzeBoost(toInputs(s))) throw inconsistent();
   if (s.solveFor === 'l' || s.solveFor === 'fsw') {
     const key = s.solveFor;
@@ -283,8 +333,18 @@ export function compute(st: BoostState): CalcReport {
   if (!o0) throw inconsistent();
   const o = o0;
   // Keep the outputs physical (and inside the solvable fields' ranges): ripple beyond these is a typo in L, fsw or C.
-  if (o.rippleRatio > 1e4) throw new Error(`The inductor ripple is ${si(o.dIL, 'A', 3)}, over 10 000 × the average current: L (${si(s.l, 'H', 3)}) or fsw (${si(s.fsw, 'Hz', 3)}) is far too small for this design.`);
-  if (o.dVout > s.vout) throw new Error(`The output ripple (${si(o.dVout, 'V', 3)}) would exceed Vout itself: Cout (${si(s.cout, 'F', 3)}) or fsw is far too small, or the ESR far too large.`);
+  if (o.rippleRatio > 1e4)
+    throw new InputError(`The inductor ripple (${si(o.dIL, 'A', 3)}) is over 10 000 times the average inductor current: the inductance (${si(s.l, 'H', 3)}) or the switching frequency (${si(s.fsw, 'Hz', 3)}) is far too small.`, [
+      'While the switch is on the input voltage ramps the inductor current up; the ripple is that ramp:',
+      { eq: 'ΔI_L = V_in × D / (L × f_sw)' },
+      `A ripple of 20–40 % of the average current is usual. A ratio over 10 000 is almost always a missing prefix (nH against µH, Hz against kHz). To fix it, check the inductance and the frequency, or solve for the inductance with a 30 % ripple ratio.`,
+    ]);
+  if (o.dVout > s.vout)
+    throw new InputError(`The output ripple (${si(o.dVout, 'V', 3)}) would be larger than the output voltage (${si(s.vout, 'V', 3)}).`, [
+      'The output capacitor alone feeds the load while the switch is on, and takes the pulsed rectifier current through its ESR, so the ripple is roughly',
+      { eq: 'ΔV_out ≈ I_out × D / (C_out × f_sw) + ESR × I_pk' },
+      `Here the output capacitance (${si(s.cout, 'F', 3)}) or the switching frequency is far too small, or the ESR far too large: perhaps a missing prefix (nF against µF). To fix it, solve for the output capacitance with the ripple you want (often 1 % of the output).`,
+    ]);
   if (s.solveFor !== 'l' && s.solveFor !== 'fsw') s.ripplePct = o.rippleRatio * 100;
   if (s.solveFor !== 'cout') s.dvOut = o.dVout;
   const T = o.period;
@@ -525,7 +585,7 @@ function graphs(s: BoostState, o: BoostOutputs): GraphSpec[] {
 
 export const def: CalcDef<BoostState> = {
   id: 'power/boost-converter',
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Steady-state CCM/DCM boost power stage: duty from inductor volt-second balance with switch, DCR and diode drops (Erickson & Maksimović ch. 3, 5); ripple, inductor, peak-current and capacitor equations per TI SLVA372 (Hauke); output/input ripple evaluated exactly on the pulsed rectifier and the inductor current (charge + ESR); RHP zero (1 − D)²R/(2πL) (Erickson ch. 8); first-order switching, Qrr and gate (TI SLUA618) losses. L, fsw and Cout are solved by root finding on the same forward model.',
   fields,

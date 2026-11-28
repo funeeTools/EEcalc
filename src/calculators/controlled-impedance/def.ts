@@ -1,7 +1,8 @@
 /** Controlled impedance — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import { invert } from '@/core/calc/solve';
-import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, type TableSpec, emptyReport, errorReport } from '@/core/calc/types';
+import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, type TableSpec, InputError, emptyReport, errorReport, failReport } from '@/core/calc/types';
+import { type Detail, WHY_COPPER, WHY_FREQUENCY, inField, nonNegative, outOfField, permittivity, positive, unreachable, whyHeight, whyTarget, whyWidth } from './errors';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_FREQ, U_LEN_PCB, U_THICK } from '@/core/unitsets';
@@ -178,14 +179,34 @@ export const toInputs = (s: CiState): CiInputs => ({ structure: s.structure, w: 
  */
 export const SL_TB_MAX = 0.45;
 
-const tbError = (i: CiInputs) =>
-  `The copper is too thick for the dielectric: T/b = ${(i.t / (2 * i.h + i.t)).toFixed(3)} is above ${SL_TB_MAX} (b = 2H + T; here H must be at least ${fLen((i.t * (1 / SL_TB_MAX - 1)) / 2)} for T = ${fLen(i.t)}). Cohn’s thickness correction is a thin-strip result, checked against a field solver only to T/b = 0.45. Use a thicker dielectric, thinner copper, or a 2-D field solver.`;
+/** Thinnest dielectric that keeps stripline copper T within T/b ≤ SL_TB_MAX. */
+const hMinFor = (t: number) => (t * (1 / SL_TB_MAX - 1)) / 2;
 
-/** Why the inputs cannot be analysed (null when they can). */
-export function geometryError(i: CiInputs): string | null {
-  if (i.t > i.w * 3) return `The copper (T = ${fLen(i.t)}) is more than three times as thick as the trace is wide: no closed-form strip model covers that shape.`;
-  if (i.structure === 'sl' && i.t / (2 * i.h + i.t) > SL_TB_MAX) return tbError(i);
+/** Why the inputs cannot be analysed, short message and explanation (null when they can). */
+export function geometryProblem(i: CiInputs): { msg: string; detail: Detail } | null {
+  if (i.t > i.w * 3)
+    return {
+      msg: `The copper (${fLen(i.t)}) is more than three times as thick as the trace is wide (${fLen(i.w)}).`,
+      detail: [
+        'The closed-form models treat a trace as a flat strip, wider than it is thick, with a correction for its thickness. A trace more than three times taller than it is wide is a different shape that none of them covers.',
+        `To fix it, use a trace at least ${fLen(i.t / 3)} wide, thinner copper, or a 2-D field solver.`,
+      ],
+    };
+  if (i.structure === 'sl' && i.t / (2 * i.h + i.t) > SL_TB_MAX)
+    return {
+      msg: `The copper (${fLen(i.t)}) is too thick for the dielectric height (${fLen(i.h)}) in the stripline model.`,
+      detail: [
+        'The stripline model (Cohn) treats the trace as a thin strip with a correction for its thickness. That correction has been checked against a 2-D field solver only while the copper is at most 0.45 of the spacing between the two planes:',
+        { eq: `T / (2H + T) = ${fLen(i.t)} / ${fLen(2 * i.h + i.t)} = ${(i.t / (2 * i.h + i.t)).toFixed(3)}, above ${SL_TB_MAX}` },
+        `To fix it, use a dielectric height of at least ${fLen(hMinFor(i.t))}, copper no thicker than ${fLen((2 * i.h * SL_TB_MAX) / (1 - SL_TB_MAX))}, or a 2-D field solver.`,
+      ],
+    };
   return null;
+}
+
+/** Why the inputs cannot be analysed (null when they can): the short message of `geometryProblem`. */
+export function geometryError(i: CiInputs): string | null {
+  return geometryProblem(i)?.msg ?? null;
 }
 
 function z0Of(s: CiState, key: Key | null, x: number): number {
@@ -202,11 +223,6 @@ export function solveFor(s: CiState, key: Key, target: number, samples = 160): {
   const inv = invert(g, target, { lo: r.lo, hi: r.hi, log: true, samples });
   for (const x of inv.roots) if (Math.abs(g(x) / target - 1) < 1e-9) return { ok: true, x };
   return { ok: false, zLo: g(r.lo), zHi: g(r.hi), closest: inv.closest, closestZ: inv.closestValue };
-}
-
-function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
-  return v;
 }
 
 export function compute(st: CiState): CalcReport {
@@ -227,49 +243,74 @@ export function compute(st: CiState): CalcReport {
  *    Hammerstad–Jensen thickness term non-monotonic in H, so a second H meets the same Z₀. That state is far
  *    outside the model (warned: T/H > 0.35).
  */
-function fail(msg: string, s: CiState): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
+function fail(e: { msg: string; detail: Detail }, s: CiState): CalcReport {
+  return failReport(ID, e.msg, e.detail, { solveFor: s.solveFor });
 }
+
+const CAP = 'A line’s impedance is set by its capacitance to the return plane: the more capacitance per unit length, the lower the impedance.';
+const Z_FROM_C = { eq: 'Z₀ = √ε_eff / (c₀ × C)' };
+const HOW: Record<Key, string> = {
+  w: 'A wider trace has more capacitance, so the impedance falls as the trace widens.',
+  h: 'A thicker dielectric moves the plane away and lowers the capacitance, so the impedance rises with the dielectric height.',
+  er: 'A higher permittivity raises the capacitance, so the impedance falls as the permittivity rises.',
+  g: 'Ground pour beside the trace adds capacitance, so the impedance rises as the gap opens and levels off at the plain microstrip value.',
+};
+const UP: Record<Key, string> = {
+  w: 'use a thicker dielectric or a lower permittivity, or lower the target.',
+  h: 'use a narrower trace or a lower permittivity, or lower the target.',
+  er: 'use a narrower trace or a thicker dielectric, or lower the target.',
+  g: 'use a narrower trace or a thicker dielectric (the gap can only pull the impedance below the plain microstrip value), or lower the target.',
+};
+const DOWN: Record<Key, string> = {
+  w: 'use a thinner dielectric or a higher permittivity, or raise the target.',
+  h: 'use a wider trace or a higher permittivity, or raise the target.',
+  er: 'use a wider trace or a thinner dielectric, or raise the target.',
+  g: 'use a wider trace or a thinner dielectric, or raise the target.',
+};
 
 function run(st: CiState): CalcReport {
   const s: CiState = { ...st };
   const k = s.solveFor;
-  if (!STRUCTURES.some((o) => o.value === s.structure)) throw new Error(`Unknown line type “${s.structure}”.`);
-  for (const key of ['w', 'h', 'g'] as const) if (key !== k && !(finite(LABEL[key], s[key]) > 0)) throw new Error(`${LABEL[key]} must be > 0.`);
-  if (k !== 'er' && !(finite('εr', s.er) >= 1)) throw new Error('εr must be ≥ 1.');
-  if (!(finite('Copper thickness', s.t) >= 0)) throw new Error('Copper thickness must be ≥ 0.');
-  if (!(finite('Mask thickness', s.c) >= 0) || !(finite('Cover thickness', s.hc) >= 0)) throw new Error('Mask and cover thickness must be ≥ 0.');
-  if (!(finite('Mask permittivity', s.erm) >= 1) || !(finite('Cover permittivity', s.erc) >= 1)) throw new Error('Mask and cover permittivity must be ≥ 1.');
-  if (!(finite('Frequency', s.f) > 0)) throw new Error('Frequency must be > 0.');
-  if (k !== 'z0' && !(finite('Target Z₀', s.z0) > 0)) throw new Error('Target Z₀ must be > 0.');
-  if (k === 'g' && s.structure !== 'cpwg') throw new Error('The gap G is only an input of the CPWG line type.');
+  if (!STRUCTURES.some((o) => o.value === s.structure)) throw new InputError(`Unknown line type "${String(s.structure)}".`, ['Choose the line type from the list: coated, surface or embedded microstrip, stripline, or grounded coplanar (CPWG).']);
+  if (k !== 'w') positive('Trace width', s.w, whyWidth());
+  if (k !== 'h') positive('Dielectric height', s.h, whyHeight('dielectric height'));
+  if (k !== 'g') positive('Gap to ground pour', s.g, 'The gap is the copper-free space between the trace and the ground pour beside it. With no gap the trace would touch the pour and short to ground.');
+  if (k !== 'er') permittivity('Permittivity', s.er);
+  nonNegative('Copper thickness', s.t, WHY_COPPER);
+  nonNegative('Mask thickness', s.c, 'Solder mask is typically 10–25 µm thick over the trace. Use 0 for bare copper.');
+  nonNegative('Cover above trace', s.hc, 'The cover is the dielectric over an embedded trace (the prepreg above it). Use 0 for none.');
+  permittivity('Mask permittivity', s.erm, 'Solder mask has a permittivity of about 3.3–4.0. Like every real insulator it is above 1, the value of vacuum.');
+  permittivity('Cover permittivity', s.erc);
+  positive('Frequency', s.f, WHY_FREQUENCY);
+  if (k !== 'z0') positive('Impedance', s.z0, whyTarget('impedance'));
+  if (k === 'g' && s.structure !== 'cpwg') throw new InputError('The gap to ground pour is only an input of the grounded coplanar (CPWG) line type.', ['Only a grounded coplanar line has ground pour beside the trace. Choose CPWG as the line type, or solve for another input.']);
 
   // the stripline copper limit does not depend on W, εr or G: report it as itself, not as an unreachable target
-  if (s.structure === 'sl' && k !== 'h' && s.t / (2 * s.h + s.t) > SL_TB_MAX) return { ...errorReport(ID, new Error(tbError(toInputs(s)))), solveFor: k };
+  if (s.structure === 'sl' && k !== 'h' && s.t / (2 * s.h + s.t) > SL_TB_MAX) return fail(geometryProblem(toInputs(s))!, s);
   if (k !== 'z0') {
     const r = solveFor(s, k, s.z0);
     if (!r.ok) {
-      const lo = RANGE[k].lo;
+      // the copper limits keep part of the range out of the model: quote the range the model covers
+      let lo = RANGE[k].lo;
+      if (k === 'w') lo = Math.max(lo, (s.t / 3) * (1 + 1e-9));
+      if (k === 'h' && s.structure === 'sl') lo = Math.max(lo, hMinFor(s.t) * (1 + 1e-9));
       const hi = RANGE[k].hi;
       const fx = (x: number) => (k === 'er' ? String(+x.toPrecision(4)) : fLen(x));
-      const span = Number.isFinite(r.zLo) && Number.isFinite(r.zHi) ? ` (${SYM[k]} = ${fx(lo)} … ${fx(hi)} gives ${fZ(Math.min(r.zLo, r.zHi))} … ${fZ(Math.max(r.zLo, r.zHi))})` : '';
-      const lever: Record<Key, string> = {
-        w: 'Z₀ falls as the trace widens: change H, εr or the target.',
-        h: 'Z₀ rises with the dielectric height: change W, εr or the target.',
-        er: 'Z₀ falls as εr rises: change the geometry or the target.',
-        g: 'Z₀ rises with the gap and levels off at the plain microstrip value: change W or H.',
-      };
-      const limit = s.structure === 'sl' && k === 'h' ? ` (H is limited to ≥ ${fLen((s.t * (1 / SL_TB_MAX - 1)) / 2)} by the copper thickness, T/b ≤ ${SL_TB_MAX}.)` : '';
-      return fail(`No ${SYM[k]} gives Z₀ = ${fZ(s.z0)} on this ${SNAME[s.structure].toLowerCase()}${span}. ${lever[k]}${limit}`, s);
+      const g = (x: number) => z0Of(s, k, x);
+      const limit = k === 'h' && s.structure === 'sl' && hMinFor(s.t) > RANGE.h.lo ? [`The dielectric height cannot go below ${fLen(hMinFor(s.t))} here: any thinner and the ${fLen(s.t)} copper is too thick for the stripline model.`] : [];
+      return fail(unreachable({ name: LABEL[k].toLowerCase(), target: s.z0, lo: fx(lo), hi: fx(hi), zA: g(lo), zB: g(hi), how: [`${CAP} ${HOW[k]}`, Z_FROM_C, ...limit], up: UP[k], down: DOWN[k] }), s);
     }
     s[k] = r.x;
   }
   const i = toInputs(s);
-  const gErr = geometryError(i);
-  if (gErr) return { ...errorReport(ID, new Error(gErr)), solveFor: k };
+  const gErr = geometryProblem(i);
+  if (gErr) return fail(gErr, s);
   const o = analyse(i);
   if (k === 'z0') {
-    if (!(o.z0 >= 1 && o.z0 <= 500)) return fail(`Z₀ = ${fZ(o.z0)} is outside 1–500 Ω, the range of the impedance field: check the dimensions and units.`, s);
+    if (!inField(o.z0, 1, 500)) {
+      const e = outOfField(o.z0, 1, 500);
+      return failReport(ID, e.msg, e.detail, { solveFor: k, status: 'OUT OF RANGE' });
+    }
     s.z0 = o.z0;
   }
   return report(s, o);
@@ -462,7 +503,7 @@ function compareTable(s: CiState): TableSpec {
 
 export const def: CalcDef<CiState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Five single-ended PCB lines: Hammerstad–Jensen (1980) microstrip with thickness correction; solder mask and embedded covers by the Wan–Hoorfar (2000) multilayer filling factor with Bahl–Stuchly (1980) air replacement; symmetric stripline by Cohn’s exact K/K′ with his thickness correction (Wheeler 1978); grounded CPW by Ghione–Naldi (1987) conformal mapping with a side-wall thickness term. Accuracy of each checked against a 2-D field solution. Solve-for uses bracketed Brent root finding on Z₀(x).',
   fields,

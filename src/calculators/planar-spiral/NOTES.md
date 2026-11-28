@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `pcb/planar-spiral-inductor` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-planar-spiral.test.ts`
+**Id:** `pcb/planar-spiral-inductor` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `diagram.ts`, `tests/calc-planar-spiral.test.ts`
 
 ## Purpose and scope
 Printed spiral inductor (square, hexagonal, octagonal or circular): L from Mohan 1999, DC and AC resistance, skin-effect factor, Q (an upper bound), current-crowding onset, and a table of quarter-turn layouts. Solve options: L from the layout (analysis), turns n for a target L, outer diameter for a target L. Graphs: L vs n, Q vs f. Drawing: to-scale copper spiral on bare laminate with the via, a dashed under-pass and terminals 1 and 2.
@@ -35,6 +35,8 @@ Not covered: substrate loss, self-resonance and parasitic capacitance (Q is skin
 - Via size scaled with w and was not clamped: n = 1.25, w = 1 mm, d_out = 5 mm gave huge vias running off the left edge, a hidden under-pass, d_in line and s arrow on a via, a triangular artefact on the terminal-1 lead → clamped, re-checked at extremes (wide hex, wide circle, very dense coils, s ≫ d_out).
 - Under-pass drawn with an inline dash and text note → `cuHidden` with a legend entry.
 - Harness: round trip of #56 with ×10 spacing returns a second root (L(n) non-monotonic near full fill): expected.
+- 2026-11-28 (error-format pass): analysis of d_out 1 m, n 200, w = s = 1 mm (all inside the field limits) gave "more than the 10 mH this page accepts" for 25.2 mH → inductance limit raised to 1 H (the field range now covers the 0.28 H maximum).
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-24, reviewed 2026-11-24 (via clamp, under-pass), fixed 2026-11-24.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: the inductance limit (10 mH) was below what the other field limits allow, so large coils gave an error instead of their inductance.

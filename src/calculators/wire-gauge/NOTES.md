@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `general/wire-gauge` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-wire-gauge.test.ts`
+**Id:** `general/wire-gauge` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-wire-gauge.test.ts`
 
 ## Purpose and scope
 - Converts between AWG, diameter and area (including IEC 60228 metric sizes).
@@ -64,3 +64,4 @@ Out of scope: AC skin effect (see the skin-depth pages), PCB traces (trace-width
 
 ## Changelog
 - 0.1.0 (2026-11-26): first release. AWG/mm²/diameter, Cu/Al resistance at temperature, voltage drop, size for a drop limit, NEC ampacity guide.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).

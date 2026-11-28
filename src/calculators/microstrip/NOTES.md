@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `rf/microstrip-impedance` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts` (cross-section drawing is in `index.ts`), `tests/calc-microstrip.test.ts`
+**Id:** `rf/microstrip-impedance` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts` (cross-section drawing is in `index.ts`), `tests/calc-microstrip.test.ts`
 
 ## Purpose and scope
 Z₀ and ε_eff of a bare microstrip line, solvable for width, substrate height, εr or Z₀, with dispersion, dielectric and conductor loss, and insertion loss for a line length. This was the first calculator of the project (phase 1, 2026-11-21) and is the reference pattern for "solve-for over a closed-form model". Its cross-section drawing is the reference for the shared PCB material kit (2026-11-24).
@@ -18,7 +18,7 @@ Not covered here: solder-mask coating, embedded microstrip, coupled pairs, copla
 - Warnings: W/H outside 0.01–100; εr above 128; T/H above 0.2 (the thickness correction is an empirical fit for thin strips); H/λ₀ above 0.13; f above the TE₁ surface-wave onset; copper only a few skin depths thick (loss estimate optimistic).
 
 ## Deliberate choices — ask before changing
-- **No solution is an error, not an "ok" report.** An unreachable Z₀ target returns `ok: false` naming the limit (e.g. "Z₀ = 500 Ω needs W < 100 nm on this substrate (… gives 285.5 mΩ … 326 Ω)"), so no stale solved value stays in the state. (Mode-switch harness review, 2026-11-23; style guide §5.)
+- **No solution is an error, not an "ok" report.** An unreachable Z₀ target returns `ok: false` naming the limit (e.g. "A characteristic impedance of 500 Ω needs a trace width below 100 nm on this substrate.", with the range in the Notes explanation), so no stale solved value stays in the state. (Mode-switch harness review, 2026-11-23; style guide §5.)
 - Picking a laminate while solving εr switches to Z₀ analysis; otherwise εr was re-solved and the dropdown bounced back to Custom (harness, 2026-11-23).
 - T = 0 is allowed: the conductor loss is then left out of the insertion loss with a warning "enter the real thickness" (round-2 review fix, 2026-11-21).
 - Unit parsing: metre vs µm inputs parse correctly (round-2 fix).
@@ -44,3 +44,4 @@ Not covered here: solder-mask coating, embedded microstrip, coupled pairs, copla
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-21 (phase 1, 2–3 independent review rounds), unit and T = 0 fixes 2026-11-21, mode-switch fixes 2026-11-23, cross-section redrawn with the PCB kit 2026-11-24.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).

@@ -1,7 +1,8 @@
 /** ADC SNR — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import { invert } from '@/core/calc/solve';
-import type { CalcDef, CalcReport, GraphSpec, ResultItem } from '@/core/calc/types';
+import type { CalcDef, CalcReport, ErrorDetailItem, GraphSpec, ResultItem } from '@/core/calc/types';
+import { InputError, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_FREQ } from '@/core/unitsets';
@@ -98,13 +99,19 @@ const fields: FieldSpec[] = [
       { kind: 'number', key: 'fs', symbol: 'f_s', label: 'Sample rate', units: U_FREQ, unitKey: 'fsUnit', min: 1, max: 1e12 },
       { kind: 'number', key: 'bw', symbol: 'BW', label: 'Signal bandwidth', units: U_FREQ, unitKey: 'bwUnit', min: 0, max: 1e12, zeroHint: 'fs/2', help: 'Bandwidth kept after digital filtering/decimation. Less than fs/2 gives processing gain 10·log10(fs/2BW). 0 = the full Nyquist band.' },
       { kind: 'number', key: 'fin', symbol: 'f_in', label: 'Input frequency', units: U_FREQ, unitKey: 'finUnit', min: 1e-3, max: 1e12, solvable: true, help: 'Analog input frequency (not the aliased one when undersampling). When solved: the highest input frequency that still meets the target.' },
-      { kind: 'number', key: 'ain', symbol: 'A_in', label: 'Input level', suffix: 'dBFS', min: -200, max: 0, help: 'Sine amplitude relative to full scale. Datasheets test at −1 dBFS. Jitter noise scales with the signal, quantization and thermal noise do not.' },
+      { kind: 'number', key: 'ain', symbol: 'A_in', label: 'Input level', suffix: 'dBFS', min: -200, max: 0, limitNote: '0 dBFS is a sine that just fills the full-scale range; anything larger clips.', help: 'Sine amplitude relative to full scale. Datasheets test at −1 dBFS. Jitter noise scales with the signal, quantization and thermal noise do not.' },
       { kind: 'number', key: 'tjClk', symbol: 't_j', label: 'Clock jitter (rms)', unit: 's', min: 0, max: 1e-6, solvable: true, help: 'RMS jitter of the sampling clock, integrated over the bandwidth that matters (see ADI MT-008 to convert phase noise). When solved: the maximum allowed.' },
     ],
   },
 ];
 
 const fmtDb = (v: number) => (Number.isFinite(v) ? `${v.toFixed(2)} dB` : '∞');
+/** dB for messages, with a true minus sign */
+const mDb = (v: number) => fmtDb(v).replace('-', '−');
+const LABEL: Record<string, string> = { snr: 'SNR incl. distortion', enob: 'Effective bits', n: 'Resolution', vfs: 'Full-scale range (p-p)', vn: 'Input noise (rms)', tjAp: 'Aperture jitter (rms)', fs: 'Sample rate', bw: 'Signal bandwidth', fin: 'Input frequency', ain: 'Input level', tjClk: 'Clock jitter (rms)' };
+const Q_EQ = { eq: 'SNR_q = 6.02 × N + 1.76 dB + 10 log₁₀(f_s / 2BW)' };
+const J_EQ = { eq: 'SNR_j = −20 log₁₀(2π × f_in × t_j)' };
+const TERMS = 'The SINAD adds up four noise powers: quantization (falls 6 dB per bit), thermal input noise, jitter (rises with the input frequency) and distortion (THD).';
 
 function inputsOf(s: AdcState): AdcInputs {
   return { n: s.n, fs: s.fs, bw: s.bw > 0 ? s.bw : s.fs / 2, fin: s.fin, ain: s.ain, vfs: s.vfs, vn: s.vn, tjClk: s.tjClk, tjAp: s.tjAp, thd: s.thd };
@@ -116,16 +123,21 @@ function logspace(a: number, b: number, n: number): number[] {
 
 export function compute(st: AdcState): CalcReport {
   for (const k of ['snr', 'enob', 'n', 'vfs', 'vn', 'tjAp', 'fs', 'bw', 'fin', 'ain', 'tjClk'] as const) {
-    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new Error(`${k} must be a finite number.`);
+    if (typeof st[k] !== 'number' || !Number.isFinite(st[k])) throw new InputError(`${LABEL[k]} is not a number.`, [`${LABEL[k]} needs a finite number, such as 70, 14, 250M or 100f.`]);
   }
-  if (st.thd != null && !Number.isFinite(st.thd)) throw new Error('THD must be a number or blank.');
-  if (!(st.fs > 0)) throw new Error('Sample rate must be > 0.');
-  if (st.bw < 0 || st.bw > st.fs / 2 * (1 + 1e-12)) throw new Error(`Signal bandwidth must be between 0 and fs/2 = ${si(st.fs / 2, 'Hz')} (0 = fs/2).`);
-  if (!(st.vfs > 0)) throw new Error('Full-scale range must be > 0.');
-  if (st.vn < 0 || st.tjAp < 0 || st.tjClk < 0) throw new Error('Noise and jitter must be ≥ 0.');
-  if (st.ain > 0) throw new Error('Input level must be ≤ 0 dBFS (a larger sine clips).');
-  if (st.solveFor !== 'n' && !(st.n >= 1)) throw new Error('Resolution must be ≥ 1 bit.');
-  if (st.solveFor !== 'fin' && !(st.fin > 0)) throw new Error('Input frequency must be > 0.');
+  if (st.thd != null && !Number.isFinite(st.thd)) throw new InputError('Total harmonic dist. is not a number.', ['Enter the THD in dBc from the datasheet (such as −85), or leave the box blank to leave distortion out.']);
+  if (!(st.fs > 0)) throw new InputError('Sample rate must be more than 0.', ['The sample rate sets the Nyquist band (0 to f_s/2) over which the noise spreads. Enter the ADC’s conversion rate.']);
+  if (st.bw < 0 || st.bw > (st.fs / 2) * (1 + 1e-12))
+    throw new InputError(`Signal bandwidth (${si(st.bw, 'Hz', 4)}) cannot be more than half the sample rate (${si(st.fs / 2, 'Hz', 4)}).`, [
+      'A sampled signal can only hold frequencies up to half the sample rate (the Nyquist limit), so the noise spreads over 0 to f_s/2 and a digital filter can only narrow that band, never widen it.',
+      `To fix it, enter a bandwidth up to ${si(st.fs / 2, 'Hz', 4)}, or 0 for the whole Nyquist band.`,
+    ]);
+  if (!(st.vfs > 0)) throw new InputError('Full-scale range (p-p) must be more than 0.', ['The full-scale range is the peak-to-peak input that spans every code (2 V p-p for many high-speed ADCs). It sets how big the thermal noise is compared with the signal.']);
+  for (const k of ['vn', 'tjAp', 'tjClk'] as const) if (st[k] < 0) throw new InputError(`${LABEL[k]} cannot be negative.`, ['Noise and jitter are rms values, which are never negative. Enter 0 to leave the term out.']);
+  if (st.ain > 0)
+    throw new InputError(`Input level (${+st.ain.toPrecision(4)} dBFS) cannot be above 0 dBFS.`, ['0 dBFS is a sine that just fills the ADC’s full-scale range. A bigger one clips at the top and bottom codes, and its SNR no longer follows these formulas. Datasheets test at −1 dBFS.']);
+  if (st.solveFor !== 'n' && !(st.n >= 1)) throw new InputError('Resolution must be at least 1 bit.', ['The resolution is the number of bits the converter outputs.']);
+  if (st.solveFor !== 'fin' && !(st.fin > 0)) throw new InputError('Input frequency must be more than 0.', ['The jitter noise is set by how fast the input changes at the sampling instant, so it needs the input frequency.', J_EQ]);
 
   const s: AdcState = { ...st };
   const warnings: string[] = [];
@@ -137,18 +149,19 @@ export function compute(st: AdcState): CalcReport {
   const sinadWith = (patch: Partial<AdcInputs>) => adcSnr({ ...inputsOf(s), ...patch }).sinad;
   let nExact: number | null = null;
   let finUnlimited = false;
-  const fail = (key: string, label: string, why: string): CalcReport => {
-    report.status = { text: 'NO SOLUTION', tone: 'fail' };
-    warnings.push(why);
-    report.results.push({ key, label, value: null, display: '—', primary: true, solved: true });
-    return report;
-  };
+  // No answer is an error (style guide §5b): it used to stay ok with a "—" box, which let the page and the
+  // API read a stale value as if it were solved.
+  const fail = (why: string, detail: ErrorDetailItem[]): CalcReport => failReport('signal/adc-snr', why, detail, { solveFor: s.solveFor });
+  const tgt = `The target (${mDb(target)})`;
 
   // The target typed as ENOB is shown as SINAD and vice versa: keep both inside their fields' ranges.
   if (solving) {
     const tEnob = (target - DB_1P5 - s.ain) / DB_PER_BIT;
     if (target < -500 || target > 1000 || tEnob < -100 || tEnob > 200)
-      throw new Error(`The target (${target.toFixed(1)} dB SINAD, ${tEnob.toFixed(1)} bits ENOB at ${s.ain} dBFS) is outside the range this page handles (−500…1000 dB, −100…200 bits).`);
+      throw new InputError(`The target (${mDb(target)}, ${+tEnob.toFixed(1)} effective bits) is outside the range this calculator handles.`, [
+        'The target is shown both as SINAD and as effective bits, so both must fit: −500 to 1000 dB and −100 to 200 bits. Real converters reach about 0 to 130 dB.',
+        'Check the target for a typing slip.',
+      ]);
   }
   // Switching ◎ from analysis makes the analysed SINAD the target, so a target equal to the best achievable
   // value (to rounding) is met, at the limit, rather than "no solution".
@@ -159,9 +172,19 @@ export function compute(st: AdcState): CalcReport {
     if (ceiling <= target) {
       // Name what actually caps SINAD: with no other noise source the limit is the bit count itself.
       const cap = adcSnr({ ...inputsOf(s), n: 64 }).share;
-      if (cap.q > 0.5) return fail('n', 'Resolution', `Target ${target.toFixed(2)} dB needs more than 64 bits — far beyond the 32 bits this page allows (and any real converter).`);
-      const limits = [cap.j > 0.01 ? 'jitter' : '', cap.th > 0.01 ? 'thermal noise' : '', cap.thd > 0.01 ? 'THD' : ''].filter(Boolean).join(' and ');
-      return fail('n', 'Resolution', `Target ${target.toFixed(2)} dB is out of reach at any resolution: ${limits} cap${limits.includes(' and ') ? '' : 's'} SINAD at ${fmtDb(ceiling)}. ${cap.thd > 0.5 ? 'Improve linearity (THD)' : 'Reduce jitter or input noise, lower f_in, or narrow BW'}.`);
+      if (cap.q > 0.5)
+        return fail(`${tgt} would need more than 64 bits.`, [
+          'Each bit of resolution halves the quantization step, which adds about 6 dB of SNR:',
+          Q_EQ,
+          `Even 64 bits fall short of ${mDb(target)}, and real converters stop at about 24 bits. To fix it, lower the target, or narrow the signal bandwidth for more processing gain.`,
+        ]);
+      const limits = [cap.j > 0.01 ? 'jitter' : '', cap.th > 0.01 ? 'thermal noise' : '', cap.thd > 0.01 ? 'distortion' : ''].filter(Boolean).join(' and ');
+      return fail(`${tgt} is above what the ${limits} allow${limits.includes(' and ') ? '' : 's'} at any resolution (${mDb(ceiling)}).`, [
+        TERMS,
+        'Adding bits only lowers the quantization noise. The other terms do not depend on the resolution, so together they set a ceiling that no number of bits can pass.',
+        ...(cap.j > 0.5 ? [{ eq: `SNR_j = −20 log₁₀(2π × ${si(s.fin, 'Hz', 4)} × ${si(Math.hypot(s.tjClk, s.tjAp), 's', 3)}) = ${mDb(adcSnr(inputsOf(s)).snrJ)}` }] : []),
+        cap.thd > 0.5 ? 'To fix it, improve the linearity (a better THD) or lower the target.' : 'To fix it, reduce the clock or aperture jitter or the input noise, lower the input frequency, narrow the signal bandwidth, or lower the target.',
+      ]);
     }
     if (sinadWith({ n: 1 }) >= target) nExact = 1;
     else {
@@ -171,10 +194,20 @@ export function compute(st: AdcState): CalcReport {
     // N is rounded up to a whole bit, so the achieved SINAD beats the target. Solving jitter or f_in for the
     // same target from here therefore gives a larger value than the one in the box: not a round-trip error.
     s.n = Math.max(1, Math.ceil(nExact - 1e-9));
-    if (s.n > 32) return fail('n', 'Resolution', `Needs ${nExact.toFixed(2)} bits — beyond the 32 bits this page allows.`);
+    if (s.n > 32)
+      return fail(`The resolution would be ${nExact.toFixed(2)} bits, more than the largest value this calculator accepts (32 bits).`, [
+        'Each bit of resolution adds about 6 dB of SNR:',
+        Q_EQ,
+        'Real converters stop at about 24 bits, where their own thermal noise takes over. To fix it, lower the target or narrow the signal bandwidth.',
+      ]);
   } else if (s.solveFor === 'tjClk') {
     const best = sinadWith({ tjClk: 0 });
-    if (best < target - tolDb) return fail('tjClk', 'Clock jitter', `Even a perfect clock gives only ${fmtDb(best)} (aperture jitter, quantization${s.vn > 0 ? ', thermal noise' : ''}${s.thd != null ? ', THD' : ''}); the target is ${target.toFixed(2)} dB.`);
+    if (best < target - tolDb)
+      return fail(`${tgt} is above what even a perfect clock gives (${mDb(best)}).`, [
+        TERMS,
+        `Clock jitter only adds noise, so a cleaner clock helps until the other terms take over. With no clock jitter at all the SINAD is still limited by the quantization${s.tjAp > 0 ? ', the aperture jitter' : ''}${s.vn > 0 ? ', the thermal noise' : ''}${s.thd != null ? ' and the distortion' : ''} to ${mDb(best)}.`,
+        'To fix it, lower the target, add bits, cut the input noise or the aperture jitter, or narrow the signal bandwidth.',
+      ]);
     if (best <= target + tolDb) {
       s.tjClk = 0;
       warnings.push(`The ${target.toFixed(2)} dB target is met only with a perfect clock (0 s): the other noise terms already use the whole budget.`);
@@ -183,20 +216,26 @@ export function compute(st: AdcState): CalcReport {
       warnings.push('Clock jitter up to 1 µs still meets the target — jitter does not limit this design.');
     } else {
       const r = invert((t) => sinadWith({ tjClk: t }), target, { lo: 1e-19, hi: 1e-6, samples: 260, log: true });
-      if (!r.ok) return fail('tjClk', 'Clock jitter', 'No clock jitter between 0.1 as and 1 µs meets the target.');
+      if (!r.ok) return fail('No clock jitter from 0.1 as to 1 µs meets the target.', [TERMS, J_EQ, 'Check the target and the other inputs for a typing slip.']);
       s.tjClk = r.roots[0];
     }
   } else if (s.solveFor === 'fin') {
     // finUnlimited: the target holds at every input frequency (no jitter) — reported as ∞, not as a failure.
     const best = sinadWith({ fin: 1e-3 });
-    if (best < target - tolDb) return fail('fin', 'Input frequency', `Even at low frequency SINAD is only ${fmtDb(best)}, below the ${target.toFixed(2)} dB target; jitter is not the limit. Add bits, cut input noise, or narrow BW.`);
+    if (best < target - tolDb)
+      return fail(`${tgt} is above the SINAD even at a very low input frequency (${mDb(best)}).`, [
+        TERMS,
+        'Jitter noise grows with the input frequency and vanishes at low frequency, so a lower input frequency cannot get past the other terms. Jitter is not what limits this design.',
+        Q_EQ,
+        'To fix it, add bits, cut the input noise, improve the THD, narrow the signal bandwidth, or lower the target.',
+      ]);
     if (Math.hypot(s.tjClk, s.tjAp) === 0 || sinadWith({ fin: 1e12 }) >= target) {
       finUnlimited = true;
       report.status = { text: 'NO LIMIT', tone: 'pass' };
       warnings.push(`The ${target.toFixed(2)} dB target is met at every input frequency (up to 1 THz): ${Math.hypot(s.tjClk, s.tjAp) === 0 ? 'with no jitter entered, f_in does not limit SNR. Enter the clock and aperture jitter for a real limit.' : 'jitter is too small to matter.'} Results below are at the f_in you entered.`);
     } else {
       const r = invert((f) => sinadWith({ fin: f }), target, { lo: 1e-3, hi: 1e12, samples: 300, log: true });
-      if (!r.ok) return fail('fin', 'Input frequency', 'No input frequency meets the target.');
+      if (!r.ok) return fail('No input frequency from 1 mHz to 1 THz meets the target.', [TERMS, J_EQ, 'Check the target and the other inputs for a typing slip.']);
       s.fin = r.roots[0];
     }
   }
@@ -320,7 +359,7 @@ function graphs(s: AdcState, bw: number, sinad: number, target: number | null): 
 
 export const def: CalcDef<AdcState> = {
   id: 'signal/adc-snr',
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'ADC noise budget: ideal quantization SNR 6.02N + 1.76 dB and oversampling processing gain 10·log10(fs/2BW) (ADI MT-001), jitter-limited SNR −20·log10(2π f_in t_j) with clock and aperture jitter added RSS (ADI MT-007/MT-008, AN-756), input-referred thermal noise, all combined as noise powers; SINAD with THD and ENOB = (SINAD − 1.76 − A_in)/6.02 (ADI MT-003). Solve-for uses bracketed Brent root finding on SINAD.',
   fields,

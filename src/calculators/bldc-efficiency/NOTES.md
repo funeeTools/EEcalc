@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `motor/bldc-efficiency` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-bldc-efficiency.test.ts`
+**Id:** `motor/bldc-efficiency` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-bldc-efficiency.test.ts`
 
 ## Purpose and scope
 Loss breakdown and efficiency of a BLDC/PMSM motor with its inverter: copper, iron, friction (or a no-load test), inverter conduction and switching, controller power. Solve the current for a torque, the torque for a current, or the top speed on the DC bus. Graphs: losses and efficiency vs torque, efficiency-map slices, losses vs speed. Drawing: power-flow diagram.
@@ -43,3 +43,4 @@ Not covered: field weakening (i_d = 0 only), thermal feedback on R, saturation, 
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed and fixed 2026-11-23, harness 2026-11-23.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); out-of-range errors now use the core OUT OF RANGE status (red).

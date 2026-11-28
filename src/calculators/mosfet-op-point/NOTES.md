@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `general/mosfet-operating-point` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-mosfet-op-point.test.ts`
+**Id:** `general/mosfet-operating-point` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-mosfet-op-point.test.ts`
 
 ## Purpose and scope
 DC operating point of an enhancement MOSFET, N or P channel, with R_D, biased by a fixed V_GS or by an R1/R2 divider with R_S. Results: I_D, V_DS, region, g_m, r_o and gain estimates, plus the bias across the V_th spread. Switching use (R_DS(on), gate charge) lives on transistor-switch.
@@ -52,3 +52,4 @@ DC operating point of an enhancement MOSFET, N or P channel, with R_D, biased by
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: square-law MOSFET bias point, N/P channel, fitted to datasheet g_fs or a point.
+- 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).
