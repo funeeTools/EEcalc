@@ -171,6 +171,72 @@ least surprising valid state.
   Reset.
 - **A → B → A returns to the same answer** when no number changed in between.
 
+## 5b. Errors
+
+When the inputs have no answer, the page shows **one short message** in the Results tab and **the full
+explanation** in a red Error section at the top of the Notes tab. The user decided this format on
+2026-11-28; every calculator follows it.
+
+```
+Results tab:  Error: Output voltage (15 V) cannot be more than the input voltage (12 V). (See Notes)
+Notes tab:    ERROR
+              Output voltage (15 V) cannot be more than the input voltage (12 V).
+              A voltage divider is two resistors in series across the input. The output is taken
+              across the bottom resistor, so it is always a fraction of the input:
+                            Vout = Vin × R₂ / (R₁ + R₂)
+              With real, positive resistors that fraction is always below 1, … To fix it, …
+```
+
+The page adds "Error: " and "(See Notes)"; you write only the sentence.
+
+**The short message** (`report.error`)
+- One plain-English sentence that says what is wrong.
+- **Input names, never symbols:** "Output voltage", not "Vout" or "V_out". Use the field's label, with a
+  capital only at the start of the sentence ("the top resistor").
+- **No equations** and no ratios like "0 < Vout/Vin < 1".
+- **Values in brackets** where they help: a number the user can check or change, or two numbers whose
+  comparison explains the error. "The supply voltage (2.5 V) is lower than the voltage one LED needs
+  (3.1 V)." Leave the value out when the sentence already contains it ("must be more than 0") or when
+  it is only the answer the page cannot give. Format values with `si()` ("2.5 V", "4.7 kΩ").
+- Name the cause the user can act on. "The series resistor (0.01 Ω) is far too small: the LED current
+  would be 1000 A" beats "LED current is out of range".
+
+**The explanation** (`report.errorDetail`, an array)
+- Strings are paragraphs; `{ eq: '…' }` is an equation on its own line (`_` makes subscripts, as in
+  field symbols: `'V_out = V_in × R₂ / (R₁ + R₂)'`). Two to four items is typical.
+- Explain **how the electronics works and why the request is impossible**, in plain English first, then
+  the equation with the user's own numbers where that helps.
+- End with **how to fix it**: which input to change and in which direction, with the number that would
+  work when you can compute it ("use a top resistor below 5 kΩ"), or what a designer would do instead
+  (a boost converter, a buffer, a finer E-series).
+
+**How to produce one**
+- No answer for valid inputs: `return failReport(ID, message, detail, { solveFor: s.solveFor })`
+  (status NO SOLUTION).
+- An input the calculation cannot use (deep inside a model or helper): `throw new InputError(message,
+  detail)`; `errorReport` turns it into the report (status INPUT ERROR). A plain `throw new Error` is
+  only for programming bugs that should never happen.
+- Both are in `src/core/calc/types.ts`. Worked examples: `src/calculators/voltage-divider/def.ts` and
+  `src/calculators/led-resistor/def.ts`.
+
+**What the core does for you**
+- A **typed value outside a field's `min`/`max`**, not a number, or not whole for an `integer` field
+  (never rounded silently) becomes the page's error, and the old results are hidden until the box is
+  fixed. The message is generated from the label and limits ("Bottom resistor must be more than 0.").
+  Give the field a **`limitNote`** saying in plain English why the limit exists ("A 0 Ω bottom resistor
+  is a plain wire that shorts the output to ground…"); it becomes the explanation.
+- A **solved value outside its field's range** becomes "The top resistor would have to be 10 PΩ, more
+  than the largest value this calculator accepts (1 TΩ)." with a generic explanation. When you can
+  name the likely cause, check for it in `compute` first and fail with a specific message (the LED
+  page does this for an absurd current).
+- Warnings computed from an impossible answer are dropped.
+
+**Checklist for every calculator**
+1. Every failure path uses `failReport` or `InputError` with a short message and an explanation.
+2. Fields with physical limits have a `limitNote`.
+3. A test triggers each failure and checks `report.error` exactly (the wording is part of the design).
+4. Not every unusual input is an error: if a real answer exists (Vout = 0 V gives Vin = 0 V), show it.
+
 ## 6. Results (the main tab)
 
 - **Headline:** 2–5 `primary: true` results become big cards. These are the answers the user came
@@ -396,7 +462,7 @@ table and graph is retrievable. Your job is only to:
 - keep `ResultItem.key`s stable and meaningful (they are API names);
 - write `method` (one sentence plus sources);
 - use `controls` for any settable top-level key that is not a form field;
-- validate in `compute`, and throw an `Error` with a human message for bad combinations.
+- validate in `compute`, and report bad combinations with `failReport` / `InputError` in the §5b error format.
 
 WebMCP tool registration exists in `src/app/api.ts` but is **experimental and deliberately kept out
 of the public docs** (`public/ai.html`, `public/llms.txt`, README) until browser support settles.

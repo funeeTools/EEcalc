@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `power/led-resistor` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-led-resistor.test.ts`
+**Id:** `power/led-resistor` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-led-resistor.test.ts`
 
 ## Purpose and scope
 Series resistor for n LEDs per string, optionally m parallel strings: solve R, I_F or the supply V_s; standard-value result, resistor power and rating, efficiency, worst-case current at maximum V_f, current-vs-supply and current-vs-V_f-spread graphs.
@@ -44,3 +44,4 @@ Not covered: constant-current drivers, PWM dimming, multiplexing, one shared res
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-22, reviewed and fixed 2026-11-22, diagram 2026-11-22, row tones 2026-11-23, harness 2026-11-23.
+- 0.1.1 (2026-11-28) — errors rewritten in the new format (style guide §5b), messages approved by the user on 2026-11-28; separate messages for too many LEDs, one LED needing more than the supply, and exactly zero headroom; an absurd solved current names the resistor as the likely cause.

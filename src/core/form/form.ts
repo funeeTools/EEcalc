@@ -8,7 +8,7 @@
  *  - `suffix`: fixed text after the box ("°C", "oz/ft²")
  */
 
-import { engString, parseEng } from '@/core/units';
+import { engString, parseEng, si } from '@/core/units';
 import { h, clear, symNodes } from '@/core/ui/dom';
 import { preferredUnit, settings, type UnitFamily } from '@/core/settings';
 import { unitFamily } from '@/core/unitsets';
@@ -32,6 +32,33 @@ export function snapToLimit(v: number, min?: number, max?: number): number {
 
 type Scope = Record<string, any>;
 export type ChangeKind = 'value' | 'setting';
+
+/** A typed value the form refused (not a number, outside the limits, not whole): reported as the page's error. */
+export interface FieldIssue {
+  key: string;
+  /** The short error message (style guide §5b) */
+  message: string;
+  /** The Notes explanation */
+  detail: string[];
+}
+
+/** "Top resistor" → "top resistor", but "LED current" stays (an acronym keeps its capitals). */
+export function lowerFirst(label: string): string {
+  return /^[A-Z][a-z]/.test(label) ? label[0].toLowerCase() + label.slice(1) : label;
+}
+
+/** A limit or value of a number field in readable units: "1 mΩ" rather than "1e-6 kΩ". */
+export function fieldValueText(f: NumberField, v: number, unitChoice?: string): string {
+  if (f.unit && !f.units) return si(v, f.unit, 4);
+  if (f.units) {
+    const base = Object.keys(f.units).find((u) => f.units![u] === 1);
+    // An SI base unit (Ω, m, Hz, A, F …) gets an auto prefix; otherwise use the unit shown in the box.
+    if (base && /^[A-Za-zΩµ°]{1,3}$/.test(base) && !['in', 'mil', 'ft', 'oz', 'mi'].includes(base)) return si(v, base, 4);
+    const u = unitChoice && f.units[unitChoice] ? unitChoice : Object.keys(f.units)[0];
+    return `${+(v / f.units[u]).toPrecision(4)} ${u}`;
+  }
+  return `${+v.toPrecision(4)}${f.suffix ? ` ${f.suffix}` : ''}`;
+}
 type Pred = (scope: Scope, root: Scope) => boolean;
 
 interface Base {
@@ -71,6 +98,11 @@ export interface NumberField extends Base {
   min?: number;
   max?: number;
   integer?: boolean;
+  /**
+   * Why the limits are what they are, in plain English, for the Notes explanation when a typed value is
+   * outside them (style guide §5b), e.g. "A 0 Ω resistor is a wire: it would short the output to ground."
+   */
+  limitNote?: string;
   /** Significant digits shown while the field is solved (default 4–5). Converters, whose solved rows are the answer, want more. */
   digits?: number;
   /** Shown as placeholder when the value is 0, e.g. "auto" */
@@ -173,6 +205,8 @@ function fmtPlain(v: number, digits = 6): string {
 
 export class Form<S extends Scope> {
   private bindings: Binding[] = [];
+  /** Typed values the form refused, by row; the page reports the first visible one instead of computing */
+  private issues = new Map<HTMLElement, FieldIssue>();
   /** Any field is solvable → rows reserve space for the solve button so labels line up. */
   private hasSolve: boolean;
 
@@ -197,6 +231,7 @@ export class Form<S extends Scope> {
     const scroll = this.host.scrollTop;
     clear(this.host);
     this.bindings = [];
+    this.issues.clear();
     this.host.appendChild(this.renderFields(this.spec, this.state));
     this.refresh();
     this.host.scrollTop = scroll;
@@ -210,6 +245,22 @@ export class Form<S extends Scope> {
       if (b.setEnabled) b.setEnabled(b.spec.enabled ? b.spec.enabled(b.scope, this.state) : true);
       b.sync?.();
     }
+  }
+
+  /** The first refused value in a visible, enabled row (in form order), or null. */
+  firstIssue(): FieldIssue | null {
+    for (const b of this.bindings) {
+      const issue = this.issues.get(b.row);
+      if (issue && !b.row.hidden && !b.row.classList.contains('disabled') && b.row.isConnected) return issue;
+    }
+    return null;
+  }
+
+  private setIssue(row: HTMLElement, issue: FieldIssue | null): void {
+    const had = this.issues.get(row);
+    if (issue) this.issues.set(row, issue);
+    else this.issues.delete(row);
+    if (JSON.stringify(had ?? null) !== JSON.stringify(issue)) this.onChange(this.state, 'value');
   }
 
   private changed(structural = false, kind: ChangeKind = 'value'): void {
@@ -307,11 +358,15 @@ export class Form<S extends Scope> {
         input.value = isSolved() ? (Math.abs(v) === Infinity ? (v > 0 ? '∞' : '−∞') : '—') : '';
         input.placeholder = f.optional && !isSolved() ? f.zeroHint ?? '—' : '';
         input.classList.remove('invalid');
+        this.issues.delete(row);
         return;
       } else input.value = f.unit && !f.units ? engString(v, isSolved() ? f.digits ?? 4 : settings().inputDigits) : fmtPlain(v / scaleOf(), isSolved() ? f.digits ?? 5 : settings().inputDigits);
       input.placeholder = v === 0 && f.zeroHint && !f.optional ? f.zeroHint : '';
       if (v === 0 && f.zeroHint && !f.optional && !isSolved()) input.value = '';
       input.classList.remove('invalid');
+      input.removeAttribute('aria-invalid');
+      // showing the stored value again drops a refused one (reset, solved with ◎, set from outside)
+      this.issues.delete(row);
       input.title = isSolved() ? 'Calculated result' : '';
     };
     const commit = () => {
@@ -333,6 +388,7 @@ export class Form<S extends Scope> {
       let v: number;
       if (!raw && f.optional) {
         input.classList.remove('invalid');
+        this.setIssue(row, null);
         if (scope[f.key] !== null) {
           scope[f.key] = null;
           this.changed();
@@ -342,16 +398,13 @@ export class Form<S extends Scope> {
       if (!raw && f.zeroHint) v = 0;
       else v = parseEng(raw, f.unit ?? '');
       if (Number.isFinite(v) && f.units) v *= scaleOf();
-      if (Number.isFinite(v) && f.integer) v = Math.round(v);
       if (Number.isFinite(v)) v = snapToLimit(v, f.min, f.max);
-      let err = '';
-      const fmtLim = (x: number) => (f.unit && !f.units ? engString(x) + f.unit : `${fmtPlain(x / scaleOf())} ${unitKey ? scope[unitKey] : f.suffix ?? ''}`.trim());
-      if (!Number.isFinite(v)) err = 'Not a number. Examples: 4.7k, 2.2u, 10n, 1e-3';
-      else if (f.min != null && v < f.min) err = `Minimum ${fmtLim(f.min)}`;
-      else if (f.max != null && v > f.max) err = `Maximum ${fmtLim(f.max)}`;
-      input.classList.toggle('invalid', !!err);
-      input.title = err;
-      if (err) return;
+      const issue = this.checkNumber(f, v, raw, unitKey ? scope[unitKey] : undefined);
+      input.classList.toggle('invalid', !!issue);
+      input.title = issue?.message ?? '';
+      input.setAttribute('aria-invalid', String(!!issue));
+      this.setIssue(row, issue);
+      if (issue) return;
       if (scope[f.key] !== v) {
         scope[f.key] = v;
         this.changed();
@@ -420,6 +473,28 @@ export class Form<S extends Scope> {
         row.classList.toggle('disabled', !on);
       },
     });
+  }
+
+  /**
+   * Is a typed value usable? Returns the error to report (style guide §5b) or null. Integers are never
+   * rounded silently: 2.5 LEDs is an error, not 3.
+   */
+  private checkNumber(f: NumberField, v: number, raw: string, unitChoice?: string): FieldIssue | null {
+    const text = (x: number) => fieldValueText(f, x, unitChoice);
+    const range = `${f.min != null ? text(f.min) : 'any negative value'} to ${f.max != null ? text(f.max) : 'any value'}`;
+    const why = f.limitNote ? [f.limitNote] : [];
+    const slip = 'A value outside the range is usually a typing slip: a missing or extra prefix (k, m, µ), or a value typed in the wrong unit.';
+    if (!Number.isFinite(v))
+      return { key: f.key, message: `${f.label} is not a number (“${raw}”).`, detail: ['Type a number, optionally with an SI prefix or its unit: 4.7k, 2.2u, 10n, 1e-3, 3.3 V. Fractions such as 1/2 and expressions such as 2+3 are not accepted.'] };
+    if (f.integer && !Number.isInteger(v))
+      return { key: f.key, message: `${f.label} must be a whole number (not ${raw}).`, detail: [`${f.label} counts whole things, so it accepts only whole numbers (${range}).`, ...why] };
+    if (f.min != null && v < f.min) {
+      const message = f.min > 0 && v <= 0 ? `${f.label} must be more than 0.` : f.min === 0 ? `${f.label} cannot be negative.` : `${f.label} (${text(v)}) is below the smallest value this calculator accepts (${text(f.min)}).`;
+      return { key: f.key, message, detail: [`This input accepts ${range}.`, ...(why.length ? why : [slip])] };
+    }
+    if (f.max != null && v > f.max)
+      return { key: f.key, message: `${f.label} (${text(v)}) is above the largest value this calculator accepts (${text(f.max)}).`, detail: [`This input accepts ${range}.`, ...(why.length ? why : [slip])] };
+    return null;
   }
 
   private selectField(f: SelectField, scope: Scope): HTMLElement {

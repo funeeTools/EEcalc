@@ -69,7 +69,8 @@ describe('LED resistor — edge cases', () => {
   it('zero headroom fails despite float rounding (3 × 2.3 V on 6.9 V)', () => {
     const r = run({ solveFor: 'r', vs: 6.9, n: 3, vf: 2.3, vfMax: 2.3, iF: 0.01, led: 'Custom' });
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/at most 2/);
+    expect(r.error).toBe('The LEDs (6.9 V) use the whole supply voltage (6.9 V), leaving none for the resistor.');
+    expect(r.errorDetail?.join(' ')).toMatch(/use 2 LEDs per string/);
     expect(run({ solveFor: 'iF', vs: 6.9, n: 3, vf: 2.3, vfMax: 2.3, r: 100, led: 'Custom' }).ok).toBe(false);
   });
   it('max LEDs in series is strict when Vs is an exact multiple of Vf max', () => {
@@ -85,7 +86,8 @@ describe('LED resistor — edge cases', () => {
   it('supply below n·Vf is an error with a suggestion', () => {
     const r = run({ vs: 3, n: 2 });
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/cannot forward-bias/);
+    expect(r.error).toMatch(/is too low to light \d+ LEDs in series/);
+    expect(r.errorDetail?.join(' ')).toMatch(/at most \d+ LED/);
     expect(run({ solveFor: 'iF', vs: 1.9, r: 100 }).ok).toBe(false);
   });
   it('bad inputs report errors, never NaN', () => {
@@ -138,7 +140,7 @@ describe('LED resistor — mode-switch regressions', () => {
   it('a supply below one LED says so instead of "at most 0"', () => {
     const r = def.compute({ ...def.defaults(), vs: 0.5 });
     expect(r.ok).toBe(false);
-    expect(r.error).not.toMatch(/at most 0/);
-    expect(r.error).toMatch(/Even one LED/);
+    expect(r.errorDetail?.join(' ')).not.toMatch(/at most 0/);
+    expect(r.error).toMatch(/is lower than the voltage one LED needs/);
   });
 });

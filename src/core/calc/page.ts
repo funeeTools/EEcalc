@@ -12,9 +12,9 @@ import { SmithChart } from '@/core/plot/smith';
 import { buildCalcPage, type CalcSlots } from '@/core/ui/calc-page';
 import { h, clear, debounce, downloadFile, storage, symNodes } from '@/core/ui/dom';
 import { settings, onSettings } from '@/core/settings';
-import { si } from '@/core/units';
+import { fieldValueText, lowerFirst } from '@/core/form/form';
 import { applyDefValues, applyUnitPrefs, findField, getPath, setPath } from './fields';
-import { type CalcDef, type CalcReport, type GraphSpec, type ResultItem, type TheoryContent, errorReport } from './types';
+import { type CalcDef, type CalcReport, type ErrorDetailItem, type GraphSpec, type ResultItem, type TheoryContent, errorReport, failReport } from './types';
 
 export interface CalcView {
   /** Add custom tabs / widgets. Return a cleanup function. */
@@ -193,25 +193,20 @@ function guardSolvedRange(def: CalcDef<any>, state: Record<string, any>, report:
     const low = f.min != null && r.value < f.min - tol;
     const high = f.max != null && r.value > f.max + tol;
     if (!low && !high) continue;
-    // value and range in the unit the input box shows
+    // value and range in readable units ("1 mΩ … 1 TΩ")
     const scope = found!.parentPath ? getPath(state, found!.parentPath) ?? state : state;
     const choice = f.units ? scope[f.unitKey ?? `${f.key}Unit`] ?? f.defaultUnit ?? Object.keys(f.units)[0] : undefined;
-    const fmt = (v: number) =>
-      f.units && choice && f.units[choice]
-        ? ((u) => `${+(v / f.units![u]).toPrecision(4)} ${u}`)(readableUnit(f.units, choice, v))
-        : f.unit && Math.abs(v) < 1e15 && Math.abs(v) >= 1e-15
-          ? si(v, f.unit, 4)
-          : `${+v.toPrecision(4)}${f.unit || f.suffix ? ` ${f.unit ?? f.suffix}` : ''}`;
-    const range = `${f.min != null ? fmt(f.min) : '−∞'} … ${f.max != null ? fmt(f.max) : '∞'}`;
+    const fmt = (v: number) => (Math.abs(v) < 1e15 && (Math.abs(v) >= 1e-15 || v === 0) ? fieldValueText(f, v, choice) : `${v.toPrecision(3)}${f.unit ? ` ${f.unit}` : ''}`);
+    const range = `${f.min != null ? fmt(f.min) : 'any negative value'} to ${f.max != null ? fmt(f.max) : 'any value'}`;
+    const name = lowerFirst(f.label);
+    const detail: ErrorDetailItem[] = [
+      `The other inputs ask for a ${name} of ${fmt(r.value)}. This input accepts ${range}, which covers every practical design.`,
+      ...(f.limitNote ? [f.limitNote] : []),
+      'An answer this far outside the range usually means another input is off by a large factor: a value typed in mV instead of V, say, or in Ω instead of kΩ. Check the inputs this answer depends on, or click ◎ on another input to solve for that instead.',
+    ];
     return {
-      ...report,
-      ok: false,
-      error: `The solved ${f.label.charAt(0).toLowerCase() + f.label.slice(1)} (${fmt(r.value)}) is outside the range this input accepts (${range}). Change the other inputs so the answer lands in that range.`,
-      status: { text: 'OUT OF RANGE', tone: 'warn' },
+      ...failReport(def.id, `The ${name} would have to be ${fmt(r.value)}, ${high ? 'more than the largest' : 'less than the smallest'} value this calculator accepts (${fmt(high ? f.max! : f.min!)}).`, detail, { solveFor: report.solveFor, status: 'OUT OF RANGE' }),
       results: report.results.filter((x) => !x.solved),
-      // graphs and tables were drawn from the impossible value: do not show them
-      graphs: [],
-      tables: [],
     };
   }
   return report;
@@ -351,7 +346,10 @@ export class CalcController {
   /** Run the calculation now and redraw everything. */
   run(): CalcReport {
     const prev = this.report;
-    let report = runCompute(this.def, this.state);
+    // A value the form refused (not a number, outside its limits, not whole) is the error: the results of
+    // the last good value would be stale, so they are not shown.
+    const issue = this.form.firstIssue();
+    let report = issue ? failReport(this.def.id, issue.message, issue.detail, { solveFor: this.state.solveFor, status: 'INPUT ERROR' }) : runCompute(this.def, this.state);
     if (this.settingChanged) report = this.fallBackToAnalysis(prev, report);
     this.settingChanged = false;
     this.report = report;
@@ -665,7 +663,9 @@ export class CalcController {
     const p = this.resultsPane;
     clear(p);
     if (!r.ok) {
-      p.appendChild(h('div', { class: 'result-error' }, h('strong', null, 'Cannot calculate: '), r.error ?? 'invalid input'));
+      // Style guide §5b: "Error: <short message> (See Notes)"; the explanation is in the Notes tab.
+      const see = r.errorDetail?.length ? h('button', { class: 'link-btn', type: 'button', onclick: () => this.slots.info.show('notes') }, '(See Notes)') : null;
+      p.appendChild(h('div', { class: 'result-error', role: 'alert' }, h('strong', null, 'Error: '), r.error ?? 'these inputs cannot be calculated.', see ? ' ' : null, see));
       return;
     }
     const top = h('div', { class: 'results-top' });
@@ -725,10 +725,14 @@ export class CalcController {
   private renderNotes(r: CalcReport): void {
     const p = this.notesPane;
     clear(p);
+    if (!r.ok) {
+      const body = (r.errorDetail ?? []).map((x) => (typeof x === 'string' ? h('p', null, x) : h('p', { class: 'error-eq' }, ...symNodes(x.eq))));
+      p.appendChild(h('div', { class: 'block notes-error' }, h('h4', { class: 'block-title' }, 'Error'), h('p', { class: 'error-short' }, r.error ?? ''), ...body));
+    }
     if (r.warnings.length) p.appendChild(h('div', { class: 'block' }, h('h4', { class: 'block-title' }, 'Warnings'), h('ul', { class: 'notes notes-warn' }, ...r.warnings.map((w) => h('li', null, w)))));
     if (r.notes.length) p.appendChild(h('div', { class: 'block' }, h('h4', { class: 'block-title' }, 'Model notes & assumptions'), h('ul', { class: 'notes' }, ...r.notes.map((w) => h('li', null, w)))));
     if (this.def.method) p.appendChild(h('div', { class: 'block' }, h('h4', { class: 'block-title' }, 'Method'), h('p', { class: 'pane-caption' }, this.def.method)));
-    this.slots.info.setBadge('notes', r.warnings.length ? String(r.warnings.length) : null);
+    this.slots.info.setBadge('notes', !r.ok ? '!' : r.warnings.length ? String(r.warnings.length) : null, !r.ok ? 'fail' : 'warn');
   }
 }
 

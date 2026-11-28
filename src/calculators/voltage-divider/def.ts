@@ -1,7 +1,7 @@
 /** Resistive voltage divider — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport, type ErrorDetailItem } from '@/core/calc/types';
 import { nearestE } from '@/core/eseries';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
@@ -51,8 +51,8 @@ const fields: FieldSpec[] = [
     fields: [
       { kind: 'number', key: 'vin', symbol: 'V_in', label: 'Input voltage', unit: 'V', solvable: true, min: -1e6, max: 1e6, help: 'Voltage across the whole divider. Negative values work too: Vout then has the same sign.' },
       { kind: 'number', key: 'vout', symbol: 'V_out', label: 'Output voltage', unit: 'V', solvable: true, min: -1e6, max: 1e6, help: 'Voltage across R₂. With a load R_L this is the loaded output, so solving for R₁, R₂ or Vin compensates for the load.' },
-      { kind: 'number', key: 'r1', symbol: 'R₁', label: 'Top resistor', units: U_R, unitKey: 'r1Unit', solvable: true, min: 1e-3, max: 1e12 },
-      { kind: 'number', key: 'r2', symbol: 'R₂', label: 'Bottom resistor', units: U_R, unitKey: 'r2Unit', solvable: true, min: 1e-3, max: 1e12 },
+      { kind: 'number', key: 'r1', symbol: 'R₁', label: 'Top resistor', units: U_R, unitKey: 'r1Unit', solvable: true, min: 1e-3, max: 1e12, limitNote: 'A 0 Ω top resistor is a plain wire that ties the output to the input.' },
+      { kind: 'number', key: 'r2', symbol: 'R₂', label: 'Bottom resistor', units: U_R, unitKey: 'r2Unit', solvable: true, min: 1e-3, max: 1e12, limitNote: 'A 0 Ω bottom resistor is a plain wire that shorts the output to ground, so it would read 0 V whatever the other values.' },
     ],
   },
   {
@@ -81,14 +81,18 @@ const fI = (i: number) => si(i, 'A', 3);
 const fP = (p: number) => si(p, 'W', 3);
 const pct = (x: number, d = 2) => `${x >= 0 ? '+' : '−'}${Math.abs(x * 100).toFixed(d)} %`;
 
-function fail(msg: string, s: DividerState): CalcReport {
-  return { ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } };
+/** No answer exists for these (valid) inputs: short message + Notes explanation (style guide §5b). */
+function fail(msg: string, detail: ErrorDetailItem[], s: DividerState): CalcReport {
+  return failReport(ID, msg, detail, { solveFor: s.solveFor });
 }
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number. Type a value such as 4.7k, 12 or 3.3.`]);
   return v;
 }
+
+const DIVIDES = 'A voltage divider is two resistors in series across the input. The output is taken across the bottom resistor, so it is always a fraction of the input:';
+const DIVIDER_EQ = { eq: 'V_out = V_in × R₂ / (R₁ + R₂)' };
 
 export function compute(st: DividerState): CalcReport {
   try {
@@ -100,17 +104,18 @@ export function compute(st: DividerState): CalcReport {
 
 function run(st: DividerState): CalcReport {
   const s: DividerState = { ...st };
-  const rl = s.rl == null ? null : finite('R_L', s.rl);
-  if (rl != null && !(rl > 0)) throw new Error('Load resistance must be > 0 (leave it blank for no load).');
-  const tol = finite('Tolerance', s.tol) / 100;
-  if (tol < 0 || tol >= 1) throw new Error('Tolerance must be between 0 and 100 %.');
+  const rl = s.rl == null ? null : finite('Load resistance', s.rl);
+  if (rl != null && !(rl > 0)) throw new InputError('Load resistance must be more than 0.', ['A 0 Ω load is a short circuit across the output, which would then always read 0 V. Leave the box blank for an unloaded divider.']);
+  const tol = finite('Resistor tolerance', s.tol) / 100;
+  if (tol < 0 || tol >= 1) throw new InputError(`Resistor tolerance (${+(tol * 100).toPrecision(4)} %) must be between 0 and 100 %.`, ['Tolerance is how far a real resistor may be from its marked value: 1 % and 5 % are the usual grades, 0.1 % for precision parts. 100 % or more would allow a resistor of 0 Ω.']);
   const need = (k: 'vin' | 'vout' | 'r1' | 'r2') => (s.solveFor === k ? 0 : finite(LABEL[k], s[k]));
   const vin = need('vin');
   const vout = need('vout');
   const r1 = need('r1');
   const r2 = need('r2');
-  if (s.solveFor !== 'r1' && !(r1 > 0)) throw new Error('R₁ must be > 0.');
-  if (s.solveFor !== 'r2' && !(r2 > 0)) throw new Error('R₂ must be > 0.');
+  const short = (name: string) => [`A 0 Ω ${name} is a plain wire, so the divider stops dividing. Enter the resistor's real value.`];
+  if (s.solveFor !== 'r1' && !(r1 > 0)) throw new InputError('Top resistor must be more than 0.', short('top resistor would tie the output straight to the input'));
+  if (s.solveFor !== 'r2' && !(r2 > 0)) throw new InputError('Bottom resistor must be more than 0.', short('bottom resistor would short the output to ground'));
 
   // ── solve (closed-form inverses of the single forward equation vOut(); exact, so a solved value round-trips)
   switch (s.solveFor) {
@@ -118,30 +123,57 @@ function run(st: DividerState): CalcReport {
       s.vout = vOut(vin, r1, r2, rl);
       break;
     case 'vin': {
-      if (vout === 0) return fail('Vout = 0 V gives no information about Vin. Enter a non-zero output voltage.', s);
+      // Vout = 0 V gives Vin = 0 V: a real answer, not an error.
       const r2e = par(r2, rl);
       s.vin = (vout * (r1 + r2e)) / r2e;
       break;
     }
     case 'r1':
     case 'r2': {
-      if (vin === 0) return fail('Vin = 0 V: every divider gives 0 V. Enter a non-zero input voltage.', s);
+      const which = s.solveFor === 'r1' ? 'top resistor' : 'bottom resistor';
+      if (vin === 0)
+        return fail(`Input voltage cannot be zero when solving for the ${which}.`, ['With 0 V across the divider no current flows, and the output is 0 V whatever the resistors are:', { eq: 'V_out = 0 × R₂ / (R₁ + R₂) = 0' }, `So no ${which} can give the ${fV(vout)} you asked for. Enter the actual input voltage.`], s);
       const k = vout / vin;
-      if (!(k > 0 && k < 1)) return fail(`A resistive divider can only give 0 < Vout/Vin < 1 (same sign as Vin, smaller in magnitude); Vout/Vin = ${k.toPrecision(4)}.`, s);
+      if (vout === 0)
+        return fail(`Output voltage cannot be zero when solving for the ${which}.`, [DIVIDES, DIVIDER_EQ, `The output reaches 0 V only when the bottom resistor is 0 Ω (a short to ground) or the top resistor is infinite (an open circuit), so there is no ${which} to choose. Enter the output voltage you need, or solve for the output voltage instead.`], s);
+      if (k < 0)
+        return fail(`Output voltage (${fV(vout)}) must have the same sign as the input voltage (${fV(vin)}).`, [DIVIDES, DIVIDER_EQ, 'With positive resistors the fraction is between 0 and 1, so the output always has the same sign as the input. To get a negative voltage from a positive one you need an inverting circuit: an op-amp inverter or a charge pump.'], s);
+      if (k >= 1)
+        return fail(
+          k === 1 ? `Output voltage (${fV(vout)}) cannot equal the input voltage.` : `Output voltage (${fV(vout)}) cannot be more than the input voltage (${fV(vin)}).`,
+          [
+            DIVIDES,
+            DIVIDER_EQ,
+            k === 1
+              ? 'The output equals the input only when the top resistor is 0 Ω, a plain wire, so there is nothing left to divide. Choose an output below the input.'
+              : `With real, positive resistors that fraction is always below 1, so the output is always smaller than the input. You asked for ${fV(vout)} from ${fV(vin)}, a ratio of ${k.toPrecision(3)}.`,
+            ...(k === 1 ? [] : [`To fix it, lower the output voltage below ${fV(vin)} or raise the input voltage above ${fV(vout)}. If you need more voltage out than in, you need a boost converter or an amplifier: resistors can only divide.`]),
+          ],
+          s,
+        );
       if (s.solveFor === 'r1') {
         s.r1 = par(r2, rl) * (1 / k - 1);
       } else {
         const r2e = (r1 * k) / (1 - k);
         if (rl != null && r2e >= rl * (1 - 1e-12)) {
           const vMax = vOut(vin, r1, Infinity, rl);
-          return fail(`The load R_L = ${fR(rl)} limits the output to ${fV(vMax)} even with R₂ open (R₁ and R_L alone form the divider). Lower R₁ or the target Vout.`, s);
+          const r1Max = rl * (vin / vout - 1);
+          return fail(
+            `The load resistance (${fR(rl, 3)}) is too low to reach this output voltage (${fV(vout)}).`,
+            [
+              `The load sits in parallel with the bottom resistor, and two resistors in parallel always measure less than either one alone. So the bottom of the divider can never be more than the ${fR(rl, 3)} load. Even with the bottom resistor removed, the top resistor and the load form a divider that gives only ${fV(vMax)}:`,
+              { eq: `V_out,max = V_in × R_L / (R₁ + R_L) = ${fV(vin)} × ${fR(rl, 3)} / ${fR(r1 + rl, 3)} = ${fV(vMax)}` },
+              `Your target of ${fV(vout)} is above that. To fix it, use a top resistor below ${fR(r1Max, 3)}, lower the target, or put an op-amp buffer between the divider and the load so the load cannot pull the output down.`,
+            ],
+            s,
+          );
         }
         s.r2 = rl != null ? (r2e * rl) / (rl - r2e) : r2e;
       }
       break;
     }
     default:
-      throw new Error(`Unknown solve-for key "${String(s.solveFor)}".`);
+      throw new InputError(`Unknown solve-for choice "${String(s.solveFor)}".`, ['Click ◎ beside one of the four divider values to choose what to solve for.']);
   }
 
   const op = operatingPoint(s.vin, s.r1, s.r2, rl);
@@ -406,7 +438,7 @@ function graphs(s: DividerState, rl: number | null, tol: number, vout: number, r
 
 export const def: CalcDef<DividerState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Ohm/Kirchhoff divider Vout = Vin·R₂∥R_L/(R₁ + R₂∥R_L) with exact closed-form inverses for Vin, R₁, R₂; Thévenin output R₁∥R₂ (Horowitz & Hill, Art of Electronics 3e §1.2); worst case from opposite tolerance extremes, RSS from log sensitivities; IEC 60063 E-series pair search; chip-size limits from Vishay CRCW e3 datasheet (doc. 20035).',
   fields,

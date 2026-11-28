@@ -385,6 +385,7 @@ a.vp-row:hover { background: var(--panel-2); color: var(--accent); }
 .info-tab.active { background: var(--panel); border-color: var(--border); color: var(--accent); font-weight: 650; margin-bottom: -1px; }
 .badge { font-size: 10.5px; font-weight: 700; border-radius: 8px; padding: 0 5px; line-height: 16px; }
 .badge-warn { background: var(--fail); color: var(--on-accent); }
+.badge-fail { background: var(--red-line); color: #fff; }
 .info-body { flex: 1; overflow: auto; position: relative; }
 .info-pane { padding: 10px 12px; height: 100%; }
 
@@ -393,6 +394,14 @@ a.vp-row:hover { background: var(--panel-2); color: var(--accent); }
 .results-summary { color: var(--ink-2); font-size: 12.5px; }
 .results-warn { margin: 0 0 10px; }
 .result-error { background: var(--fail-soft); border: 1px solid var(--fail-border); color: var(--fail); border-radius: 8px; padding: 10px 12px; }
+.link-btn { background: none; border: none; padding: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; font-weight: 600; }
+.link-btn:hover { color: var(--red-line); }
+/* Notes tab: the error's explanation, first, in red (style guide §5b) */
+.notes-error { border: 1px solid var(--fail-border); background: var(--fail-soft); border-radius: 8px; padding: 8px 12px 10px; }
+.notes-error .block-title { color: var(--fail); }
+.notes-error p { margin: 6px 0; line-height: 1.45; color: var(--ink); }
+.notes-error .error-short { color: var(--fail); font-weight: 650; }
+.notes-error .error-eq { text-align: center; font-family: 'Cambria Math', 'STIX Two Math', Georgia, serif; font-size: 14.5px; margin: 8px 0; }
 .result-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 8px; margin-bottom: 12px; }
 .result-card { background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 7px 11px 8px; min-width: 0; }
 .rc-head { display: flex; align-items: baseline; gap: 6px; min-width: 0; }

@@ -89,7 +89,7 @@ export class InfoTabs {
     this.active = id;
   }
 
-  setBadge(id: string, text: string | null, tone: 'warn' | 'info' = 'warn'): void {
+  setBadge(id: string, text: string | null, tone: 'warn' | 'info' | 'fail' = 'warn'): void {
     const p = this.panes.get(id);
     if (!p) return;
     p.btn.querySelector('.badge')?.remove();

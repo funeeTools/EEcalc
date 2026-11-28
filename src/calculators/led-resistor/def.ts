@@ -1,7 +1,7 @@
 /** LED series resistor — calculator definition (inputs, solve-for, report). DOM-free. */
 
 import type { CalcDef, CalcReport, GraphSpec, ResultItem, TableSpec } from '@/core/calc/types';
-import { emptyReport, errorReport } from '@/core/calc/types';
+import { InputError, emptyReport, errorReport, failReport } from '@/core/calc/types';
 import type { FieldSpec } from '@/core/form/form';
 import { si } from '@/core/units';
 import { U_OHM } from '@/core/unitsets';
@@ -102,7 +102,7 @@ export function maxInSeries(vs: number, vf: number): number {
 }
 
 function finite(name: string, v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name} must be a finite number.`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new InputError(`${name} is not a number.`, [`${name} needs a finite number, such as 5, 3.1 or 10m.`]);
   return v;
 }
 
@@ -121,21 +121,41 @@ function run(st: LedState): CalcReport {
   const vf = finite('Forward voltage', s.vf);
   const vfMax = Math.max(finite('Maximum forward voltage', s.vfMax), vf);
   const iMax = s.iMax == null ? null : finite('Absolute maximum current', s.iMax);
-  if (!(n >= 1) || !Number.isInteger(n)) throw new Error('Number of LEDs in series must be a whole number ≥ 1.');
-  if (!(m >= 1) || !Number.isInteger(m)) throw new Error('Parallel strings must be a whole number ≥ 1.');
-  if (!(vf > 0)) throw new Error('Forward voltage must be > 0.');
-  const fail = (msg: string): CalcReport => ({ ...emptyReport(ID), ok: false, error: msg, solveFor: s.solveFor, status: { text: 'NO SOLUTION', tone: 'fail' } });
+  const whole = (what: string) => [`A string can only hold whole LEDs, so ${what} must be 1, 2, 3 … For a brightness between two counts, keep the count and change the current instead.`];
+  if (!(n >= 1) || !Number.isInteger(n)) throw new InputError(`LEDs in series must be a whole number of 1 or more (not ${n}).`, whole('the number in series'));
+  if (!(m >= 1) || !Number.isInteger(m)) throw new InputError(`Parallel strings must be a whole number of 1 or more (not ${m}).`, whole('the number of strings'));
+  if (!(vf > 0)) throw new InputError('Forward voltage must be more than 0.', ['The forward voltage is the voltage an LED needs across it before it conducts: about 1.8–2.2 V for red and yellow, 3–3.4 V for blue, white and most green LEDs. Take it from the datasheet at your current.']);
+  const fail = (msg: string, detail: (string | { eq: string })[]): CalcReport => failReport(ID, msg, detail, { solveFor: s.solveFor });
+  const SETS_I = { eq: 'I = (V_supply − n × V_f) / R' };
 
-  if (s.solveFor !== 'vs' && !(finite('Supply voltage', s.vs) > 0)) throw new Error('Supply voltage must be > 0.');
-  if (s.solveFor !== 'iF' && !(finite('LED current', s.iF) > 0)) throw new Error('LED current must be > 0.');
-  if (s.solveFor !== 'r' && !(finite('Resistor', s.r) > 0)) throw new Error('Resistor must be > 0.');
+  if (s.solveFor !== 'vs' && !(finite('Supply voltage', s.vs) > 0)) throw new InputError('Supply voltage must be more than 0.', ['The LEDs and the resistor share the supply voltage. With 0 V nothing conducts, so there is nothing to calculate.']);
+  if (s.solveFor !== 'iF' && !(finite('LED current', s.iF) > 0)) throw new InputError('LED current must be more than 0.', ['The resistor is worked out from the current you want through the LEDs:', { eq: 'R = (V_supply − n × V_f) / I' }, 'With zero current that would be an infinitely large resistor: the same as no resistor and the LED off. Indicator LEDs are usually run at 2–20 mA.']);
+  if (s.solveFor !== 'r' && !(finite('Series resistor', s.r) > 0)) throw new InputError('Series resistor must be more than 0.', ['The resistor is what limits the LED current:', SETS_I, 'With 0 Ω nothing limits it, and the current would rise until the LED or the supply fails. Never connect an LED straight across a voltage source.']);
 
   const vLed = n * vf;
   // Zero headroom must fail even when float rounding leaves a residue (3 × 2.3 = 6.8999999999999995 < 6.9).
   if (s.solveFor !== 'vs' && s.vs - vLed <= 1e-9 * s.vs) {
     const most = maxInSeries(s.vs, vf);
-    const fix = most > 0 ? `Use fewer LEDs in series (at most ${most}), a higher supply, or a boost LED driver.` : `Even one LED needs more than ${fV(s.vs)}: use a higher supply or a boost LED driver.`;
-    return fail(`A ${fV(s.vs)} supply cannot forward-bias ${n} LED${n > 1 ? 's' : ''} × ${fV(vf, 3)} = ${fV(vLed, 3)} and still leave voltage for the resistor. ${fix}`);
+    const leds = `${n} LED${n > 1 ? 's' : ''}`;
+    // Exactly used up (within rounding): a different problem from "not enough".
+    if (Math.abs(s.vs - vLed) <= 1e-9 * s.vs)
+      return fail(`The LEDs (${fV(vLed, 3)}) use the whole supply voltage (${fV(s.vs)}), leaving none for the resistor.`, [
+        `${n} × ${fV(vf, 3)} adds up to ${fV(vLed, 3)}, exactly the supply. The resistor would have 0 V across it, so it would have to be 0 Ω, and then nothing would control the current.`,
+        'LED forward voltages vary by about ±0.2 V from part to part and drop as the LED warms up, so a tiny change would swing the current from zero to enough to destroy the LEDs. The resistor needs a real share of the supply to hold the current steady: aim for at least a fifth of it.',
+        most > 0 ? `To fix it, use ${most} LED${most > 1 ? 's' : ''} per string, or a higher supply.` : 'To fix it, use a higher supply.',
+      ]);
+    if (most === 0)
+      return fail(`The supply voltage (${fV(s.vs)}) is lower than the voltage one LED needs (${fV(vf, 3)}).`, [
+        `This LED needs about ${fV(vf, 3)} across it before any current flows, and the supply gives only ${fV(s.vs)}. A resistor can only take voltage away, never add it, so no resistor value helps.`,
+        'Blue, white and most green LEDs need about 3 V or more; red and yellow ones about 2 V.',
+        'To fix it, use a higher supply (5 V or more), a red or yellow LED if the colour can change, or a charge-pump or boost LED driver.',
+      ]);
+    return fail(`The supply voltage (${fV(s.vs)}) is too low to light ${leds} in series (${fV(vLed, 3)}).`, [
+      `An LED only conducts once the voltage across it reaches its forward voltage, about ${fV(vf, 3)} for these. In series the forward voltages add up:`,
+      { eq: `${n} × ${fV(vf, 3)} = ${fV(vLed, 3)}` },
+      `The resistor sets the current from the voltage left over: ${fV(s.vs)} − ${fV(vLed, 3)} = ${fV(s.vs - vLed, 3)}. With nothing left over, no resistor value can push current through the string, so the LEDs stay dark.`,
+      `To fix it, use at most ${most} LED${most > 1 ? 's' : ''} per string on this supply (more LEDs go in separate strings, each with its own resistor), a supply above ${fV(vLed, 3)}, or a boost LED driver, which raises the voltage itself.`,
+    ]);
   }
   switch (s.solveFor) {
     case 'r':
@@ -143,12 +163,19 @@ function run(st: LedState): CalcReport {
       break;
     case 'iF':
       s.iF = ledCurrent(s.vs, n, vf, s.r);
+      // The likely mistake is the resistor value, so say so instead of the generic out-of-range message.
+      if (s.iF > 10)
+        return fail(`The series resistor (${fR(s.r, 3)}) is far too small: the LED current would be ${fI(s.iF)}.`, [
+          'The resistor sets the current:',
+          { eq: `I = (V_supply − n × V_f) / R = (${fV(s.vs)} − ${fV(vLed, 3)}) / ${fR(s.r, 3)} = ${fI(s.iF)}` },
+          `A typical indicator LED runs at 5–20 mA and power LEDs at up to a few amps; nothing survives ${fI(s.iF)}. A ${fR(s.r, 3)} resistor is close to a short circuit: perhaps a prefix is missing (k for kΩ). For 10 mA from this supply you need about ${fR((s.vs - vLed) / 0.01, 3)}.`,
+        ]);
       break;
     case 'vs':
       s.vs = supplyFor(n, vf, s.iF, s.r);
       break;
     default:
-      throw new Error(`Unknown solve-for key "${String(s.solveFor)}".`);
+      throw new InputError(`Unknown solve-for choice "${String(s.solveFor)}".`, ['Click ◎ beside the supply voltage, the LED current or the series resistor to choose what to solve for.']);
   }
 
   const vR = s.vs - vLed;
@@ -310,7 +337,7 @@ function graphs(s: LedState, n: number, vf: number, vfMax: number, iMax: number 
 
 export const def: CalcDef<LedState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Kirchhoff loop Vs = n·Vf + I·R with a constant-forward-voltage LED model (Horowitz & Hill, Art of Electronics 3e, ch. 1 & ch. 12 LED indicators), solved exactly for R, I_F or Vs; typical/maximum Vf presets from Kingbright WP7113-series datasheets; IEC 60063 preferred values; resistor rating with 2× power margin.',
   fields,

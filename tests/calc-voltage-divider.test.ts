@@ -147,7 +147,10 @@ describe('voltage divider — edge cases', () => {
   it('Vout ≥ Vin has no passive solution', () => {
     const r = run({ solveFor: 'r1', vin: 5, vout: 6 });
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/0 < Vout\/Vin < 1/);
+    expect(r.error).toBe('Output voltage (6 V) cannot be more than the input voltage (5 V).');
+    expect(r.errorDetail?.length).toBeGreaterThan(1);
+    expect(run({ solveFor: 'r1', vin: 5, vout: -1 }).error).toMatch(/same sign/);
+    expect(run({ solveFor: 'r2', vin: 5, vout: 5 }).error).toMatch(/cannot equal/);
   });
   it('analysis with Vin = 0 is valid and finite', () => {
     const r = run({ solveFor: 'vout', vin: 0 });
@@ -155,14 +158,21 @@ describe('voltage divider — edge cases', () => {
     expect(res(r, 'vout')).toBe(0);
     noNaN(r);
   });
-  it('Vin = 0 and Vout = 0 report errors instead of NaN', () => {
-    expect(run({ solveFor: 'r2', vin: 0 }).ok).toBe(false);
-    expect(run({ solveFor: 'vin', vout: 0 }).ok).toBe(false);
+  it('Vin = 0 (or Vout = 0) solving a resistor reports an error instead of NaN', () => {
+    expect(run({ solveFor: 'r2', vin: 0 }).error).toBe('Input voltage cannot be zero when solving for the bottom resistor.');
+    expect(run({ solveFor: 'r1', vout: 0 }).error).toBe('Output voltage cannot be zero when solving for the top resistor.');
+  });
+  it('Vout = 0 solving Vin is a real answer: Vin = 0 V (it used to be an error)', () => {
+    const r = run({ solveFor: 'vin', vout: 0 });
+    expect(r.ok).toBe(true);
+    expect(res(r, 'vin')).toBe(0);
+    noNaN(r);
   });
   it('heavy load: no R2 can reach the target', () => {
     const r = run({ solveFor: 'r2', vin: 10, vout: 5, r1: 10e3, rl: 5e3 });
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/limits the output/);
+    expect(r.error).toBe('The load resistance (5 kΩ) is too low to reach this output voltage (5 V).');
+    expect(r.errorDetail?.join(' ')).toMatch(/top resistor below 5 kΩ/);
   });
   it('non-positive resistors and bad tolerance are rejected', () => {
     expect(run({ solveFor: 'vout', r1: 0 }).ok).toBe(false);

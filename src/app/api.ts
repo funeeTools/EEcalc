@@ -68,6 +68,7 @@ function shapeReport(r: CalcReport, state: Record<string, unknown>, o: ReportOpt
     calc: r.calc,
     ok: r.ok,
     error: r.error,
+    errorDetail: r.errorDetail?.map((x) => (typeof x === 'string' ? x : x.eq)),
     status: r.status,
     solveFor: r.solveFor,
     summary: r.summary,

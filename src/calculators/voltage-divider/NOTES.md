@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `power/voltage-divider` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-voltage-divider.test.ts`
+**Id:** `power/voltage-divider` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-voltage-divider.test.ts`
 
 ## Purpose and scope
 Resistive divider V_out = V_in·R₂/(R₁+R₂) with an optional load R_L: solve V_out, R₁, R₂ or V_in; Thévenin output resistance, currents and power in each resistor, best standard-value pairs, worst-case and RSS spread from resistor tolerance, three graphs.
@@ -47,3 +47,4 @@ This is the **Standard** version. A second, separate calculator, **Basic** (`pow
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-22, reviewed and fixed 2026-11-22 (pair search, range limits, R₂ voltage), diagram 2026-11-22, row tones 2026-11-23, harness 2026-11-23.
+- 0.1.1 (2026-11-28) — errors rewritten in the new format (short message + Notes explanation, style guide §5b), with field limit notes; Vout = 0 V solving Vin now gives Vin = 0 V instead of an error; separate messages for an output above, equal to or opposite in sign to the input.

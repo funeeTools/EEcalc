@@ -134,11 +134,23 @@ export interface TableSpec {
   rowTones?: ('pass' | 'warn' | 'fail' | '')[];
 }
 
+/**
+ * One piece of an error's explanation in the Notes tab (style guide §5b): a sentence or paragraph in
+ * plain English, or an equation shown on its own line ("V_out = V_in × R₂ / (R₁ + R₂)", `_` subscripts).
+ */
+export type ErrorDetailItem = string | { eq: string };
+
 export interface CalcReport {
   calc: string;
   /** False when the inputs could not be evaluated (error is then set) */
   ok: boolean;
+  /**
+   * The short error message (style guide §5b): one plain-English sentence with input names, not
+   * symbols, no equations, values in brackets where they help. Shown as "Error: … (See Notes)".
+   */
   error?: string;
+  /** The long explanation of the error, shown in a red Error section at the top of the Notes tab */
+  errorDetail?: ErrorDetailItem[];
   status?: { text: string; tone: Tone };
   /** Key of the solved-for unknown, when the calculator supports solve-for-X */
   solveFor?: string;
@@ -202,6 +214,28 @@ export function emptyReport(calc: string): CalcReport {
   return { calc, ok: true, results: [], graphs: [], tables: [], warnings: [], notes: [] };
 }
 
+/**
+ * Throw this from compute (or a helper it calls) for inputs the calculation cannot use: `message` is the
+ * short error, `detail` the Notes explanation (style guide §5b). `errorReport` turns it into the report.
+ */
+export class InputError extends Error {
+  constructor(
+    message: string,
+    readonly detail: ErrorDetailItem[] = [],
+    /** Status chip text; 'NO SOLUTION' when the inputs are valid but no answer exists */
+    readonly statusText: 'INPUT ERROR' | 'NO SOLUTION' = 'INPUT ERROR',
+  ) {
+    super(message);
+    this.name = 'InputError';
+  }
+}
+
+/** A report for a calculation that has no answer: short message plus Notes explanation (style guide §5b). */
+export function failReport(calc: string, error: string, detail: ErrorDetailItem[], o: { solveFor?: string; status?: 'NO SOLUTION' | 'INPUT ERROR' | 'OUT OF RANGE' } = {}): CalcReport {
+  return { ...emptyReport(calc), ok: false, error, errorDetail: detail, solveFor: o.solveFor, status: { text: o.status ?? 'NO SOLUTION', tone: 'fail' } };
+}
+
 export function errorReport(calc: string, err: unknown): CalcReport {
+  if (err instanceof InputError) return failReport(calc, err.message, err.detail, { status: err.statusText });
   return { ...emptyReport(calc), ok: false, error: String((err as Error)?.message ?? err), status: { text: 'INPUT ERROR', tone: 'warn' } };
 }
