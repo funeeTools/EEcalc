@@ -63,12 +63,13 @@ function diagram(st: FetState, r: CalcReport): SVGSVGElement {
   s.text(56, yGnd + 2, `V_drv ${si(st.vdrv, 'V', 3)}`, 'sch-value', 'middle');
   s.text(56, yGnd + 18, `${si(st.fsw, 'Hz', 3)} · D ${st.duty.toFixed(0)} %`, `sch-value ${st.solveFor === 'fsw' ? 'solved' : ''}`.trim(), 'middle');
 
-  // thermal ladder: junction → (case → sink →) ambient
+  // thermal ladder: junction → (case → sink →) ambient, in its thermal-circuit frame
   const xt = 372;
+  s.thermalBox(318, 4, W - 322, 252);
   const tj = d ? d.tj : NaN;
   const hot = Number.isFinite(tj) && tj > st.tjMax;
   const tjTone = st.solveFor === 'tj' ? 'solved' : hot ? 'hl' : '';
-  const yJ = 44;
+  const yJ = 52;
   const yA = 220;
   s.dot(xt, yJ);
   s.text(xt + 8, yJ + 4, `T_J ${solvedOk ? `${tj.toFixed(0)} °C` : '—'}`, `sch-label ${tjTone}`.trim(), 'start');

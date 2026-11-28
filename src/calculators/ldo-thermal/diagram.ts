@@ -67,7 +67,7 @@ export function ldoCircuit(st: LdoState, r: CalcReport): SVGSVGElement {
   s.wire([[xg, BOT], [xg, BOT + 8]]).ground(xg, BOT + 8);
 
   // thermal path: P_D flows from the junction through θJA to the ambient
-  s.box(12, 198, W - 24, 90, 'Thermal path');
+  s.thermalBox(12, 198, W - 24, 90);
   s.text(W - 20, 210, `T_J,max ${st.tjMax.toFixed(0)} °C`, 'sch-hint', 'end');
   const xj = 110;
   const xa = 300;

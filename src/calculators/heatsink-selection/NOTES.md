@@ -3,7 +3,7 @@
 <!-- Read this before changing the calculator. Update it whenever you make a design choice.
      Version: the calculator's `version` in def.ts (SemVer: MAJOR.MINOR.PATCH). -->
 
-**Id:** `thermal/heatsink-selection` · **Version:** 0.1.0 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-heatsink-selection.test.ts`
+**Id:** `thermal/heatsink-selection` · **Version:** 0.1.1 · **Files:** `model.ts`, `def.ts`, `theory.ts`, `index.ts`, `tests/calc-heatsink-selection.test.ts`
 
 ## Purpose and scope
 Goes one step beyond `thermal/heatsink-calculator`: from the required θ_SA to a heatsink. It shows the cooling class and volume (Lee's volumetric table), then models a plate-fin extrusion (natural convection or ducted forced air) and solves the fin length for the requirement, the maximum power for a given heatsink, or the junction temperature. Includes fin efficiency, air heating, envelope radiation, base conduction and spreading resistance.
@@ -50,3 +50,4 @@ Not covered: stamped and liquid-cooled heatsinks (no published volumetric data c
 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed and fixed 2026-11-23 (two rounds), harness 2026-11-23.
+- 0.1.1 (2026-11-27) — thermal chain drawn inside the shared "Thermal circuit" frame (style guide §7a); chain moved 18 px and the fin cross-section 28 px down to make room. User request: thermal circuits always in a light grey dashed box labelled "Thermal circuit".

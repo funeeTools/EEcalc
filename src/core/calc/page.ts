@@ -64,6 +64,8 @@ export interface PageInfo {
   /** False on a version other than the default */
   isDefault?: boolean;
   versions?: VersionLink[];
+  /** Save the open calculation (the title bar's Save button); `from` is the button, for the animation */
+  onSave?: (from: HTMLElement) => void;
 }
 
 const PALETTE = ['#1f4e5f', '#c47b17', '#4f8a8b', '#8b1e1e', '#6b5b95', '#2f7d4f', '#9a8f7a', '#386a77'];
@@ -451,7 +453,8 @@ export class CalcController {
     const alt = this.info.isDefault === false;
     const v = this.def.version;
     bar.append(h('h1', { class: 'calc-title', title: this.title }, this.title));
-    if (others.length && this.info.versionLabel) bar.append(h('span', { class: `version-tag${alt ? ' alt' : ''}`, title: alt ? 'Not the default version of this calculator' : '' }, this.info.versionLabel));
+    // Only a version other than the default is tagged; the version menu names the default.
+    if (alt && this.info.versionLabel) bar.append(h('span', { class: 'version-tag alt', title: 'Not the default version of this calculator' }, this.info.versionLabel));
     const pop = h('div', { class: 'version-pop', role: 'menu', hidden: true });
     const btn = h(
       'button',
@@ -467,6 +470,21 @@ export class CalcController {
       others.length ? h('span', { class: 'version-caret', 'aria-hidden': 'true' }, '▾') : null,
     );
     bar.append(btn, pop);
+    if (this.info.onSave) {
+      const save = h('button', { class: 'title-save', type: 'button', title: 'Save these inputs to the workbook (header, right)' }, h('span', { 'aria-hidden': 'true' }, '＋'), 'Save');
+      let done = 0;
+      save.addEventListener('click', () => {
+        this.info.onSave!(save);
+        save.classList.add('saved');
+        save.lastChild!.textContent = 'Saved';
+        clearTimeout(done);
+        done = window.setTimeout(() => {
+          save.classList.remove('saved');
+          save.lastChild!.textContent = 'Save';
+        }, 1600);
+      });
+      bar.append(save);
+    }
 
     const row = (version: string, label: string, isDefault: boolean, here: boolean, href?: string) => {
       const ver = h('span', { class: 'vp-ver' }, version);

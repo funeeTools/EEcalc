@@ -18,7 +18,7 @@ describe('version numbers', () => {
       const mod = (await calc.load!()).default;
       expect(mod.def.version, calc.id).toMatch(SEMVER);
     }
-  });
+  }, 30_000); // imports every calculator module: slow on a cold transform cache
   it('every other version declares a SemVer version and its own id', async () => {
     expect(OTHER_VERSIONS.size).toBeGreaterThan(0);
     for (const { calc } of OTHER_VERSIONS.values()) {

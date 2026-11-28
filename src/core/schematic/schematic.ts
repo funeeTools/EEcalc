@@ -91,6 +91,17 @@ export class Schematic {
     return this;
   }
 
+  /**
+   * The frame every thermal circuit is drawn in (style guide §7a): a light grey dashed box captioned
+   * "Thermal circuit" at its top-left. Keep the top-left corner clear (about 100 × 20 px) for the caption.
+   * Drawn behind everything else, so wires that carry heat into the circuit may cross its edge.
+   */
+  thermalBox(x: number, y: number, w: number, hgt: number): this {
+    this.gWires.prepend(svgEl('rect', { x, y, width: w, height: hgt, rx: 8, class: 'sch-thermal' }));
+    this.text(x + 8, y + 14, 'Thermal circuit', 'sch-thermal-label', 'start');
+    return this;
+  }
+
   /** Dashed group box with a caption at top-left. */
   box(x: number, y: number, w: number, hgt: number, caption?: string, tone = ''): this {
     this.gWires.appendChild(svgEl('rect', { x, y, width: w, height: hgt, rx: 6, class: `sch-box ${tone}`.trim() }));

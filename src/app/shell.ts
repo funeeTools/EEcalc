@@ -316,7 +316,7 @@ export class Shell {
     try {
       const mod = (await calc.load()).default;
       if (token !== this.mountToken) return;
-      this.controller = new CalcController(this.content, calc.id, calc.title, mod, this.route.query, pageInfo(calc));
+      this.controller = new CalcController(this.content, calc.id, calc.title, mod, this.route.query, { ...pageInfo(calc), onSave: (from) => this.workbookMenu.saveFrom(from) });
     } catch (err) {
       clear(this.content);
       this.content.appendChild(h('div', { class: 'error-card' }, h('h2', null, 'Could not load this calculator'), h('pre', null, String(err))));

@@ -65,12 +65,46 @@ export function ago(iso: string, now = Date.now()): string {
   return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: d.getFullYear() === new Date(now).getFullYear() ? undefined : 'numeric' });
 }
 
+/**
+ * A small workbook token flies in an arc from `from` to `to`, then `to` pulses. With reduced motion
+ * (or when `to` is hidden) only the pulse plays.
+ */
+function flyTo(from: HTMLElement, to: HTMLElement): void {
+  const pulse = () => {
+    to.classList.remove('wb-got');
+    void to.offsetWidth; // restart the CSS animation
+    to.classList.add('wb-got');
+  };
+  const a = from.getBoundingClientRect();
+  const b = to.getBoundingClientRect();
+  if (!b.width || matchMedia('(prefers-reduced-motion: reduce)').matches || typeof document.body.animate !== 'function') return pulse();
+  const token = h('div', { class: 'wb-fly', 'aria-hidden': 'true' }, '▤');
+  document.body.appendChild(token);
+  const [sx, sy, ex, ey] = [a.left + a.width / 2, a.top + a.height / 2, b.left + b.width / 2, b.top + b.height / 2];
+  const at = (x: number, y: number, k: number) => `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${k})`;
+  const anim = token.animate(
+    [
+      { transform: at(sx, sy, 0.7), opacity: 0.4 },
+      { transform: at(sx, sy, 1.15), opacity: 1, offset: 0.12 },
+      { transform: at((sx + ex) / 2, Math.max(8, Math.min(sy, ey) - 40), 1.05), opacity: 1, offset: 0.55 },
+      { transform: at(ex, ey, 0.55), opacity: 0.85 },
+    ],
+    { duration: 700, easing: 'cubic-bezier(0.45, 0, 0.35, 1)' },
+  );
+  anim.onfinish = anim.oncancel = () => {
+    token.remove();
+    pulse();
+  };
+}
+
 export class WorkbookMenu {
   readonly button: HTMLButtonElement;
   readonly el: HTMLElement;
   private status = '';
   /** Saved entry whose name is being edited */
   private editing = '';
+  /** Saved entry waiting for its delete to be confirmed */
+  private confirming = '';
   private showAll = false;
   /** Last deleted entry and where it was, for Undo */
   private undo: { entry: SavedCalc; at: number } | null = null;
@@ -88,7 +122,13 @@ export class WorkbookMenu {
       const t = e.target as Node;
       if (!this.el.hidden && t.isConnected && !this.el.contains(t) && !this.button.contains(t)) this.close();
     });
-    document.addEventListener('keydown', (e) => e.key === 'Escape' && !this.el.hidden && !this.editing && this.close());
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || this.el.hidden || this.editing) return;
+      if (this.confirming) {
+        this.confirming = '';
+        this.render();
+      } else this.close();
+    });
     onWorkbook(() => !this.el.hidden && !this.editing && this.render());
   }
 
@@ -103,19 +143,38 @@ export class WorkbookMenu {
   close(): void {
     this.el.hidden = true;
     this.editing = '';
+    this.confirming = '';
     this.showAll = false;
     this.button.setAttribute('aria-expanded', 'false');
   }
 
-  /** Save the open calculation under a default name and start renaming it. */
-  saveCurrent(): void {
+  /** Save the open calculation under a default name; returns it and whether the browser stored it. */
+  private save(): { saved: SavedCalc; stored: boolean } | null {
     const cur = this.host.current();
-    if (!cur) return;
+    if (!cur) return null;
     const stamp = new Date().toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
     const { wb, saved } = addSaved(workbook(), { name: `${cur.title} · ${stamp}`, calc: cur.calc, calcVersion: cur.version, inputs: cur.inputs });
-    this.status = setWorkbook(wb) ? '' : STORE_FAIL.trim();
-    this.editing = saved.id;
+    return { saved, stored: setWorkbook(wb) };
+  }
+
+  /** The menu's Save button: save, then start renaming it in place. */
+  saveCurrent(): void {
+    const r = this.save();
+    if (!r) return;
+    this.status = r.stored ? '' : STORE_FAIL.trim();
+    this.editing = r.saved.id;
     this.render();
+  }
+
+  /** The page title's Save button: save, and fly a token from the button to the Workbook button. */
+  saveFrom(from: HTMLElement): void {
+    const r = this.save();
+    if (!r) return;
+    flyTo(from, this.button);
+    if (!r.stored) {
+      this.open();
+      this.say(STORE_FAIL.trim());
+    }
   }
 
   private render(): void {
@@ -177,6 +236,7 @@ export class WorkbookMenu {
       input.focus();
       input.select();
     }
+    this.el.querySelector<HTMLButtonElement>('.wb-cancel')?.focus();
   }
 
   private savedRow(s: SavedCalc): HTMLElement {
@@ -197,7 +257,21 @@ export class WorkbookMenu {
       input.addEventListener('blur', () => done(true));
       return h('div', { class: 'wb-row editing' }, h('div', { class: 'wb-main' }, input, meta));
     }
-    const icon = (label: string, text: string, fn: () => void) => h('button', { class: 'wb-icon-btn', type: 'button', title: label, 'aria-label': label, onclick: (e: MouseEvent) => (e.stopPropagation(), fn()) }, text);
+    if (this.confirming === s.id) {
+      const cancel = () => ((this.confirming = ''), this.render());
+      return h(
+        'div',
+        { class: 'wb-row confirming', role: 'alertdialog', 'aria-label': `Delete ${s.name}?` },
+        h('span', { class: 'wb-confirm-text' }, 'Delete ', h('b', null, `“${s.name}”`), ' from the workbook?'),
+        h(
+          'div',
+          { class: 'wb-confirm-btns' },
+          h('button', { class: 'btn btn-small wb-cancel', type: 'button', onclick: cancel }, 'Cancel'),
+          h('button', { class: 'btn btn-small btn-danger', type: 'button', onclick: () => ((this.confirming = ''), this.remove(s)) }, 'Delete'),
+        ),
+      );
+    }
+    const icon = (label: string, text: string, fn: () => void, cls = '') => h('button', { class: `wb-icon-btn ${cls}`.trim(), type: 'button', title: label, 'aria-label': label, onclick: (e: MouseEvent) => (e.stopPropagation(), fn()) }, text);
     return h(
       'div',
       { class: 'wb-row' },
@@ -209,7 +283,7 @@ export class WorkbookMenu {
       ),
       icon('Rename', '✎', () => ((this.editing = s.id), this.render())),
       icon('Download this calculation', '⤓', () => downloadFile(fileNameFor(s.name, '.eecalc.json'), calcFile(s, APP_VERSION), 'application/json')),
-      icon('Delete', '✕', () => this.remove(s)),
+      icon('Delete', '✕', () => ((this.confirming = s.id), (this.editing = ''), this.render()), 'wb-del'),
     );
   }
 

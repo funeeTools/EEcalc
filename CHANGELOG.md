@@ -12,6 +12,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 Versions below 1.0.0 are pre-release. The site is published at https://funeetools.github.io/EEcalc/.
 
+## [0.3.0] - 2026-11-27
+
+### Added
+- **Save button** in every calculator's title card, right of the version button: saves the inputs to
+  the workbook, and a token flies from the button to the Workbook button (a pulse only, with reduced
+  motion).
+- `Schematic.thermalBox()`: thermal circuits are always drawn in a light grey dashed frame captioned
+  "Thermal circuit" (style guide §7a), with a test that finds drawings missing it. Applied to Heatsink
+  Calculator, Heatsink Selection, LDO Thermal and MOSFET Power Dissipation (each 0.1.1).
+
+### Changed
+- The diagram in the graph pane is capped at its 1080p size (1403 × 454 px), so it no longer grows
+  out of proportion on 1440p and 4K screens.
+- Long calculator titles wrap to two lines instead of being cut off; the version tag is shown only
+  on versions other than the default.
+- Workbook: the rename, download and delete buttons on saved calculations are larger and higher
+  contrast, and Delete now asks for confirmation (Cancel / Delete) in place of the row; Undo stays
+  available afterwards.
+
 ## [0.2.0] - 2026-11-26
 
 ### Added

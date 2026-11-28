@@ -17,10 +17,11 @@ function diagram(st: HeatsinkSelState, r: CalcReport): SVGSVGElement {
   const n = Math.max(2, Math.round(d?.solved.n ?? st.n));
   const tj = d?.solved.tj ?? st.tj;
   const fails = d != null && d.req > 0 && d.theta > d.req * (1 + 1e-9);
-  const s = new Schematic(440, 300);
+  const s = new Schematic(440, 328);
 
-  // ── thermal chain (left to right)
-  const y = 62;
+  // ── thermal chain (left to right), in its thermal-circuit frame
+  const y = 80;
+  s.thermalBox(4, 4, 432, 132);
   const pTone = st.solveFor === 'p' ? 'solved' : '';
   s.block(8, y - 18, 58, 36, { label: 'P', value: r.ok || st.solveFor !== 'p' ? si(p, 'W', 3) : '—', tone: pTone });
   s.wire([[66, y], [84, y]]);
@@ -54,7 +55,7 @@ function diagram(st: HeatsinkSelState, r: CalcReport): SVGSVGElement {
   // ── cross-section of the fins (looking along the air flow), roughly to scale
   const x0 = 80;
   const wPx = 260;
-  const yBase = 252;
+  const yBase = 280;
   const sc = wPx / st.w;
   const hPx = Math.min(Math.max(st.h * sc, 24), 110);
   const tbPx = Math.min(Math.max(st.tb * sc, 4), 18);

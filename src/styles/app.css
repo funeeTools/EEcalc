@@ -55,6 +55,7 @@
   --on-accent: #fff;
   --on-amber: #fff;
   --sch-box: rgba(31, 78, 95, 0.035);
+  --sch-thermal: #bdb7ab;
   --sch-box-lead: rgba(196, 123, 23, 0.05);
   --smith-grid: rgba(60, 50, 30, 0.26);
   --smith-grid-minor: rgba(60, 50, 30, 0.09);
@@ -123,6 +124,7 @@
   --on-accent: #10181b;
   --on-amber: #1a1309;
   --sch-box: rgba(128, 188, 205, 0.05);
+  --sch-thermal: #59616a;
   --sch-box-lead: rgba(224, 162, 74, 0.07);
   --smith-grid: rgba(255, 255, 255, 0.24);
   --smith-grid-minor: rgba(255, 255, 255, 0.08);
@@ -262,8 +264,8 @@ button, input, select { font: inherit; color: inherit; }
 /* Title card: the calculator's name and version button (style guide §13a) */
 .calc-titlebar { flex: none; position: relative; display: flex; align-items: center; gap: 8px; padding: 9px 12px 8px; }
 .calc-title {
-  margin: 0; font-size: 16px; font-weight: 700; color: var(--accent); line-height: 1.25;
-  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: auto;
+  margin: 0; font-size: 16px; font-weight: 700; color: var(--accent); line-height: 1.25; margin-right: auto;
+  min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
 }
 .version-tag {
   flex: 0 0 auto; font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 10px;
@@ -278,6 +280,13 @@ button, input, select { font: inherit; color: inherit; }
 .version-btn:hover, .version-btn[aria-expanded='true'] { color: var(--accent); border-color: var(--border-strong); background: var(--panel-2); }
 .version-btn.alt { color: var(--warn); border-color: var(--warn-border); }
 .version-caret { font-size: 10px; }
+.title-save {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; font: 600 12.5px var(--font);
+  color: var(--accent-ink); background: var(--accent); border: 1px solid var(--accent); border-radius: 6px; padding: 3px 10px;
+}
+.title-save:hover { filter: brightness(1.12); }
+.title-save.saved { background: var(--amber); border-color: var(--amber); color: #fff; }
+:root[data-theme='dark'] .title-save:not(.saved) { color: #15181a; }
 .version-pop {
   position: absolute; z-index: 15; top: calc(100% - 2px); right: 8px; width: min(300px, calc(100% - 16px));
   background: var(--panel); border: 1px solid var(--border-strong); border-radius: 8px; padding: 6px;
@@ -328,7 +337,9 @@ a.vp-row:hover { background: var(--panel-2); color: var(--accent); }
 .graph-show-diagram .graph-main, .graph-show-diagram .graph-side { visibility: hidden; }
 .graph-show-diagram .graph-diagram { visibility: visible; }
 .graph-diagram .circuit-wrap { height: 100%; min-height: 0; }
-.graph-diagram .circuit-wrap svg { width: 100%; height: 100%; max-width: none; max-height: none; }
+/* The drawing never gets bigger than on a 1080p screen (1920 × 950 browser viewport: a 1403 × 454 px
+   pane), so on 1440p and 4K screens it stays in proportion to the text around it (style guide §7a). */
+.graph-diagram .circuit-wrap svg { width: 100%; height: 100%; max-width: 1403px; max-height: 454px; }
 .smith-grid-seg { position: absolute; left: 8px; top: 24px; z-index: 2; }
 .smith-grid-seg .seg-btn { padding: 2px 8px; font-size: 12px; }
 .pane-info { display: flex; flex-direction: column; overflow: hidden; }
@@ -440,6 +451,9 @@ a.vp-row:hover { background: var(--panel-2); color: var(--accent); }
 .sch-sub { font-size: 78%; }
 .sch-sign { font-size: 12px; font-weight: 700; fill: var(--ink); }
 .sch-box { fill: var(--sch-box); stroke: var(--border-strong); stroke-dasharray: 4 3; }
+/* Thermal circuits always sit in this frame (Schematic.thermalBox, style guide §7a) */
+.sch-thermal { fill: none; stroke: var(--sch-thermal); stroke-width: 1.3; stroke-dasharray: 6 4; }
+.sch-thermal-label { font-size: 11px; font-weight: 600; fill: var(--muted); letter-spacing: 0.2px; }
 .sch-box.box-lead { fill: var(--sch-box-lead); }
 .sch-block { fill: var(--sch-fill); stroke: var(--sch-ink); stroke-width: 1.9; }
 .sch-pin { font-size: 9.5px; font-weight: 600; fill: var(--ink-2); letter-spacing: 0.2px; }
@@ -638,6 +652,17 @@ a.vp-row:hover { background: var(--panel-2); color: var(--accent); }
 .set-check { width: 18px; height: 18px; accent-color: var(--accent); }
 
 /* ───────────── Workbook (header menu) ───────────── */
+.wb-fly {
+  position: fixed; left: 0; top: 0; z-index: 100; pointer-events: none; display: grid; place-items: center;
+  width: 30px; height: 26px; border-radius: 7px; background: var(--amber); color: #fff; font-size: 15px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+}
+.wb-btn.wb-got { animation: wb-got 0.55s ease-out; }
+@keyframes wb-got {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.14); background: var(--amber); border-color: var(--amber); opacity: 1; }
+  100% { transform: scale(1); }
+}
 .brand-row { position: relative; }
 .wb-btn {
   display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; cursor: pointer; font: 12.5px var(--font);
@@ -675,11 +700,20 @@ a.vp-row:hover { background: var(--panel-2); color: var(--accent); }
 .wb-row.editing .wb-main { cursor: default; }
 .wb-rename { width: 100%; font: 600 13px var(--font); padding: 3px 6px; border: 1px solid var(--accent); border-radius: 5px; background: var(--field-bg); color: var(--ink); }
 .wb-icon-btn {
-  flex: 0 0 auto; width: 26px; height: 26px; border: none; background: none; border-radius: 6px; cursor: pointer;
-  color: var(--muted); font-size: 13px; opacity: 0.55;
+  flex: 0 0 auto; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; cursor: pointer;
+  color: var(--ink); background: var(--panel-2); border: 1px solid var(--border); border-radius: 7px;
+  font-size: 16px; line-height: 1; font-weight: 600;
 }
-.wb-row:hover .wb-icon-btn, .wb-icon-btn:focus-visible { opacity: 1; }
-.wb-icon-btn:hover { background: var(--panel); color: var(--accent); box-shadow: 0 0 0 1px var(--border); }
+.wb-icon-btn:hover, .wb-icon-btn:focus-visible { color: var(--accent); background: var(--panel); border-color: var(--accent); }
+.wb-icon-btn.wb-del:hover, .wb-icon-btn.wb-del:focus-visible { color: var(--red-line); border-color: var(--red-line); }
+/* Delete confirmation, in place of the row */
+.wb-row.confirming { flex-wrap: wrap; gap: 6px; padding: 7px 8px; background: var(--fail-soft); border: 1px solid var(--fail-border); }
+.wb-row.confirming:hover { background: var(--fail-soft); }
+.wb-confirm-text { flex: 1 1 100%; min-width: 0; font-size: 12.5px; color: var(--ink); overflow-wrap: anywhere; }
+.wb-confirm-text b { font-weight: 650; }
+.wb-confirm-btns { display: flex; gap: 6px; margin-left: auto; }
+.btn.btn-danger { background: var(--red-line); border-color: var(--red-line); color: #fff; font-weight: 600; }
+.btn.btn-danger:hover:not(:disabled) { background: var(--red-line); border-color: var(--red-line); filter: brightness(1.1); }
 .wb-more, .wb-link { background: none; border: none; color: var(--accent); cursor: pointer; font: inherit; font-size: 12.5px; padding: 3px 6px; }
 .wb-link { font-weight: 600; text-decoration: underline; }
 .wb-recent { display: flex; align-items: baseline; gap: 8px; padding: 5px 6px; border-radius: 7px; color: var(--ink); text-decoration: none; }

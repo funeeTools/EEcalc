@@ -602,7 +602,7 @@ function edgeGraph(s: FetState, o: FetResult): GraphSpec {
 
 export const def: CalcDef<FetState> = {
   id: 'power/mosfet-power-dissipation',
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Hard-switched converter MOSFET: conduction loss I_rms²·R_DS(on)(T_J) on the trapezoidal inductor current (Erickson & Maksimović), clamped-inductive switching edges from the gate charges and driver resistances with the Miller plateau V_th + I/g_fs (Balogh, TI SLUA618A eq. 8–14), ½·C_oss·V²·f, Q_rr·V·f, body-diode dead-time and R_G,int gate-drive shares; T_J from T_A + R_θ·P with a linear R_DS(on) tempco solved in closed form (runaway detected). Max current and max f_sw by Brent root finding on the same model; the required R_θ in closed form.',
   fields,

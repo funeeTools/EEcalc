@@ -352,7 +352,7 @@ function graphs(s: HeatsinkState, tj: number): GraphSpec[] {
 
 export const def: CalcDef<HeatsinkState> = {
   id: 'thermal/heatsink-calculator',
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Series thermal stack Tj = Ta + P·(θJC + θCS + Σθlayers) + n·P·θSA (TI SLVA118A eq. 8–10; onsemi AN1040; θJA per JESD51-2A, θJC per JESD51-14). Interface presets from AN1040 Tables 1–2. θSA, P or Ta for a target Tj are found by root finding on the same forward model.',
   fields,

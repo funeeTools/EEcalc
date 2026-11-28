@@ -338,7 +338,7 @@ function graphs(s: LdoState, inp: LdoInputs, tj: number): GraphSpec[] {
 
 export const def: CalcDef<LdoState> = {
   id: 'power/ldo-thermal',
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Pd = (Vin − Vout)·Iout + Vin·I_GND and Tj = Ta + Pd·θJA (TI SLVA118A eq. 3–7, 16; θJA per JESD51-2A, TI SPRA953). Max load, max ambient, max Vin or max θJA for a target Tj are found by root finding on the same forward model.',
   fields,

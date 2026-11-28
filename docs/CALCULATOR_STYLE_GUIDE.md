@@ -57,7 +57,7 @@ example computes.
 
 ```
 ┌ Inputs (left, full height) ┬ Graph pane (top right) ──────────────┐
-│ title card: name · v0.1.0 ▾│ Diagram|Graph · graph tabs · CSV     │
+│ title card: name · v ▾ Save│ Diagram|Graph · graph tabs · CSV     │
 │ toolbar: Examples… · Reset │                                      │
 │ sections of one-line rows  │ diagram (default) or graph           │
 │                            ├ Results | Tables | Notes | (custom)  ┤
@@ -66,8 +66,8 @@ example computes.
   Theory section below (scroll)
 ```
 
-- The title card above the inputs card names the calculator and holds its version button
-  (§13a). The page draws it from the registry: do not add another title.
+- The title card above the inputs card names the calculator and holds its version button (§13a)
+  and the Save button (§13b). The page draws it from the registry: do not add another title.
 - These three areas fit one screen on a laptop. Do not add content that makes the inputs pane
   scroll for a typical use case. Put rarely used inputs in a collapsed or later section.
 - The diagram tab (Circuit / Cross-section / Diagram, §7a) goes after Notes. Other custom tabs
@@ -277,6 +277,18 @@ diagram: { title: 'Circuit', draw: (s: MyState, report, compact) => circuit(s, r
     drawing shrinks to phone width.
   - Wider drawings get a portrait layout when `compact` is true, or `scroll: true`.
   - No label may overlap a symbol or another label for any option or example.
+- **Size cap.** In the graph pane the drawing is never bigger than on a 1080p screen (1920 × 950
+  browser viewport, where the pane is 1403 × 454 px): on 1440p and 4K screens it stays that size,
+  centred, so it keeps its proportion to the text around it. The cap is in `app.css`
+  (`.graph-diagram .circuit-wrap svg`); do not override it per calculator.
+- **Thermal circuits** (junction → case → sink → ambient ladders, θ / R_θ resistor networks, heat
+  flowing from a dissipating part) are **always** drawn inside `sch.thermalBox(x, y, w, h)`: a light
+  grey dashed frame captioned "Thermal circuit" at its top-left. Use it in every drawing that has one,
+  whether the thermal circuit is the whole drawing (heatsink pages) or one part of a schematic (LDO,
+  MOSFET). Keep the frame's top-left corner clear for the caption (about 100 × 20 px); a wire that
+  carries heat in from the electrical part may cross the frame's edge. Physical cross-sections that
+  show where heat goes (thermal vias) are not circuits and do not get the frame. A test fails when a
+  file draws a resistor labelled in °C/W or K/W without `thermalBox`.
 
 ## 7b. PCB materials
 
@@ -584,7 +596,9 @@ is **a separate calculator in its own right**, reached only from the version but
 ## 13b. The workbook
 
 Each browser keeps one workbook (`src/app/workbook.ts`, localStorage key `eecalc:workbook`): saved
-calculations and the recent-calculators history. A saved calculation is the calculator id, its
+calculations and the recent-calculators history. The Save button in every title card saves the open
+calculation under a dated name, and a token flies from the button to the Workbook button in the header
+to show where it went (only a pulse with reduced motion). A saved calculation is the calculator id, its
 version and its state object, the same object the page stores and `eeCalc.setInputs` applies. So a
 calculator needs nothing extra to work with the workbook, as long as its `load()` / `normalizeState`
 accepts a state saved by an earlier version of itself. **When you rename or remove a state key, keep

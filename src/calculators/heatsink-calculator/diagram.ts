@@ -8,7 +8,8 @@ import type { StackOutputs } from './model';
 
 const W = 400;
 const COL = 150;
-const Y0 = 66;
+/** Top of the ladder; the drawing starts 14 px down to leave the thermal-circuit caption clear */
+const Y0 = 80;
 /** Up to this many extra layers are drawn one by one; more are summed into one resistor. */
 const MAX_LAYERS = 4;
 
@@ -73,12 +74,13 @@ export function heatsinkDiagram(st: HeatsinkState, r: CalcReport): SVGSVGElement
   const pitch = R <= 4 ? 58 : 48;
   const yA = Y0 + R * pitch;
   const s = new Schematic(W, yA + 34);
+  s.thermalBox(4, 4, W - 8, yA + 26);
 
   // heat source at the junction
   const pTone = solved === 'p' ? 'solved' : '';
   const pText = solved === 'p' ? (Number.isFinite(p) ? si(p, 'W', 3) : (res?.display ?? '—')) : si(st.p, 'W', 3);
-  s.block(COL - 62, 10, 124, 28, { label: `P ${pText}${n > 1 ? ` × ${n}` : ''}`, tone: pTone });
-  s.arrow([COL, 38], [COL, Y0 - 4], { tone: pTone });
+  s.block(COL - 62, 24, 124, 28, { label: `P ${pText}${n > 1 ? ` × ${n}` : ''}`, tone: pTone });
+  s.arrow([COL, 52], [COL, Y0 - 4], { tone: pTone });
 
   // the ladder
   rows.forEach((row, k) => {

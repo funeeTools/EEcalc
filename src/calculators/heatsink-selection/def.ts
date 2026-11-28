@@ -565,7 +565,7 @@ const oneOf = <T extends string>(name: string, ok: readonly T[]) => (raw: unknow
 
 export const def: CalcDef<HeatsinkSelState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Required θ_SA from the stack; cooling class and volume from Lee’s volumetric resistance table (Electronics Cooling 1995); plate-fin θ_SA from the Bar-Cohen–Rohsenow parallel-plate natural-convection correlation (Incropera §9.7) or the Teertstra–Yovanovich–Culham forced-convection model (Simons, Electronics Cooling 2003) with fin efficiency, ε-NTU air heating, envelope radiation and base conduction; air properties from Incropera Table A.4; Brent for length and power.',
   fields,
