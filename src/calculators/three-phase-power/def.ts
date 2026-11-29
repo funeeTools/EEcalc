@@ -112,7 +112,7 @@ const fields: FieldSpec[] = [
     kind: 'section',
     title: 'Unbalanced 4-wire (neutral current)',
     collapsed: true,
-    note: 'Phasors of the three line currents of a Y load with neutral; angles relative to V_an.',
+    note: 'Angles are relative to V_an.',
     visible: (s) => s.conn === 'wye',
     fields: [
       { kind: 'toggle', key: 'unbal', label: 'Compute neutral current' },
@@ -307,7 +307,7 @@ function graphs(s: TpState, b: ReturnType<typeof balanced>): GraphSpec[] {
 
 export const def: CalcDef<TpState> = {
   id: 'power/three-phase-power',
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Balanced three-phase relations (Alexander & Sadiku ch. 12; Glover, Sarma & Overbye ch. 2): Y: V_L = √3·V_ph, I_L = I_ph; Δ: V_L = V_ph, I_L = √3·I_ph; S = √3·V_L·I_L, P = S·cos θ, Q = S·sin θ; per-phase Z = V_ph/I_ph∠θ. I_L, V_L and PF are exact closed-form inverses. Unbalanced 4-wire Y: I_N = I_a + I_b + I_c and Fortescue sequence components.',
   fields,

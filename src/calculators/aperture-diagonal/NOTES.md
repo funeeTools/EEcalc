@@ -42,3 +42,4 @@ A rectangular pin, tab or cutout made with round tools: the diagonal of an L × 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-25, reviewed and fixed 2026-11-25 (swapped gap labels, corner growth, table slack, dimension values), label overlap fix 2026-11-25.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); a side with no solution is now an error (ok: false) instead of an empty result with a warning; limit notes on clearance and cutter.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

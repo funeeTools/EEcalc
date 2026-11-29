@@ -108,7 +108,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Branches (in parallel)',
-    note: 'Click ◎ on a branch to solve its R for the share or current below.',
     fields: [
       {
         kind: 'list',
@@ -143,7 +142,7 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Branch of interest',
-    note: 'The watched (or solved) branch: the last one whose ◎ you clicked.',
+    note: 'The branch shown here is the one last solved for.',
     fields: [
       {
         kind: 'number', key: 'share', symbol: 'I_k/I', label: 'Share of the current', suffix: '%', min: 0, max: 100, limitNote: 'A share is a fraction of the total current, so it lies between 0 and 100 %.',
@@ -426,7 +425,7 @@ function followWatched(s: CdState): void {
 
 export const def: CalcDef<CdState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Current division I_k = I·G_k/ΣG over N parallel branches, fed by an ideal current source or by a voltage source through R_s (V_node = V/(1 + R_s·ΣG)); exact closed-form branch resistance for a target share or current (Alexander & Sadiku, Fundamentals of Electric Circuits 6e §2.6, §2.9; Horowitz & Hill 3e §1.2.2); IEC 60063 E-series; chip limits from Vishay CRCW e3 (doc. 20035).',
   fields,

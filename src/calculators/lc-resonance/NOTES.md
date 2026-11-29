@@ -45,3 +45,4 @@ f₀, L or C of an LC resonator; Z₀ = √(L/C), Q and −3 dB bandwidth of a s
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-22, reviewed and fixed 2026-11-22 (overdamped wording, double sign, half-power warning), circuit diagram added 2026-11-22, mode-switch harness 2026-11-23 (readable L/C units, graph label overlap).
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); compute returns an error report instead of throwing.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

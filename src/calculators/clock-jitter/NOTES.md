@@ -45,3 +45,4 @@ RMS ↔ peak-to-peak jitter at a bit error ratio with the dual-Dirac model, a ji
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed and fixed 2026-11-23 (ρ_T select, range guards, citation), mode-switch fixes 2026-11-23 (budget switch, TJ range).
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

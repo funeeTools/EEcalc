@@ -49,7 +49,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Resonator',
-    note: 'Click ◎ to choose the unknown: f₀, L or C.',
     fields: [
       { kind: 'number', key: 'f0', symbol: 'f₀', label: 'Resonant frequency', units: U_FREQ, unitKey: 'f0Unit', solvable: true, min: 1e-3, max: 1e12, help: 'Undamped resonance 1/(2π√LC). With a lossy coil the parallel tank’s zero-phase frequency is slightly lower (see results).' },
       { kind: 'number', key: 'l', symbol: 'L', label: 'Inductance', units: U_L, unitKey: 'lUnit', solvable: true, min: 1e-15, max: 1e3 },
@@ -286,7 +285,7 @@ function graphs(k: LcCircuit, f0: number, z0: number, b: ReturnType<typeof band>
 
 export const def: CalcDef<LcState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method: 'f₀ = 1/(2π√LC) and Z₀ = √(L/C); series RLC Q = Z₀/R with exact half-power frequencies (Pozar, Microwave Engineering 4e §6.1; Alexander & Sadiku ch. 14); parallel tank with coil ESR and shunt R from its exact admittance, zero-phase frequency f₀√(1 − r²C/L) (Boylestad). Q and −3 dB bandwidth are found numerically on |Z(f)|; f₀/L/C solve by exact closed-form inversion.',
   fields,
   defaults,

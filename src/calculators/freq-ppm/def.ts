@@ -101,7 +101,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Convert',
-    note: 'Type an offset in any form; ◎ marks the ones computed from it.',
     fields: [
       { kind: 'number', key: 'f0', symbol: 'f₀', label: 'Nominal frequency', units: U_F, unitKey: 'f0Unit', unitFamily: 'none', min: 1, max: 300e9 },
       conv('offPpm', 'Δf/f', 'Offset in ppm', { suffix: 'ppm', min: -1e6, max: 1e21 /* f up to 1 PHz on f₀ = 1 Hz */ }, 'Parts per million of f₀: 1 ppm = 0.0001 % = 1 µs per second.'),
@@ -326,7 +325,7 @@ function graphs(s: PpmState, b: ReturnType<typeof budget>): GraphSpec[] {
 
 export const def: CalcDef<PpmState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'ppm = Δf/f₀·10⁶ conversions; worst-case and RSS sums of initial tolerance, temperature (± spec or tuning-fork parabola −β(T − T₀)², Abracon ABS07 data) and first-year/later ageing; timekeeping drift over 86 400 s/day; UART mismatch limit (½ − 1/OS)/(N − ½) from the sampling geometry and USB 2.0 §7.1.11 data-rate tolerances.',
   fields,

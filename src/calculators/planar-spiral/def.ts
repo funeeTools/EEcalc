@@ -77,7 +77,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Coil',
-    note: 'Click ◎ to choose the unknown.',
     fields: [
       { kind: 'number', key: 'l', symbol: 'L', label: 'Inductance', units: U_L, unitKey: 'lUnit', solvable: true, min: LIM.l[0], max: LIM.l[1], help: 'Target inductance when solving for n or d_out; otherwise the result (low-frequency inductance, Mohan et al. 1999).' },
       {
@@ -408,7 +407,7 @@ function turnsTable(s: SpiralState): TableSpec {
 
 export const def: CalcDef<SpiralState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Mohan, Hershenson, Boyd & Lee (IEEE JSSC 1999): modified Wheeler, current-sheet and monomial expressions for square, hexagonal, octagonal and circular spirals (typ. 1–3 % vs field solver). R_dc from n × mean perimeter; skin effect by Yue & Wong (2000); current-crowding onset by Kuhn & Ibrahim (2001). Solve-for by bracketed Brent root finding.',
   fields,

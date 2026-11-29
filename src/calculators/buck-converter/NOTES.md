@@ -48,3 +48,4 @@ Not covered: core loss, C_oss and reverse-recovery loss, dead time, capacitor ES
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-22, reviewed and fixed 2026-11-22 (DCM boundary, undershoot C_out), diagram added 2026-11-22, mode-switch harness 2026-11-23.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); the three no-solution cases (L, f_sw, C_out) are now errors with the old results hidden, instead of a warning beside stale results.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

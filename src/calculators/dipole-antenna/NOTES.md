@@ -45,3 +45,4 @@ Free-space centre-fed thin-wire dipole: resonant length for a frequency (thickne
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-22, reviewed and fixed 2026-11-22 (warning, messages, theory figures), diagram added 2026-11-22, mode-switch harness fixes 2026-11-23.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); the unreachable-reactance NO SOLUTION is now a real error instead of a warning beside a blank result.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

@@ -89,7 +89,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Guideline',
-    note: 'Click ◎ on W for the widest trace at the land, on D for the smallest land; the ratio checks a trace as entered.',
     fields: [
       { kind: 'number', key: 'ratio', symbol: 'W/D', label: 'Trace / land width', suffix: '%', min: LIM.ratio[0], max: LIM.ratio[1], solvable: true, help: 'Trace width at the land over the land width (diameter for a round land). Target when solving W or D (start at the limit); otherwise the ratio of the trace as entered.' },
       {
@@ -339,7 +338,7 @@ function graphs(s: CpwState, lim: number, area: number): GraphSpec[] {
 
 export const def: CalcDef<CpwState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Guideline check, not a physical law: trace width at an NSMD land ≤ 2/3 of the land (TI AN-1112 §4.1; same rule in TI power-device datasheets), solved for the widest trace or the smallest land. Exact plane geometry for the trace copper exposed in the mask opening (rectangle: min(W, D+2e)·e; circle: difference of circular segments) and the neck length e + δ_reg; thermal-balance indicator = ratio of copper widths leaving the two lands (Suntron 0402 study, 2011; 1.5 : 1 flag is a labelled rule of thumb).',
   fields,

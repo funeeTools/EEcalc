@@ -96,7 +96,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Frequency & depth',
-    note: 'Pick the unknown with ◎: the share within x, the depth x, or the frequency f.',
     fields: [
       { kind: 'number', key: 'f', symbol: 'f', label: 'Frequency', units: U_FREQ, unitKey: 'fUnit', min: LIM.f[0], max: LIM.f[1], solvable: true, help: 'Signal frequency (for a digital edge, the knee frequency ≈ 0.5/t_r, Johnson & Graham). Click ◎ to find the frequency at which a share p of the current lies within depth x.' },
       { kind: 'number', key: 'x', symbol: 'x', label: 'Depth from surface', units: U_DEPTH, unitKey: 'xUnit', unitFamily: 'none', min: LIM.x[0], max: LIM.x[1], solvable: true, help: 'A depth below the conducting surface, e.g. the tooth height of the foil treatment (2–8 µm on standard ED foil), a plating thickness, or the copper thickness. Click ◎ to find the depth that holds a share p.' },
@@ -409,7 +408,7 @@ function graphs(s: SdpState, rho: number, delta: number, ratio: number): GraphSp
 
 export const def: CalcDef<SdpState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Skin depth δ = √(ρ/(π f μ0)) (Ramo, Whinnery & Van Duzer §3.16) with ρ(T) from IEC 60028; share of the current within depth x of a thick conductor 1 − e^(−x/δ) (loss: 1 − e^(−2x/δ)), inverted in closed form for x or f; Rac/Rdc of the trace from the uniform one-δ layer of the trace-resistance page or the exact one-dimensional solution F(Δ) = Δ(sinh 2Δ + sin 2Δ)/(cosh 2Δ − cos 2Δ) (Dowell, Proc. IEE 1966).',
   fields,

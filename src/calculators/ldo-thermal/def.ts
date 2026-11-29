@@ -75,7 +75,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Thermal',
-    note: 'Presets are typical JEDEC high-K board values; your board’s copper area dominates.',
     fields: [
       {
         kind: 'select',
@@ -385,7 +384,7 @@ function graphs(s: LdoState, inp: LdoInputs, tj: number): GraphSpec[] {
 
 export const def: CalcDef<LdoState> = {
   id: 'power/ldo-thermal',
-  version: '0.1.3',
+  version: '0.1.4',
   method:
     'Pd = (Vin − Vout)·Iout + Vin·I_GND and Tj = Ta + Pd·θJA (TI SLVA118A eq. 3–7, 16; θJA per JESD51-2A, TI SPRA953). Max load, max ambient, max Vin or max θJA for a target Tj are found by root finding on the same forward model.',
   fields,

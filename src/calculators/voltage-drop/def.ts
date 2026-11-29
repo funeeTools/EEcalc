@@ -116,7 +116,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Cable',
-    note: 'Click ◎ on the length or the cross-section to solve it for the drop limit.',
     fields: [
       { kind: 'number', key: 'len', symbol: 'L', label: 'Route length', units: U_LEN, unitKey: 'lenUnit', unitFamily: 'none', solvable: true, min: LIM.len[0], max: LIM.len[1], onUnsolve: (_s, root) => (root.solveFor = 'dropPct'), limitNote: 'The one-way route length must be more than 0; this page goes up to 1000 km.', help: 'One-way length from the source to the load (the page counts the return conductor itself).' },
       { kind: 'select', key: 'material', label: 'Conductor', options: [{ value: 'cu', label: 'Copper' }, { value: 'al', label: 'Aluminium' }] },
@@ -413,7 +412,7 @@ function graphs(s: VdState, c: Ctx, i: number, len: number, area: number, limit:
 
 export const def: CalcDef<VdState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Code voltage-drop formula u = b·I·L·(R′ cos φ + X′ sin φ), b = 2 (DC, single-phase) or √3 (three-phase line-to-line), with λ = 0.08 mΩ/m default reactance (IEC 60364-5-52:2009 Annex G; NEC Ch. 9 Table 9 note 2) and the exact phasor result as a check; R′ from IEC 60228 class-2 maxima or ρ(T)/A (IEC 60028, IEC 60889), skin effect per IEC 60287-1-1; limits from IEC 60364-5-52 Table G.52.1 and NEC 210.19(A)/215.2(A) notes; length and current solved in closed form, size by search of the standard sizes.',
   fields,

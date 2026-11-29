@@ -84,7 +84,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Pair geometry',
-    note: 'Pair on a substrate over one plane, buried under a dielectric cover. Click ◎ to choose the unknown.',
     fields: [
       { kind: 'number', key: 'zdiff', symbol: 'Z_diff', label: 'Diff. impedance', unit: 'Ω', solvable: true, min: Z_MIN, max: Z_MAX, help: 'Target Zdiff = 2·Z₀ₒ when solving for W or S; otherwise the calculated result.' },
       { kind: 'number', key: 'w', symbol: 'W', label: 'Trace width', units: U_LEN_PCB, unitKey: 'wUnit', solvable: true, min: DIM_MIN, max: DIM_MAX },
@@ -407,7 +406,7 @@ function targetsTable(s: EceState): TableSpec {
 
 export const def: CalcDef<EceState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Kirschning & Jansen (1984) static coupled-microstrip even/odd εeff and impedances with Hammerstad–Jensen (1980) single-strip functions; thickness by Jansen’s (1978) even-mode widening and Cohn’s (1955) odd-mode gap capacitance 2εT/S; the embedded-microstrip burial correction attributed to Wadell (1991, as restated in pcb-toolkit) in filling-factor form per mode. Accuracy stated from a 2-D field-solver comparison (400 cross-sections). Zdiff = 2Z₀ₒ, Zcm = Z₀ₑ/2; solve-for by bracketed Brent root finding.',
   fields,

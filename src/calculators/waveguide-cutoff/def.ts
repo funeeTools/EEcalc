@@ -139,7 +139,7 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Guide',
-    note: 'Inner dimensions, a ≥ b by convention (TE₁₀ dominant). ◎ picks the unknown.',
+    note: 'Inner dimensions, a ≥ b.',
     fields: [
       { kind: 'select', key: 'wr', label: 'Standard size', options: Object.keys(WR_SIZES).map((k) => ({ value: k, label: WR_SIZES[k] ? `${k} (${WR_SIZES[k]!.lo}–${WR_SIZES[k]!.hi} GHz)` : k })), apply: applyWr, help: 'EIA WR sizes (inner a × b in inches; the number is a in hundredths of an inch). Fills a and b and switches to analysis.' },
       {
@@ -593,7 +593,7 @@ function graphs(s: WgState, type: ModeType, modes: RectMode[], fc: number, wv: M
 
 export const def: CalcDef<WgState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Rectangular-guide TE/TM modes: f_c = c/(2√εr)·√((m/a)² + (n/b)²), β = √(k² − kc²), Z_TE = kη/β, Z_TM = βη/k (Pozar, Microwave Engineering 4e, §3.1, §3.3); conductor loss by the perturbation method with closed-form wall integrals (equals Pozar eq. 3.96 for TE₁₀ and the Ramo–Whinnery–Van Duzer TM_mn formula), dielectric loss k²tanδ/2β (Pozar eq. 3.29); TE₁₀ power capacity abE²/4Z_TE; EIA WR sizes. Width and frequency are solved with the exact closed-form inverses.',
   fields,

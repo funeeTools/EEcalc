@@ -44,3 +44,4 @@ Not covered: sizing the smallest land for a hole (`pcb/padstack-annular-ring`), 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-25, reviewed and fixed 2026-11-25 (mask web, N on solve switch, IPC wording).
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: the pad, clearance and trace limits (20 mm) were below the pitch maximum (50 mm), so a large pitch could not be solved.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

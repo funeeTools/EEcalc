@@ -130,22 +130,59 @@
 - power/voltage-drop — Cable voltage drop for DC, single-phase and three-phase runs: resistance at temperature (Cu/Al), reactance, power factor, parallel conductors and skin effect; IEC 60364 / NEC 3–5 % limits; solve maximum length, minimum size or maximum load.
 - protocol/clock-jitter — RMS ↔ peak-to-peak jitter at a BER (dual-Dirac), jitter budget, eye margin and ADC SNR limit.
 - protocol/i2c-pullup — I²C pull-up range from UM10204 (Standard, Fast, Fast-mode Plus): recommended value, rise time, max bus capacitance.
+- rf/5g-nr-band-lookup — 3GPP NR bands (TS 38.101-1/-2 V20.1.0): band ↔ frequency, NR-ARFCN ↔ F_REF, GSCN ↔ SS block, per-band rasters, channel bandwidths and N_RB.
+- rf/5g-nr-link-budget — 5G NR cell-edge budget: N_RB noise, TR 38.901 UMa/UMi/RMa/InH path loss, shadow and interference margins → SINR, MAPL, peak and estimated throughput; solve cell radius.
 - rf/attenuator-designer — Matched Pi, T, bridged-T and minimum-loss pads with E-series parts, return loss and dissipation.
+- rf/balun-transformer — Quarter-wave and multi-section (binomial/Chebyshev) transformers, Guanella and Ruthroff transmission-line transformers, λ/2 coax and sleeve baluns, and wound transformers, with exact responses.
 - rf/circular-waveguide — Circular waveguide modes from Bessel zeros: cutoffs, λg, impedance, TE₁₁/TM₀₁/TE₀₁ wall loss; solve radius or frequency.
 - rf/coax-impedance — Coax Z₀, C′/L′, velocity factor, loss and the TE₁₁ single-mode limit from D, d and εr.
+- rf/coax-loss — Cable loss from data-sheet fits (RG-58/174/213/316/6, LMR-195…600, ½″ HELIAX), own k₁/k₂ or geometry; mismatch loss, power at the load, longest run or highest frequency for a loss limit.
+- rf/coplanar-waveguide — CPW and grounded CPW by conformal mapping (exact K/K′): Z₀, εeff, optional metal cover, copper thickness; solve W, G or h; dielectric loss and TE₁ cutoff.
+- rf/db-converter — dB ↔ power and amplitude ratio; dBm, dBW, dBµV, dBmV, dBV, dBµA, W, V and A in 50/75/600 Ω or any impedance; add or subtract levels in power.
+- rf/directional-coupler — λ/4 coupled-line coupler (microstrip or stripline) and branch-line hybrid: even/odd impedances, trace width and gap, length, and exact coupling, through and isolation, with microstrip directivity.
+- rf/doppler-shift — Doppler shift of a radar echo (2v·f·cosθ/c) or one-way link, with a satellite-pass mode and relativistic check; solve speed, frequency or angle.
 - rf/free-space-path-loss — Friis free-space path loss with a link budget: received power, margin and maximum range.
+- rf/fresnel-zone — Fresnel-zone radius and clearance over an obstacle with earth bulge (k-factor), ITU-R P.526 knife-edge loss, and the antenna or obstacle height for a clearance target.
+- rf/intermodulation-distortion — Two-tone IM2/IM3 products: frequencies, levels from IP2/IP3, IP3 from a two-tone test, max drive for an IM3 limit, SFDR, band check.
+- rf/ism-coexistence — 2.4 GHz Wi-Fi, Bluetooth, BLE and 802.15.4 channel plans and masks: overlaps, gaps, which Zigbee/Thread and BLE advertising channels are clear, hop-collision estimate.
+- rf/line-of-sight — Radio horizon and line-of-sight distance over a k-factor earth, antenna height for a distance, and bulge, ray height and Fresnel clearance at a point.
+- rf/link-margin — Fade margin ↔ availability for Rayleigh, Rician (K) and log-normal fading and their combination, with selection / MRC diversity and the margin a link budget leaves over.
 - rf/microstrip-impedance — Z₀ and εeff of a microstrip line; solve for width, height, εr or Z₀.
+- rf/microstrip-mitered-bend — Optimum miter of a 90° microstrip bend (Douville & James): cut depth, chamfer and remaining diagonal, line width from Z₀, and the reflection of unmitered and 50 % mitered bends.
 - rf/mixer-spur-calculator — Mixer m×n spur products and spurious responses: which land in the IF band, image, half-IF.
 - rf/noise-figure-cascade — Friis cascade of gain, NF and IP3 through a receiver chain.
+- rf/phase-noise-to-jitter — Integrate an SSB phase-noise profile over an offset band to rms phase and jitter, and the ADC SNR it allows; flat level for a jitter target.
+- rf/power-amplifier-efficiency — PA drain efficiency, PAE, line-up efficiency and heat; ideal class A–F limits vs conduction angle; back-off and OFDM average efficiency.
 - rf/power-density — RF power density, E/H fields and FCC/ICNIRP exposure limits, with compliance distance.
+- rf/q-factor — Q of an inductor or capacitor (X/ESR, 1/tan δ), series ↔ parallel equivalent; resonator Q_L/Q_U/Q_E, bandwidth and insertion loss, unloaded Q from a measured response.
+- rf/radar-range-equation — Monostatic radar equation with coherent or non-coherent integration and Albersheim P_d/P_fa; solve maximum range, power, smallest RCS or SNR.
+- rf/reactance-calculator — Reactance of an inductor or capacitor, or an L–C pair in series or parallel with loss; solve L, C or f for a target reactance; impedance, Q and the X_L = X_C frequency.
+- rf/return-loss-error — Return-loss measurement band and worst-case error from coupler directivity, source match, test cable and adapter; directivity needed or largest RL for a target error.
+- rf/rf-link-budget — Full Tx → Rx chain with free-space, log-distance or plane-earth path loss, extra losses, noise floor, SNR, sensitivity and margin; solve range, Tx power or antenna gain.
 - rf/skin-depth — Skin depth, surface resistance and exact round-wire Rac/Rdc for common metals.
 - rf/smith-chart — Load reflection, VSWR, and L-network matching on a Smith chart.
+- rf/vibration-phase-noise — Oscillator g-sensitivity to phase noise: sine-vibration sidebands, random-vibration ℒ(f) from a PSD, ×N multiplication, vs static noise.
+- rf/vswr-return-loss — Convert VSWR, |Γ|, return loss, mismatch loss and reflected or delivered power; both resistive loads for a |Γ|; mismatch uncertainty with a source of given VSWR.
 - rf/waveguide-cutoff — Rectangular waveguide TE/TM cutoffs, λg, velocities, wave impedance, wall and dielectric loss; WR sizes; solve width or frequency.
+- rf/wavelength-frequency — f, period, λ and λ₀ in vacuum or a dielectric (εr, µr or velocity factor); λ/2, λ/4, wavenumber; electrical length and delay of a line, or the length for a phase.
+- rf/wilkinson-power-divider — Equal or unequal Wilkinson divider: arm impedances, isolation resistor (E-series), λ/4 output transformers, microstrip widths and lengths, exact S-parameters and bandwidth for a return-loss target.
 - sensor/current-shunt — Shunt sizing for an amp + ADC range: power/rating, ADC code ↔ current, error budget (RSS and worst case), E-series candidates.
 - sensor/lvdt-sensitivity — LVDT output, displacement or sensitivity from mV/V/mm, with demodulation, ADC code and resolution.
 - sensor/ntc-thermistor — NTC R↔T with β or Steinhart–Hart (given or fitted), divider/ADC readout, best series resistor, self-heating.
 - signal/adc-snr — ADC SNR budget: quantization, thermal noise, jitter, oversampling, SINAD/ENOB; solve bits, max jitter or f_in.
+- signal/am-modulation-index — AM modulation index from a scope envelope, amplitudes or powers; carrier and sideband power, efficiency, bandwidth, DSB-SC/SSB comparison and overmodulation splatter.
+- signal/ber-snr — Exact AWGN bit and symbol error rates for PSK, QAM, FSK, DBPSK and OOK; Eb/N0 ↔ Es/N0 ↔ SNR, the Eb/N0 for a target BER, and the Shannon limit.
+- signal/digital-filter-order — Orders of Kaiser and equiripple FIR and Butterworth, Chebyshev I/II and elliptic IIR filters for one spec, with multiplies per sample and responses against the mask.
+- signal/fft-bin-resolution — FFT bin width and record time, or the N / f_s a resolution needs; window ENBW, 3/6 dB widths, scallop loss and sidelobes for six windows; noise floor per bin and the coherent-sampling tone.
 - signal/filter-designer — Butterworth / Chebyshev LC ladder filters (LP, HP, BP, BS) with response plots.
+- signal/fm-modulation-index — FM index β = Δf/f_m with Bessel line spectrum, Carson, 1 %, threshold and 99 % bandwidths, carrier nulls for deviation calibration and FM noise gain.
+- signal/johnson-noise — Thermal noise of a resistor or pair: nV/√Hz, µV rms, kTB, matched load, kT/C with RC filtering, Planck/zero-point correction; solve R, B, T or C.
+- signal/oversampling-snr — ΔΣ / oversampling SQNR (Schreier–Temes) vs OSR and order, exact-NTF check, decimation word and CIC width, alias bands; solve OSR, order or bits.
+- signal/pll-loop-filter — Charge-pump PLL passive 2nd/3rd-order loop filter: design for bandwidth and phase margin, E-series rounding, Bode and closed loop, lock time and reference-spur attenuation.
+- signal/quantization-noise — LSB, q²/12, SQNR for sine and other crest factors, clipping/Gaussian loading, noise density, RPDF/TPDF/Gaussian dither; solve bits or input level.
+- signal/rise-time-bandwidth — 10–90 % rise time ↔ bandwidth (single pole, Gaussian, flat scopes), knee frequency, and RSS measurement error: scope bandwidth for an allowed error or the true rise time behind a reading.
+- signal/sampling-nyquist — Where a sampled tone aliases (zone, inversion), the Butterworth anti-alias order, minimum f_s or widest band for a dynamic range, and bandpass undersampling rates zone by zone.
+- signal/snr-calculator — SNR, Eb/N0, C/N0, Es/N0 from a signal and any number of uncorrelated noise sources (dBm, V, densities, NF); dominant source, Shannon limit; solve signal, noise or bandwidth.
 - thermal/heatsink-calculator — Junction–case–interface–heatsink thermal stack; solve for required θSA, max power or max ambient.
 - thermal/heatsink-selection — From required θSA to a heatsink: cooling class and volume (Lee 1995), plate-fin length/fin count, natural or forced air.
 - unit-conversion/angle-units — Convert degrees, radians, gradians, turns, arcmin/arcsec, DMS and NATO mils; normalise; sin/cos/tan.

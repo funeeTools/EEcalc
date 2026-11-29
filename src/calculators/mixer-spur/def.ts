@@ -69,7 +69,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Frequencies',
-    note: 'Click ◎ to choose the unknown: f_LO, f_out or f_in.',
     fields: [
       { kind: 'number', key: 'fin', symbol: 'f_in', label: 'Input centre', units: U_FREQ, unitKey: 'finUnit', min: F_MIN, max: F_MAX, solvable: true, help: 'Centre of the input band: the RF for a down-converter, the IF for an up-converter.' },
       { kind: 'number', key: 'bin', symbol: 'B_in', label: 'Input BW', units: U_FREQ, unitKey: 'binUnit', min: 1, max: F_MAX, help: 'Fixed LO: width of the band present at the input. Tuned LO: the tuning range swept by the channel.' },
@@ -420,7 +419,7 @@ function graphs(s: MixState, N: number, ws: 1 | -1, law: [number, number], a: nu
 
 export const def: CalcDef<MixState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method: 'All products |m·f_LO ± n·f_in| with m + n ≤ N, swept over the input band (fixed LO) or with the LO tracking the channel (tuned), checked against the output band; input-referred responses f = (m·f_LO ± f_out)/n (Henderson & Camargo 2013; Pozar 4th ed. ch. 13; Rohde et al., Communications Receivers, 2017). Frequencies only, no spur levels.',
   fields,
   defaults,

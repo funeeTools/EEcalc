@@ -87,7 +87,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Thresholds',
-    note: 'Click ◎ to choose the unknown: the thresholds, or R₂ and R₃ for target thresholds.',
     fields: [
       // ±1e18 V: a non-inverting stage with R₄ ≫ R₃ really does put its thresholds far outside the rails, and an
       // analysis must never be refused for that (the warning about the input range covers it).
@@ -353,7 +352,7 @@ function r3Graph(s: CompState, st: CompState): GraphSpec {
 
 export const def: CalcDef<CompState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Superposition at the comparator’s IN+ node with the output as a Thévenin source in each state (push-pull V_OH/V_OL; open-drain V_PU through R_P): inverting and non-inverting thresholds as in TI TIDU020A (Comparator with Hysteresis Reference Design, 2014), Maxim AN3616 and ADI MT-083; R₂ and R₃ for target thresholds by exact inversion of the low-state equation plus a bracketed root search on the other threshold; IEC 60063 E-series pair search.',
   fields,

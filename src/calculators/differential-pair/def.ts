@@ -50,7 +50,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Pair geometry',
-    note: 'Two traces on the outer layer over one plane. Click ◎ to choose the unknown.',
     fields: [
       { kind: 'number', key: 'zdiff', symbol: 'Z_diff', label: 'Diff. impedance', unit: 'Ω', solvable: true, min: 1, max: 1000, help: 'Target Zdiff = 2·Z₀ₒ when solving for W, S or H; otherwise the calculated result.' },
       { kind: 'number', key: 'w', symbol: 'W', label: 'Trace width', units: U_LEN_PCB, unitKey: 'wUnit', solvable: true, min: 1e-6, max: 0.05 },
@@ -333,7 +332,7 @@ function targetsTable(s: DiffPairState): TableSpec {
 
 export const def: CalcDef<DiffPairState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Kirschning & Jansen (1984) static even/odd-mode impedances and permittivities of coupled microstrip, with Jansen’s (1978) finite-thickness correction applied to the air and dielectric capacitances; single line by Hammerstad–Jensen. Zdiff = 2Z₀ₒ, Zcm = Z₀ₑ/2. Checked against a 2-D field solution. Solve-for uses bracketed Brent root finding on Zdiff(x).',
   fields,

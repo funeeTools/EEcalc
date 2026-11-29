@@ -91,7 +91,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Line & edge',
-    note: 'Click ◎ on t_r or D_ap to meet the slowdown budget.',
     fields: [
       { kind: 'number', key: 'z0', symbol: 'Z₀', label: 'Line impedance', unit: 'Ω', min: 10, max: 200, limitNote: WHY.z0, help: 'Characteristic impedance of the traces on both sides of the via; the source and the load are matched to it.' },
       { kind: 'number', key: 'tr', symbol: 't_r', label: 'Input rise time', units: U_TIME, unitKey: 'trUnit', min: TR_MIN, max: TR_MAX, limitNote: WHY.tr, solvable: true, help: '10–90 % rise time of the incident edge (a linear ramp). Solving gives the fastest edge whose slowdown stays within the budget.' },
@@ -464,7 +463,7 @@ function graphs(s: StepState, l: number, m: StepMetrics, slow: number): GraphSpe
 
 export const def: CalcDef<StepState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Johnson & Graham (High-Speed Digital Design §7.3–7.4) via capacitance 1.41·εr·h·D₁/(D₂ − D₁) pF and inductance 5.08·h·[ln(4h/d) ± 1] nH (or the Rosa/Grover partial form), single-pole rise estimates 2.2·C·Z₀/2 and 2.2·L/(2Z₀) added in quadrature; the lumped π, T, C or L network between matched Z₀ lines driven by a linear ramp, solved exactly as a state-space system (matrix exponential with first-order hold) for the transmitted edge and the TDR reflection; TDR area L/(2Z₀) − C·Z₀/2 (Agilent AN 1304-2). Fastest edge and smallest antipad for a slowdown budget by scan plus Brent on the simulated slowdown.',
   fields,

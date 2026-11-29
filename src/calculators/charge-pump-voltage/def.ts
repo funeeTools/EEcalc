@@ -104,7 +104,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Operating point',
-    note: 'Click ◎ to choose the unknown.',
     fields: [
       { kind: 'number', key: 'vin', symbol: 'V_in', label: 'Input voltage', unit: 'V', min: 1e-3, max: 1e4, limitNote: 'The input voltage must be more than 0; this page goes up to 10 kV.' },
       {
@@ -402,7 +401,7 @@ function graphs(s: CpState, p: PumpParams, pm: ReturnType<typeof pump>): GraphSp
 
 export const def: CalcDef<CpState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Seeman–Sanders switched-capacitor model (IEEE TPEL 23(2), 2008): ideal ratio M with R_out = √(R_SSL² + R_FSL²), R_SSL = n_C/(C f), R_FSL = 2·n_S·R_on + 4·n_C·ESR for the inverter, series-parallel ×(n+1) and Dickson ×(N+1) pumps; Dickson stray and diode terms (Dickson, IEEE JSSC SC-11, 1976); ripple I/(2 f C_out) + 2 I·ESR (ICL7660S datasheet); C_fly by Brent inversion, f, I_out and C_out in closed form.',
   fields,

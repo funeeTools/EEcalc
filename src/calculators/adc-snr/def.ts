@@ -56,7 +56,7 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Performance',
-    note: 'Analysis (◎ on SINAD) or a target for solving N, jitter or f_in. Give the target as SINAD or ENOB.',
+    note: 'Give the target as SINAD or ENOB.',
     fields: [
       {
         // min covers every analysed SINAD (down to about −330 dB: 100 V noise on a 0.1 mV range at −200 dBFS)
@@ -359,7 +359,7 @@ function graphs(s: AdcState, bw: number, sinad: number, target: number | null): 
 
 export const def: CalcDef<AdcState> = {
   id: 'signal/adc-snr',
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'ADC noise budget: ideal quantization SNR 6.02N + 1.76 dB and oversampling processing gain 10·log10(fs/2BW) (ADI MT-001), jitter-limited SNR −20·log10(2π f_in t_j) with clock and aperture jitter added RSS (ADI MT-007/MT-008, AN-756), input-referred thermal noise, all combined as noise powers; SINAD with THD and ENOB = (SINAD − 1.76 − A_in)/6.02 (ADI MT-003). Solve-for uses bracketed Brent root finding on SINAD.',
   fields,

@@ -47,3 +47,4 @@ Not covered: AC/skin effect (said in the theory), the trace or pour feeding the 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-25, reviewed 2026-11-25 (tan(u)/u rod, loose-limit handling, drawing, theory comparison), fixed 2026-11-25.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: a runaway array was reported as an absurd drop (the internal 1e30 V sentinel).
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

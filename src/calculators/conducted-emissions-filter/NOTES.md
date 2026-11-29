@@ -75,3 +75,4 @@ starts from the noise source and a standard; those start from an attenuation tar
 
 ## Changelog
 - 0.1.0 (2026-11-28) — first release: switcher DM/CM noise vs CISPR/FCC limits, two-stage filter sizing, Y-cap leakage.
+- 0.1.1 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

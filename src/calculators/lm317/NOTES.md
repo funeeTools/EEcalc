@@ -47,3 +47,4 @@ Sizes the two set resistors of an adjustable three-terminal regulator (LM317 pos
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: R₁/R₂ for LM317/LM337 with I_ADJ, E-series pairs, worst case, minimum load, headroom and dissipation.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: R₂ = 0 when solving R₁ gave a misleading message.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

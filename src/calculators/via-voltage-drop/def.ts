@@ -78,7 +78,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Drop & current',
-    note: 'Click ◎ on N, I, d or t to size the vias for a drop limit V.',
     fields: [
       { kind: 'number', key: 'v', symbol: 'V', label: 'Voltage drop', unit: 'V', min: 1e-9, max: 100, solvable: true, solvedWhen: (_s, r) => r.solveFor === 'v', onSolve: (_s, r) => (r.solveFor = 'v'), onUnsolve: (_s, r) => (r.solveFor = 'n'), help: 'Drop across the via array, pad to pad. Becomes the limit when you solve for the via count, the current, the drill or the plating.' },
       { kind: 'number', key: 'i', symbol: 'I', label: 'Total current', unit: 'A', min: 1e-4, max: 1000, limitNote: WHY.i, solvable: true, help: 'Current shared by all the vias. Solving gives the most current that keeps the drop at or below V.' },
@@ -429,7 +428,7 @@ function graphs(s: DropState, r: DropResult): GraphSpec[] {
 
 export const def: CalcDef<DropState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Copper cross-section π·t·(d − t) (or π·d²/4 copper filled); R = ρ(T)·h/A with IEC 60028 annealed copper (ρ20 = 1.724 µΩ·cm, α = 0.00393 /K); optional radial pad resistance ρ·ln(D_pad/d)/(2π·t_pad) (Griffiths §7.1); N vias in parallel; barrel rise P·h/(8kA) from 1-D conduction with uniform heating to isothermal pads (Incropera §3.5), with the exact self-heated rod solution R_op·tan(u)/u (ρ linear in T); IPC-2221A chart rise as a second opinion. N by scan, I, d and t by Brent root finding on the same equations.',
   fields,

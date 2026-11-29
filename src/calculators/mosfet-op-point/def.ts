@@ -96,7 +96,7 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Circuit',
-    note: 'V_DD → R_D → drain; source → R_S → ground. P-channel: enter magnitudes.',
+    note: 'P-channel: enter magnitudes.',
     fields: [
       { kind: 'select', key: 'type', label: 'Channel', options: [{ value: 'n', label: 'N-channel' }, { value: 'p', label: 'P-channel' }], apply: (v, s) => { const p = FET_PRESETS[s.part]; if (p && p.type !== v) s.part = 'Custom'; mirror(s, v); }, help: 'P-channel is drawn with its source towards V_DD. All voltages are entered and solved as magnitudes; the results show the real signs.' },
       {
@@ -520,7 +520,7 @@ const near = (a: number | null, b: number) => a != null && Math.abs(a - b) <= 1e
 
 export const def: CalcDef<FetState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Square-law (Shichman–Hodges / SPICE level 1) MOSFET with channel-length modulation (Shichman & Hodges, IEEE JSSC 1968; Sedra & Smith, Microelectronic Circuits 7e §5.2–5.4, §7.4); bias point from V_GS = V_G − I_D·R_S and V_DS = V_DD − I_D(R_D+R_S) by Brent’s method; K fitted from datasheet g_fs or an (I_D, V_GS) point; datasheet presets (onsemi 2N7000, AOS AO3400A, Infineon IRLML2502, IRLZ44N).',
   fields,

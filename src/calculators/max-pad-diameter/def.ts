@@ -86,7 +86,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Grid & routing',
-    note: 'Click ◎ on the pad, the pitch, the clearance or the trace width to solve for it.',
     fields: [
       len('p', 'p', 'Pitch', LIM.p, { solvable: true, help: 'Centre-to-centre distance to the nearest neighbouring pad. On a staggered array use the shortest (often diagonal) distance.' }),
       { kind: 'number', key: 'n', symbol: 'N', label: 'Traces between pads', integer: true, min: 0, max: 10, help: 'Conductors routed through the gap between the two pads. 0 = pad-to-pad clearance only.' },
@@ -397,7 +396,7 @@ function graphs(s: MaxPadState, dMin: number | null): GraphSpec[] {
 
 export const def: CalcDef<MaxPadState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Channel arithmetic on the line between pad centres: D_max = p − N·W − (N+1)·s, solved in closed form for p, s or W (the BGA channel model of Intel AN 114 §1.3.4.1 / Xilinx UG1099, imported from the BGA breakout page; checked against TI SPRAA99C Fig. 2-4). Plated holes: minimum land D_min = a + 2b + c (IPC-2221B §9.1.1, Tables 9-1/9-2) with the IPC-6012 class breakout rules, imported from the padstack page. Mask-web and fab-limit thresholds are labelled rules of thumb.',
   fields,

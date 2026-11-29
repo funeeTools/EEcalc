@@ -91,7 +91,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Angle',
-    note: 'One unit is the input (white); click ◎ on any green row to type in that unit instead.',
     fields: [
       unitField('deg', 'Degrees', '360° in a turn. 1° = π/180 rad exactly (BIPM SI Brochure, Table 8).', { suffix: '°' }),
       unitField('rad', 'Radians', 'SI coherent unit: 2π rad in a turn. When radians are computed, a very small or large value moves to mrad or µrad so it stays readable; when you type radians, pick the unit yourself (1 mrad = 0.0573°).', { units: RAD_UNITS, unitKey: 'radUnit', unitFamily: 'none' }),
@@ -105,7 +104,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Degrees, minutes, seconds',
-    note: 'Sign, whole degrees, whole minutes, decimal seconds.',
     fields: [
       { kind: 'select', key: 'dmsSign', label: 'Sign', options: [{ value: 1, label: '+ (positive)' }, { value: -1, label: '− (negative)' }], enabled: (_s, root) => root.given === 'dms', help: 'Sign of the whole angle (so −0° 30′ can be written). Editable when DMS is the input.' },
       { kind: 'number', key: 'dmsD', symbol: 'D', label: 'Degrees', suffix: '°', integer: true, min: 0, max: LIM * 360, ...asInput('dms'), help: 'Whole degrees (no sign; use the Sign row).' },
@@ -270,7 +268,7 @@ function sync(s: AngleState): void {
 
 export const def: CalcDef<AngleState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method: 'Each unit is an exact fraction of a turn (360°, 2π rad, 400 gon, 21 600′, 1 296 000″, 6400 NATO mil): BIPM SI Brochure 9th ed. Table 8; ISO 80000-3:2019; US Army FM 3-25.26 ch. 6 (mils).',
   fields,
   defaults,

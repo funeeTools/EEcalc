@@ -71,7 +71,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Transmitter',
-    note: 'Click ◎ to choose the unknown (S, r or P_t).',
     fields: [
       { kind: 'number', key: 'p', symbol: 'P_t', label: 'Tx power', unit: 'W', min: P_MIN, max: P_MAX, solvable: true, help: 'Average power delivered to the antenna (after cable loss). When solved: the power that gives the target density S at r.' },
       { kind: 'number', key: 'g', symbol: 'G_t', label: 'Antenna gain', suffix: 'dBi', min: -30, max: 70, help: 'Gain towards the point of interest, relative to isotropic. Use the main-beam gain for a worst case.' },
@@ -98,7 +97,6 @@ const fields: FieldSpec[] = [
     kind: 'section',
     title: 'More options',
     collapsed: true,
-    note: 'Duty factor, ground reflection and antenna size (for the near-field check).',
     fields: [
       { kind: 'number', key: 'duty', symbol: 'δ', label: 'Duty factor', suffix: '%', min: 0.001, max: 100, limitNote: 'The duty factor is the share of the averaging time the transmitter is on: it cannot exceed 100 %, and 0 % would mean it never transmits.', help: 'Fraction of time the transmitter is on, averaged over the limit’s averaging time (6 or 30 min). 100 % for broadcast, base stations and worst-case push-to-talk assessments.' },
       { kind: 'select', key: 'ground', label: 'Ground reflection', options: [{ value: 'free', label: 'None (×1)' }, { value: 'ground', label: 'Ground (×2.56)' }], help: 'FCC OET-65: near ground, a reflected wave can add in phase with field factor 1.6, multiplying the density by 1.6² = 2.56. Use it for antennas above people standing on the ground.' },
@@ -398,7 +396,7 @@ function graphs(s: PdState, eirp: number, k: number, duty: number, S: number, ff
 
 export const def: CalcDef<PdState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method: 'Far-field S = F·EIRP/(4πr²) (F = 2.56 with ground reflection), E = √(Sη₀), H = E/η₀ (FCC OET Bulletin 65, 1997); limits from FCC 47 CFR §1.1310 Table 1 and ICNIRP 2020 Table 5; zones λ/2π and 2D²/λ (ICNIRP 2020 App. A).',
   fields,
   defaults,

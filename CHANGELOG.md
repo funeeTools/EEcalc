@@ -12,6 +12,39 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 Versions below 1.0.0 are pre-release. The site is published at https://funeetools.github.io/EEcalc/.
 
+## [0.5.0] - 2026-11-29
+
+### Added
+- **37 new calculators**, each built, independently reviewed against a second implementation and
+  primary sources, fixed and re-checked (0.1.0, with NOTES.md):
+  - RF & Microwave (now complete): RF link budget, link margin (fading/diversity), VSWR / return loss,
+    return-loss measurement error, dB converter, wavelength / frequency, reactance, Q factor, coax loss
+    (datasheet fits), coplanar waveguide, Wilkinson divider, directional coupler, balun / transformer,
+    microstrip mitered bend, Fresnel zone, line of sight, Doppler shift, radar range equation, PA
+    efficiency, intermodulation (IP2/IP3), phase noise to jitter, vibration phase noise, ISM
+    coexistence, 5G NR band lookup (TS 38.101 V20.1.0), 5G NR link budget (TR 38.901).
+  - Signal Processing (now complete): sampling / Nyquist, FFT bin resolution, digital filter order,
+    rise time / bandwidth, SNR, Johnson noise, quantization noise, oversampling (ΔΣ) SNR, AM and FM
+    modulation index, BER vs SNR, PLL loop filter.
+- **Keyboard stepping** for quick checks across pages: Ctrl+←/→ goes to the previous/next calculator
+  (running on into the next category), Ctrl+↑/↓ to the first calculator of the previous/next category.
+  Not active while typing in a field (`src/app/keynav.ts`).
+- RC Time Constant 0.2.0: Extra resistor section (pull-up, pull-down, open-drain source) and a
+  Waveform graph (square/PWM or sine between V₀ and V∞, 4 cycles).
+
+### Changed
+- **Examples → Default values** replaces the Reset button (still asks first when Settings → Confirm
+  before default values is on).
+- Status badges sit right-justified in the title card.
+- **Section notes** (user decision): the small grey text under a section title is kept only for a
+  convention or a rule that spans several values ("Voltages and currents are rms."); notes that
+  explained ◎, the model or the circuit were removed from 102 calculators (each bumped a PATCH
+  version), with a test (style guide §4).
+
+### Fixed
+- A collapsed section the user opened no longer closes when the form is rebuilt, e.g. after adding a
+  layer in Heatsink Calculator → Extra layers.
+
 ## [0.4.0] - 2026-11-28
 
 ### Added

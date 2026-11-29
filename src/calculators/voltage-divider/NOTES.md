@@ -48,3 +48,4 @@ This is the **Standard** version. A second, separate calculator, **Basic** (`pow
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-22, reviewed and fixed 2026-11-22 (pair search, range limits, R₂ voltage), diagram 2026-11-22, row tones 2026-11-23, harness 2026-11-23.
 - 0.1.1 (2026-11-28) — errors rewritten in the new format (short message + Notes explanation, style guide §5b), with field limit notes; Vout = 0 V solving Vin now gives Vin = 0 V instead of an error; separate messages for an output above, equal to or opposite in sign to the input.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

@@ -211,7 +211,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Signal',
-    note: 'Sets the capacitance budget and the standoff needed.',
     fields: [
       {
         kind: 'select',
@@ -246,7 +245,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Candidates',
-    note: 'Up to four protection approaches to compare.',
     fields: [
       { kind: 'number', key: 'vdd', symbol: 'V_DD', label: 'Rail for steering', unit: 'V', min: 0, max: 100, help: 'Supply rail a steering array’s upper diodes go to (and its supply clamp sits on).' },
       {
@@ -264,7 +262,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Series resistor and IC',
-    note: 'R_s between clamp and IC diverts ESD current from the IC’s own clamp.',
     fields: [
       {
         kind: 'select',
@@ -525,7 +522,7 @@ function graphs(s: ClampState, evals: Eval[], ip: number, iHbm: number, cMax: nu
 
 export const def: CalcDef<ClampState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'IEC 61000-4-2:2008 contact current (first peak and 30 ns) shared between the external clamp (V₀ + R_dyn·I: TVS, polymer/varistor, or steering diodes to V_DD with a supply clamp) and the IC branch (R_s + the IC’s pin clamp), solved piecewise; an indicative IC-current guide from its HBM rating through the JS-001 1500 Ω network; capacitance budget of a shunt C on a matched line from loss at Nyquist or rise-time increase (Johnson & Graham); R_s solved by Brent.',
   fields,

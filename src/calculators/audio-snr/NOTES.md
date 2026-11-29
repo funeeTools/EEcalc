@@ -48,3 +48,4 @@ SNR and dynamic range of an audio chain from the source resistance and amplifier
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed and fixed 2026-11-23 (warning wording, range refusals, theory value), mode-switch harness fixes 2026-11-23 (converter toggle, thermal limit).
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: the source thermal-noise result had the value −∞ with no source resistance.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

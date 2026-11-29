@@ -102,7 +102,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Ohm’s law',
-    note: 'Enter two values; the other two are computed (green). Click ◎ on a green value to make it one of the two you give.',
     fields: [
       { kind: 'select', key: 'given', label: 'Known values', options: PAIRS.map((p) => ({ value: p, label: PAIR_LABEL[p] })), apply: (v: Pair, _s, root) => (root.keep = v[1]), help: 'Which two of V, I, R and P you know. The other two follow from V = I·R and P = V·I.' },
       qField('v', U_V, 'Voltage across the resistor (DC, or RMS for AC into a pure resistance). Negative values work: I then has the same sign.'),
@@ -350,7 +349,7 @@ function graphs(x: VIRP, held: 'v' | 'i', part: PartRating | null): GraphSpec[] 
 
 export const def: CalcDef<OhmState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Ohm’s law V = I·R and Joule heating P = V·I = I²R = V²/R, solved in closed form from any two of V, I, R, P (Horowitz & Hill, Art of Electronics 3e §1.2); rated voltage √(P_r·R) capped by the limiting element voltage per IEC 60115-1; chip ratings from Vishay CRCW e3 (doc. 20035); IEC 60063 E-series.',
   fields,

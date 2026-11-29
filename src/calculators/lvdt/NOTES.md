@@ -47,3 +47,4 @@ LVDT output voltage, displacement or sensitivity from sensitivity in mV/V per le
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed and fixed 2026-11-23 (zero reading, units, error graph, example credit), second review fixes 2026-11-23 (refusal units, unit row), mode-switch harness 2026-11-23 (diagram unit).
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation), limit note on the phase error.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

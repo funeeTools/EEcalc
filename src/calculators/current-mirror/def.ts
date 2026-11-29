@@ -130,7 +130,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Currents & resistors',
-    note: 'Click ◎ to choose the unknown.',
     fields: [
       { kind: 'number', key: 'iref', symbol: 'I_ref', label: 'Reference current', units: U_I, unitKey: 'irefUnit', solvable: true, min: 1e-12, max: 10, solvedWhen: (_s, r) => r.solveFor === 'iref', onSolve: (_s, r) => (r.solveFor = 'iref'), onUnsolve: (_s, r) => (r.solveFor = 'rref'), help: 'Current in R_ref (reference branch, including base currents).' },
       { kind: 'number', key: 'rref', symbol: 'R_ref', label: 'Reference resistor', units: U_R, unitKey: 'rrefUnit', solvable: true, min: 1e-3, max: 1e12, solvedWhen: (_s, r) => r.solveFor === 'rref' || r.solveFor === 're', onSolve: (_s, r) => (r.solveFor = 'rref'), onUnsolve: (_s, r) => (r.solveFor = 'iref'), help: 'From V_CC (or ground, for a source) to the diode-connected reference transistor.' },
@@ -465,7 +464,7 @@ function transferGraph(s: MirrorState, mi: MirrorIn): GraphSpec {
 
 export const def: CalcDef<MirrorState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Large-signal device laws (BJT: I_C = I_S·e^{V_BE/V_T}(1 + V_CE/V_A), I_B = I_C0/β; MOSFET square law with λ) solved exactly with KCL for the basic, degenerated, Widlar (transcendental V_T·ln(I_C1/I_C2) = I_E2·R_E) and Wilson BJT mirrors and the simple and cascode MOSFET mirrors (Gray, Hurst, Lewis & Meyer 5e ch. 4; Sedra & Smith 7e ch. 8; Razavi 2e ch. 5); R_ref, I_ref and the Widlar R_E by root finding on the same model; R_out by differentiating it.',
   fields,

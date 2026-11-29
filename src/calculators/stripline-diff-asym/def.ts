@@ -55,7 +55,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Pair geometry',
-    note: 'Both traces on one layer, off-centre between two planes. Click ◎ to choose the unknown.',
     fields: [
       { kind: 'number', key: 'zdiff', symbol: 'Z_diff', label: 'Diff. impedance', unit: 'Ω', solvable: true, min: 1, max: 1000, help: 'Target Zdiff = 2·Z₀ₒ when solving for W, S, H₁ or H₂; otherwise the calculated result.' },
       { kind: 'number', key: 'w', symbol: 'W', label: 'Trace width', units: U_LEN_PCB, unitKey: 'wUnit', solvable: true, min: 1e-6, max: 0.05 },
@@ -423,7 +422,7 @@ function graphs(s: AsymPairState, o: AsymPairResult): GraphSpec[] {
 
 export const def: CalcDef<AsymPairState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Single offset trace from Cohn’s broadside odd-mode formula (1960) with the narrow-strip correction and Wadell’s image-method thickness increments (§3.6.3), as on the Asymmetric Stripline page; the pair’s even and odd modes from Cohn’s coupled stripline (1955, thickness eqs. 18/20/22) at the centred plane spacing that gives the same single-trace capacitance. Checked against a 2-D field solution; stated band per geometry. Solve-for uses bracketed Brent root finding.',
   fields,

@@ -48,3 +48,4 @@ NTC R↔T conversion with the β model or Steinhart–Hart (A, B, C given, or fi
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-22, reviewed and fixed 2026-11-22 (C < 0 branch, labels, precision), circuit diagram 2026-11-22, mode-switch harness fixes 2026-11-23 (label overlap, GΩ unit, fit-point label).
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation), limit notes; guard: a temperature range far beyond the fields (API or saved state) no longer builds millions of R–T table rows.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

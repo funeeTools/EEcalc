@@ -79,7 +79,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Thermal stack',
-    note: 'Junction → case → interface → heatsink → air, all in series.',
     fields: [
       { kind: 'number', key: 'thetaJC', symbol: 'θ_JC', label: 'Junction–case', suffix: '°C/W', min: 0, max: 1000, help: 'From the device datasheet (use the maximum, not the typical, value).' },
       {
@@ -102,7 +101,6 @@ const fields: FieldSpec[] = [
     kind: 'section',
     title: 'Extra layers',
     collapsed: true,
-    note: 'Additional series layers between case and heatsink, e.g. a copper spreader or a second insulator.',
     fields: [
       {
         kind: 'list',
@@ -367,7 +365,7 @@ function graphs(s: HeatsinkState, tj: number): GraphSpec[] {
 
 export const def: CalcDef<HeatsinkState> = {
   id: 'thermal/heatsink-calculator',
-  version: '0.1.3',
+  version: '0.1.4',
   method:
     'Series thermal stack Tj = Ta + P·(θJC + θCS + Σθlayers) + n·P·θSA (TI SLVA118A eq. 8–10; onsemi AN1040; θJA per JESD51-2A, θJC per JESD51-14). Interface presets from AN1040 Tables 1–2. θSA, P or Ta for a target Tj are found by root finding on the same forward model.',
   fields,

@@ -97,7 +97,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Land',
-    note: 'The land is solved from the ball; click ◎ on the land to check one you already have.',
     fields: [
       {
         kind: 'select',
@@ -434,7 +433,7 @@ function graphs(s: LandState, range: ReturnType<typeof ipcRange>): GraphSpec[] {
 
 export const def: CalcDef<LandState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Land = ball × (1 ∓ r): r by ball size from IPC-7351B Table 14-5 (collapsing: 25 / 20 / 15 %) or Table 14-6 (non-collapsing: +15 / +10 / +5 %), by IPC-7352 density level, or from the package pad (TI SPRAA99C §2.1); the land is judged against the tabulated variation. NSMD/SMD copper and mask opening from the mask clearance; routing channel between lands N = ⌊(p − D_cu − s)/(W + s)⌋ (Intel AN 114, imported from the BGA breakout page). Mask-web threshold is a labelled rule of thumb.',
   fields,

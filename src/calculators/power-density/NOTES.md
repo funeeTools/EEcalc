@@ -46,3 +46,4 @@ Not covered: SAR, local (limb or 4 cm²) limits, near-field E and H, body shadow
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed 2026-11-23 (display and range bugs), fixed and re-verified 2026-11-23, unit prefixes added at the mode-switch pass (briefed 2026-11-23 18:22; the report is undated).
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation), limit note on the duty factor.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

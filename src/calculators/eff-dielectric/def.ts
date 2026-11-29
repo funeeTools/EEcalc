@@ -98,7 +98,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Effective permittivity',
-    note: 'Computed from εr, or type a measured εeff or delay and click ◎ on εr.',
     fields: [
       {
         kind: 'number', key: 'eeff', symbol: 'ε_eff', label: 'Effective permittivity', min: 1, max: 100, solvable: true, limitNote: 'A wave cannot travel faster than in vacuum, so the effective permittivity is at least 1.',
@@ -393,7 +392,7 @@ function graphs(s: EffState, o: EffResult): GraphSpec[] {
 
 export const def: CalcDef<EffState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Quasi-static εeff from the controlled-impedance models (Hammerstad–Jensen 1980 microstrip with thickness correction; Wan–Hoorfar 2000 cover filling factor for mask and embedded lines; εeff = εr for stripline; Ghione–Naldi conformal mapping for CPWG); surface-microstrip dispersion by Kirschning–Jansen (1982). t_pd = √εeff/c, λ_g = c/(f√εeff). εr from a measured εeff or delay by Brent root finding on the same forward model.',
   fields,

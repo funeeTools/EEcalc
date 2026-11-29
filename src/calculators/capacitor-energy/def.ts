@@ -90,7 +90,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Capacitor',
-    note: 'Click ◎ to pick the unknown. E and t_hold are computed unless one is the target.',
     fields: [
       { kind: 'number', key: 'c', symbol: 'C', label: 'Capacitance (cell)', units: U_C, unitKey: 'cUnit', solvable: true, min: 1e-15, max: 1e5, onSolve: solveCV('c'), help: 'Capacitance of one capacitor or cell. Use the value at the working voltage and temperature: class-2 ceramics lose much of theirs under DC bias, electrolytics are often −20 %.' },
       { kind: 'number', key: 'v', symbol: 'V₁', label: 'Charged voltage', unit: 'V', solvable: true, min: 1e-6, max: 1e6, onSolve: solveCV('v'), help: 'Voltage across the whole capacitor or bank when fully charged (the start of a hold-up).' },
@@ -116,7 +115,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Hold-up (constant-power load)',
-    note: 'A DC/DC converter or regulator runs from the capacitor until its input falls to V₂.',
     fields: [
       { kind: 'number', key: 'vMin', symbol: 'V₂', label: 'Minimum voltage', unit: 'V', min: 0, max: 1e6, help: 'Lowest input voltage at which the load still works (converter UVLO or minimum input). Measured at the capacitor terminals, after the ESR drop.' },
       { kind: 'number', key: 'pOut', symbol: 'P', label: 'Load power', unit: 'W', min: 1e-9, max: 1e9, help: 'Power delivered by the converter to its load during the hold-up.' },
@@ -374,7 +372,7 @@ const EX_DEFAULT = defaults();
 
 export const def: CalcDef<CapState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method: 'E = ½CV², Q = CV (Alexander & Sadiku, Fundamentals of Electric Circuits, §6.2); hold-up of a constant-power load solved in closed form from i = (v − √(v² − 4·ESR·P))/(2·ESR), reducing to t = C(V₁² − V₂²)/(2P) for ESR = 0. C for a hold-up target is exact (t ∝ C); V₁ is found by bisection of the same closed form.',
   fields,
   defaults,

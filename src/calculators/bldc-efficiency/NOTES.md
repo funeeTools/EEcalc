@@ -44,3 +44,4 @@ Not covered: field weakening (i_d = 0 only), thermal feedback on R, saturation, 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed and fixed 2026-11-23, harness 2026-11-23.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); out-of-range errors now use the core OUT OF RANGE status (red).
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

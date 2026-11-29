@@ -48,3 +48,4 @@ Not covered: termination design, reflections or ringing amplitude (the page only
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-24, reviewed 2026-11-24 (citation, voltage strip, stripline drawing), fixed 2026-11-24.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: the Length / critical field range (1e-4…1e5) was narrower than the answers the other inputs give, so a valid analysis failed; it is now 1e-12…1e12.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

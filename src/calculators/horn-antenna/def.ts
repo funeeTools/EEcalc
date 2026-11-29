@@ -99,7 +99,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Operating point',
-    note: 'Analyse a horn, or ◎ the aperture for an optimum-gain design, or ◎ the length for a target gain.',
     fields: [
       { kind: 'number', key: 'f', symbol: 'f', label: 'Frequency', units: U_FREQ, unitKey: 'fUnit', min: 1e8, max: 1e12 },
       { kind: 'number', key: 'gain', symbol: 'G', label: 'Gain', suffix: 'dBi', solvable: true, min: G_LIM[0], max: G_LIM[1], help: 'Boresight gain of a lossless horn (= directivity). Calculated in analysis; the target when designing an optimum horn or solving the length.' },
@@ -544,7 +543,7 @@ function graphs(s: HornState, geo: HornGeom, G: number, hpE: number | null, hpH:
 
 export const def: CalcDef<HornState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Balanis aperture model (Antenna Theory, ch. 13): TE₁₀ amplitude with quadratic phase k(x²/2ρ₂ + y²/2ρ₁) across the mouth, far field via Fresnel integrals with the (1 + cos θ)/2 Huygens factor; directivity 4π|∫E|²/(λ²∫|E|²) = Balanis eq. 13-52; HPBW from the computed patterns; optimum-gain design with s = 1/4, t = 3/8 and p_e = p_h solved exactly for the target gain, plus Balanis’ closed-form procedure (eqs. 13-56 … 13-58) for comparison; Fresnel integrals per Numerical Recipes §6.8.',
   fields,

@@ -163,7 +163,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Bead',
-    note: 'R_dc in series with L ∥ R_ac ∥ C_p (AN-1368 model).',
     fields: [
       {
         kind: 'select',
@@ -218,7 +217,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'DC bias',
-    note: 'DC current lowers L; take the derating from the datasheet bias curve.',
     fields: [
       { kind: 'number', key: 'idc', symbol: 'I_dc', label: 'DC current', unit: 'A', min: 0, max: 100, help: 'DC load current through the bead.' },
       {
@@ -247,7 +245,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Circuit',
-    note: 'Source R_s → bead → decoupling C ∥ load R_L.',
     fields: [
       { kind: 'number', key: 'rs', symbol: 'R_s', label: 'Source resistance', units: withDefault(U_OHM, 'mΩ'), unitKey: 'rsUnit', min: 1e-4, max: 1e4, help: 'Output resistance of what drives the bead: a regulator output is a few to tens of mΩ; 50 Ω for an RF test.' },
       { kind: 'number', key: 'rl', symbol: 'R_L', label: 'Load resistance', units: U_OHM, unitKey: 'rlUnit', min: 1e-3, max: 1e7, help: 'Load as a resistance: rail voltage ÷ load current. Light loads (high R_L) damp the resonance least.' },
@@ -260,7 +257,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Damping',
-    note: 'Bead + C resonate; damping limits the peak. Click ◎ to solve.',
     fields: [
       {
         kind: 'select',
@@ -560,7 +556,7 @@ function graphs(s: BeadState, bead: BeadParams, kL: number, P: FilterParams, pk:
 
 export const def: CalcDef<BeadState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Ferrite bead as R_dc + (R_ac ∥ L ∥ C_p) (ADI AN-1368), fitted in closed form to the datasheet |Z| at 100 MHz, peak |Z| and peak frequency; DC-bias derating of L from the datasheet bias curve; transfer of source → bead → decoupling C (ESR, ESL) ∥ load with insertion loss against a direct connection (CISPR 17 definition); peak gain by scan + golden-section search; R–C_b damping optimum from Erickson & Maksimović §10.4.1; R_d solved numerically for a target peak.',
   fields,

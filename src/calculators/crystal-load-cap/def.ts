@@ -133,7 +133,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Load capacitors',
-    note: 'Click ◎ on C_L1 or C_L2 to size the capacitors for the specified load.',
     fields: [
       { kind: 'number', key: 'cload', symbol: 'C_L,circ', label: 'Circuit load', units: U_C, unitKey: 'cloadUnit', output: true, min: 0, max: 1e-6, help: 'What the crystal sees: C_L1·C_L2/(C_L1 + C_L2) + C_s. In analysis it is calculated from the capacitors; when solving it equals the specified C_L.' },
       { kind: 'number', key: 'cl1', symbol: 'C_L1', label: 'XIN capacitor', units: U_C, unitKey: 'cl1Unit', solvable: true, min: 0.1e-12, max: 10e-9, limitNote: 'Below 0.1 pF a capacitor is smaller than the capacitance of its own pads, so the layout, not the part, would set the load.', onUnsolve: (_s, r) => (r.solveFor = 'cload'), help: 'Capacitor from the oscillator input (XIN / OSC_IN) to ground. With “equal” on, both capacitors take this value.' },
@@ -402,7 +401,7 @@ function graphs(s: XtalState, cload: number, pull: number | null, gmc: number, m
 
 export const def: CalcDef<XtalState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Pierce load C_L = C_L1·C_L2/(C_L1 + C_L2) + C_s with exact inverses (Microchip AN826); frequency pulling from the Butterworth–Van Dyke model f_L = f_s√(1 + C_m/(C₀ + C_L)) (first order as AN826); critical transconductance g_m,crit = 4·ESR·(2πf)²(C₀ + C_L)², gain margin ≥ 5 and drive level ESR(πfC_totV_pp)²/2 (ST AN2867); IEC 60063 capacitor pair search.',
   fields,

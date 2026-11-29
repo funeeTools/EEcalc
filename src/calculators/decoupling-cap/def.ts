@@ -149,7 +149,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Mounting (each capacitor)',
-    note: 'Two vias per capacitor, from the pads down to the plane pair.',
     fields: [
       { kind: 'number', key: 'h', symbol: 'h', label: 'Depth to planes', units: U_LEN_PCB, unitKey: 'hUnit', min: 10e-6, max: 10e-3, help: 'From the component layer down to the nearer plane of the pair: taken as the length of both vias, and the height of the pad traces above that plane. The deeper via’s extra run through the plane cavity is part of the plane path (L_sp). Put the planes close to the surface.' },
       { kind: 'number', key: 'dv', symbol: 'd_v', label: 'Via diameter', units: U_LEN_PCB, unitKey: 'dvUnit', min: 10e-6, max: 5e-3, help: 'Finished barrel diameter (≈ drill).' },
@@ -418,7 +417,7 @@ const solvedGroup = new WeakMap<DecapState, { g: Group | undefined; index: numbe
 
 export const def: CalcDef<DecapState> = {
   id: 'pcb/decoupling-capacitor',
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Target impedance Z_t = V·ripple/ΔI (Smith et al. 1999); each capacitor a series R-L-C with its ESL plus a mounting inductance from the pad traces (Hammerstad–Jensen microstrip in air over the plane) and the via pair (two-wire loop (μ₀h/π)·acosh(s/d_v), Paul 2010; Smith & Bogatin 2017); groups in parallel, then the spreading inductance, in parallel with the plane capacitance; worst |Z| in the band by grid + golden-section search; the count of one group solved as the smallest integer meeting Z_t.',
   fields,

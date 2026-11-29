@@ -83,7 +83,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Amplifier',
-    note: 'Click ◎ to choose the unknown. Bandwidth is set by the noise gain, which is |G| + 1 for an inverting stage.',
     fields: [
       // an inverting gain below 1 has no non-inverting equivalent: the switch makes it the nearest one, a follower
       { kind: 'select', key: 'config', label: 'Configuration', options: [{ value: 'noninv', label: 'Non-inverting  NG = |G|' }, { value: 'inv', label: 'Inverting  NG = |G| + 1' }], help: 'For the same signal gain an inverting stage has one more unit of noise gain, so less bandwidth (half as much at |G| = 1).', apply: (v, s) => { if (v === 'noninv' && s.gain < 1) s.gain = 1; } },
@@ -408,7 +407,7 @@ function sync(s: BwState): void {
 
 export const def: CalcDef<BwState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Voltage-feedback op-amp with a dominant pole f₁ = GBW/A_OL and an optional second pole set from the data-sheet unity-gain phase margin; closed-loop second-order response at noise gain NG (|G| non-inverting, |G|+1 inverting), exact −3 dB bandwidth of one or n identical stages, phase margin, peaking, overshoot and step response (Franco, Design with Op Amps 4e ch. 6 and 8; Sedra & Smith 7e §11.10); full-power bandwidth SR/(2πV_pk). GBW and gain solves invert the same forward model with Brent’s method.',
   fields,

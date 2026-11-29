@@ -67,7 +67,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Supply and load',
-    note: 'V_in → R → V_out; the zener and the load hang from V_out. Click ◎ to choose the unknown.',
     fields: [
       { kind: 'number', key: 'vinMin', symbol: 'V_in,min', label: 'Input, lowest', unit: 'V', min: 0.1, max: 1000, help: 'Lowest input voltage, e.g. the bottom of the ripple on an unregulated supply. Sets R: the zener must still get I_Z,min here at full load.' },
       { kind: 'number', key: 'vinMax', symbol: 'V_in,max', label: 'Input, highest', unit: 'V', min: 0.1, max: 1000, help: 'Highest input voltage. Sets the worst-case zener and resistor dissipation.' },
@@ -414,7 +413,7 @@ const sameNum = (a: number | null, b: number) => a != null && Math.abs(a - b) <=
 
 export const def: CalcDef<ZenerState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Shunt zener regulator with a piecewise-linear zener (V_Z0 + r_z·I_Z through the datasheet point V_ZT at I_ZT; Sedra & Smith, Microelectronic Circuits 7e §4.4), solved exactly for the largest R or the largest load that keeps I_Z ≥ I_Z,min at the worst corner (V_in,min, I_L,max, +tolerance), with every corner of V_in × load × V_Z tolerance evaluated for power; presets from the Vishay 1N4728A–1N4761A and onsemi BZX84C datasheets; IEC 60063 preferred values.',
   fields,

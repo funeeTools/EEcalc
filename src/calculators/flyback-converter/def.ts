@@ -194,7 +194,6 @@ const fields: FieldSpec[] = [
     kind: 'section',
     title: 'Losses (estimate)',
     collapsed: true,
-    note: 'Only feed the loss estimate; the design uses the assumed η.',
     fields: [
       { kind: 'number', key: 'rds', symbol: 'R_DS(on)', label: 'Switch on-resistance', units: U_MOHM, unitKey: 'rdsUnit', min: 0, max: 100, limitNote: 'A resistance cannot be negative: 0 Ω means an ideal, lossless part.' },
       { kind: 'number', key: 'tsw', symbol: 't_sw', label: 'Switch edge time', unit: 's', min: 0, max: 1e-5, help: 'Current/voltage overlap time per edge; used for the turn-off (and in CCM the turn-on) loss ½·V·I·t·f.' },
@@ -588,7 +587,7 @@ function graphs(s: FlybackState, lo: FlybackOp, vclamp: number, tReset: number):
 
 export const def: CalcDef<FlybackState> = {
   id: 'power/flyback-converter',
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Steady-state single-output flyback (CCM/DCM) per Fairchild AN-4137 (P_in = P_out/η, V_RO, D_max, K_RF, L_m) and Erickson & Maksimović §6.3.4 / ch. 5 (volt-second balance, DCM); RCD clamp loss and leakage reset per Fairchild AN-4147; drain stress V_in,max + V_clamp and rectifier stress V_out + V_in,max/N (TI SLUP254). Output ripple evaluated exactly on the piecewise-linear secondary current (charge + ESR). N, L_p, D_max and K_RF are exact algebraic inverses of the forward model.',
   fields,

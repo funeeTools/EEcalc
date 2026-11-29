@@ -103,7 +103,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Link',
-    note: 'Click ◎ on the stub or the rate to size it for the margin; click the achieved margin to check the via as entered.',
     fields: [
       { kind: 'number', key: 'rate', symbol: 'R_b', label: 'Data rate', units: U_RATE, unitKey: 'rateUnit', unitFamily: 'none', min: 1e6, max: 1e15, limitNote: WHY.rate, solvable: true, help: 'Bit rate of the link. Solving gives the fastest rate the stub allows at the chosen margin.' },
       { kind: 'select', key: 'mod', label: 'Signalling', options: [{ value: 'nrz', label: 'NRZ (f_N = R_b/2)' }, { value: 'pam4', label: 'PAM4 (f_N = R_b/4)' }] },
@@ -400,7 +399,7 @@ function graphs(s: StubState, line: StubLine, v: Derived, lMax: number, fT: numb
 
 export const def: CalcDef<StubState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Open-circuited stub below the exit layer: quarter-wave resonance c/(4ℓ√εeff), or the root of tan(βℓ) = 1/(ωC·Z_via) with an end capacitance (Pozar ch. 2). Nyquist R_b/2 (NRZ) or R_b/4 (PAM4); longest stub and back-drill depth for f_res = k·f_N. Insertion loss from the ABCD cascade of the used barrel and the shunt stub between Z₀ (Pozar §4.4), dielectric loss only. Stub length and data rate solved on the same equations (Brent).',
   fields,

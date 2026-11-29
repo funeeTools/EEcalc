@@ -45,3 +45,4 @@ Gain, sensitivity and output power for a rated power into a speaker, single-ende
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed and fixed 2026-11-23 (BTL attenuator, available rails, limits), second review fixes 2026-11-23 (worst-case dissipation, LM3886 note), mode-switch harness 2026-11-23 (comment only).
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

@@ -64,3 +64,4 @@ Out of scope: core loss, L-versus-I curves, converter ripple (buck-converter pag
 ## Changelog
 - 0.1.0 (2026-11-26): first release. ½LI², λ, RL ramp time, turn-off into a coil or switch clamp, I_sat check, solve L/I/V.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: I_sat = 0 (via the API) gave an infinite saturation margin.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

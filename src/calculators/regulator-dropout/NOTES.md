@@ -54,3 +54,4 @@ Headroom check for a linear regulator: is the lowest instantaneous input (low li
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: headroom margin with three dropout models, DC/ripple or battery source, solves for max load, max output, min supply and cut-off cell voltage.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: a 0 V dropout point solving for the load current said the input was below the zero-load dropout.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

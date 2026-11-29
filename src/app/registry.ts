@@ -606,6 +606,154 @@ const READY: Record<string, Ready> = {
     blurb: "Return-path impedance in a ground plane: skin-effect resistance, partial inductance of a strip or a slot detour, ground bounce L·ΔI/t_r.",
     load: () => import('@/calculators/ground-plane-impedance'),
   },
+  'rf/rf-link-budget': {
+    blurb: 'Full Tx → Rx chain with free-space, log-distance or plane-earth path loss, extra losses, noise floor, SNR, sensitivity and margin; solve range, Tx power or antenna gain.',
+    load: () => import('@/calculators/rf-link-budget'),
+  },
+  'rf/vswr-return-loss': {
+    blurb: 'Convert VSWR, |Γ|, return loss, mismatch loss and reflected or delivered power; both resistive loads for a |Γ|; mismatch uncertainty with a source of given VSWR.',
+    load: () => import('@/calculators/vswr-return-loss'),
+  },
+  'rf/db-converter': {
+    blurb: 'dB ↔ power and amplitude ratio; dBm, dBW, dBµV, dBmV, dBV, dBµA, W, V and A in 50/75/600 Ω or any impedance; add or subtract levels in power.',
+    load: () => import('@/calculators/db-converter'),
+  },
+  'rf/wavelength-frequency': {
+    blurb: 'f, period, λ and λ₀ in vacuum or a dielectric (εr, µr or velocity factor); λ/2, λ/4, wavenumber; electrical length and delay of a line, or the length for a phase.',
+    load: () => import('@/calculators/wavelength-frequency'),
+  },
+  'rf/coax-loss': {
+    blurb: 'Cable loss from data-sheet fits (RG-58/174/213/316/6, LMR-195…600, ½″ HELIAX), own k₁/k₂ or geometry; mismatch loss, power at the load, longest run or highest frequency for a loss limit.',
+    load: () => import('@/calculators/coax-loss'),
+  },
+  'rf/ism-coexistence': {
+    blurb: '2.4 GHz Wi-Fi, Bluetooth, BLE and 802.15.4 channel plans and masks: overlaps, gaps, which Zigbee/Thread and BLE advertising channels are clear, hop-collision estimate.',
+    load: () => import('@/calculators/ism-coexistence'),
+  },
+  'rf/q-factor': {
+    blurb: 'Q of an inductor or capacitor (X/ESR, 1/tan δ), series ↔ parallel equivalent; resonator Q_L/Q_U/Q_E, bandwidth and insertion loss, unloaded Q from a measured response.',
+    load: () => import('@/calculators/q-factor'),
+  },
+  'rf/radar-range-equation': {
+    blurb: 'Monostatic radar equation with coherent or non-coherent integration and Albersheim P_d/P_fa; solve maximum range, power, smallest RCS or SNR.',
+    load: () => import('@/calculators/radar-range-equation'),
+  },
+  'rf/power-amplifier-efficiency': {
+    blurb: 'PA drain efficiency, PAE, line-up efficiency and heat; ideal class A–F limits vs conduction angle; back-off and OFDM average efficiency.',
+    load: () => import('@/calculators/power-amplifier-efficiency'),
+  },
+  'rf/intermodulation-distortion': {
+    blurb: 'Two-tone IM2/IM3 products: frequencies, levels from IP2/IP3, IP3 from a two-tone test, max drive for an IM3 limit, SFDR, band check.',
+    load: () => import('@/calculators/intermodulation-distortion'),
+  },
+  'rf/phase-noise-to-jitter': {
+    blurb: 'Integrate an SSB phase-noise profile over an offset band to rms phase and jitter, and the ADC SNR it allows; flat level for a jitter target.',
+    load: () => import('@/calculators/phase-noise-to-jitter'),
+  },
+  'rf/vibration-phase-noise': {
+    blurb: 'Oscillator g-sensitivity to phase noise: sine-vibration sidebands, random-vibration ℒ(f) from a PSD, ×N multiplication, vs static noise.',
+    load: () => import('@/calculators/vibration-phase-noise'),
+  },
+  'rf/return-loss-error': {
+    blurb: 'Return-loss measurement band and worst-case error from coupler directivity, source match, test cable and adapter; directivity needed or largest RL for a target error.',
+    load: () => import('@/calculators/return-loss-error'),
+  },
+  'rf/fresnel-zone': {
+    blurb: 'Fresnel-zone radius and clearance over an obstacle with earth bulge (k-factor), ITU-R P.526 knife-edge loss, and the antenna or obstacle height for a clearance target.',
+    load: () => import('@/calculators/fresnel-zone'),
+  },
+  'rf/line-of-sight': {
+    blurb: 'Radio horizon and line-of-sight distance over a k-factor earth, antenna height for a distance, and bulge, ray height and Fresnel clearance at a point.',
+    load: () => import('@/calculators/line-of-sight'),
+  },
+  'rf/wilkinson-power-divider': {
+    blurb: 'Equal or unequal Wilkinson divider: arm impedances, isolation resistor (E-series), λ/4 output transformers, microstrip widths and lengths, exact S-parameters and bandwidth for a return-loss target.',
+    load: () => import('@/calculators/wilkinson-power-divider'),
+  },
+  'rf/directional-coupler': {
+    blurb: 'λ/4 coupled-line coupler (microstrip or stripline) and branch-line hybrid: even/odd impedances, trace width and gap, length, and exact coupling, through and isolation, with microstrip directivity.',
+    load: () => import('@/calculators/directional-coupler'),
+  },
+  'rf/microstrip-mitered-bend': {
+    blurb: 'Optimum miter of a 90° microstrip bend (Douville & James): cut depth, chamfer and remaining diagonal, line width from Z₀, and the reflection of unmitered and 50 % mitered bends.',
+    load: () => import('@/calculators/microstrip-mitered-bend'),
+  },
+  'rf/5g-nr-band-lookup': {
+    blurb: '3GPP NR bands (TS 38.101-1/-2 V20.1.0): band ↔ frequency, NR-ARFCN ↔ F_REF, GSCN ↔ SS block, per-band rasters, channel bandwidths and N_RB.',
+    load: () => import('@/calculators/5g-nr-band-lookup'),
+  },
+  'rf/5g-nr-link-budget': {
+    blurb: '5G NR cell-edge budget: N_RB noise, TR 38.901 UMa/UMi/RMa/InH path loss, shadow and interference margins → SINR, MAPL, peak and estimated throughput; solve cell radius.',
+    load: () => import('@/calculators/5g-nr-link-budget'),
+  },
+  'rf/balun-transformer': {
+    blurb: 'Quarter-wave and multi-section (binomial/Chebyshev) transformers, Guanella and Ruthroff transmission-line transformers, λ/2 coax and sleeve baluns, and wound transformers, with exact responses.',
+    load: () => import('@/calculators/balun-transformer'),
+  },
+  'rf/link-margin': {
+    blurb: 'Fade margin ↔ availability for Rayleigh, Rician (K) and log-normal fading and their combination, with selection / MRC diversity and the margin a link budget leaves over.',
+    load: () => import('@/calculators/link-margin'),
+  },
+  'rf/reactance-calculator': {
+    blurb: 'Reactance of an inductor or capacitor, or an L–C pair in series or parallel with loss; solve L, C or f for a target reactance; impedance, Q and the X_L = X_C frequency.',
+    load: () => import('@/calculators/reactance-calculator'),
+  },
+  'rf/doppler-shift': {
+    blurb: 'Doppler shift of a radar echo (2v·f·cosθ/c) or one-way link, with a satellite-pass mode and relativistic check; solve speed, frequency or angle.',
+    load: () => import('@/calculators/doppler-shift'),
+  },
+  'rf/coplanar-waveguide': {
+    blurb: 'CPW and grounded CPW by conformal mapping (exact K/K′): Z₀, εeff, optional metal cover, copper thickness; solve W, G or h; dielectric loss and TE₁ cutoff.',
+    load: () => import('@/calculators/coplanar-waveguide'),
+  },
+  'signal/sampling-nyquist': {
+    blurb: 'Where a sampled tone aliases (zone, inversion), the Butterworth anti-alias order, minimum f_s or widest band for a dynamic range, and bandpass undersampling rates zone by zone.',
+    load: () => import('@/calculators/sampling-nyquist'),
+  },
+  'signal/snr-calculator': {
+    blurb: 'SNR, Eb/N0, C/N0, Es/N0 from a signal and any number of uncorrelated noise sources (dBm, V, densities, NF); dominant source, Shannon limit; solve signal, noise or bandwidth.',
+    load: () => import('@/calculators/snr-calculator'),
+  },
+  'signal/fft-bin-resolution': {
+    blurb: 'FFT bin width and record time, or the N / f_s a resolution needs; window ENBW, 3/6 dB widths, scallop loss and sidelobes for six windows; noise floor per bin and the coherent-sampling tone.',
+    load: () => import('@/calculators/fft-bin-resolution'),
+  },
+  'signal/johnson-noise': {
+    blurb: 'Thermal noise of a resistor or pair: nV/√Hz, µV rms, kTB, matched load, kT/C with RC filtering, Planck/zero-point correction; solve R, B, T or C.',
+    load: () => import('@/calculators/johnson-noise'),
+  },
+  'signal/am-modulation-index': {
+    blurb: 'AM modulation index from a scope envelope, amplitudes or powers; carrier and sideband power, efficiency, bandwidth, DSB-SC/SSB comparison and overmodulation splatter.',
+    load: () => import('@/calculators/am-modulation-index'),
+  },
+  'signal/fm-modulation-index': {
+    blurb: 'FM index β = Δf/f_m with Bessel line spectrum, Carson, 1 %, threshold and 99 % bandwidths, carrier nulls for deviation calibration and FM noise gain.',
+    load: () => import('@/calculators/fm-modulation-index'),
+  },
+  'signal/oversampling-snr': {
+    blurb: 'ΔΣ / oversampling SQNR (Schreier–Temes) vs OSR and order, exact-NTF check, decimation word and CIC width, alias bands; solve OSR, order or bits.',
+    load: () => import('@/calculators/oversampling-snr'),
+  },
+  'signal/digital-filter-order': {
+    blurb: 'Orders of Kaiser and equiripple FIR and Butterworth, Chebyshev I/II and elliptic IIR filters for one spec, with multiplies per sample and responses against the mask.',
+    load: () => import('@/calculators/digital-filter-order'),
+  },
+  'signal/pll-loop-filter': {
+    blurb: 'Charge-pump PLL passive 2nd/3rd-order loop filter: design for bandwidth and phase margin, E-series rounding, Bode and closed loop, lock time and reference-spur attenuation.',
+    load: () => import('@/calculators/pll-loop-filter'),
+  },
+  'signal/ber-snr': {
+    blurb: 'Exact AWGN bit and symbol error rates for PSK, QAM, FSK, DBPSK and OOK; Eb/N0 ↔ Es/N0 ↔ SNR, the Eb/N0 for a target BER, and the Shannon limit.',
+    load: () => import('@/calculators/ber-snr'),
+  },
+  'signal/quantization-noise': {
+    blurb: 'LSB, q²/12, SQNR for sine and other crest factors, clipping/Gaussian loading, noise density, RPDF/TPDF/Gaussian dither; solve bits or input level.',
+    load: () => import('@/calculators/quantization-noise'),
+  },
+  'signal/rise-time-bandwidth': {
+    blurb: '10–90 % rise time ↔ bandwidth (single pole, Gaussian, flat scopes), knee frequency, and RSS measurement error: scope bandwidth for an allowed error or the true rise time behind a reading.',
+    load: () => import('@/calculators/rise-time-bandwidth'),
+  },
 };
 
 /**

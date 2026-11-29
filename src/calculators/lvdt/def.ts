@@ -77,7 +77,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Sensor',
-    note: 'Click ◎ to choose the unknown: the output, the displacement from a reading, or the sensitivity from a calibration point.',
     fields: [
       { kind: 'number', key: 'sens', symbol: 'S', label: 'Sens. (mV/V)', units: U_SENS, unitKey: 'sensUnit', unitFamily: 'none', solvable: true, min: 1e-4, max: 1e4, help: 'Sensitivity S in mV/V per mm, mil or inch: output (mV rms) per volt of excitation per unit of core travel. Long-stroke LVDTs are a few mV/V/mm; short-stroke gauging probes reach 100–200 mV/V/mm.' },
       { kind: 'number', key: 'fs', symbol: 'x_FS', label: 'Range (±)', units: U_X, unitKey: 'fsUnit', min: 1e-6, max: 2, help: 'Full-scale (linear) range from null: ±x_FS. The linearity error is specified over this range only.' },
@@ -417,7 +416,7 @@ function fmtLim(f: NumberField, v: number): string {
 
 export const def: CalcDef<LvdtState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Ratiometric LVDT transfer V_out = S·V_ex·x inside the rated range (Schaevitz 1947; TE/Measurement Specialties E-series datasheet units mV/V/mil), linearity as ± % of full-range output; synchronous averaging demodulation 2√2/π·cos Δφ (Pallás-Areny & Webster, Sensors and Signal Conditioning §3.5); bipolar N-bit ADC, LSB = 2V_ref/2^N, resolution = noise ⊕ LSB/√12 referred to displacement.',
   fields,

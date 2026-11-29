@@ -57,7 +57,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Trace and planes',
-    note: 'H₁ and H₂ are measured from the trace faces to the two planes. Click ◎ to choose the unknown.',
     fields: [
       { kind: 'number', key: 'z0', symbol: 'Z₀', label: 'Impedance', unit: 'Ω', solvable: true, min: 1, max: 500, help: 'Target impedance when solving for W, H₁, H₂ or εr; otherwise the calculated result.' },
       { kind: 'number', key: 'w', symbol: 'W', label: 'Trace width', units: U_LEN_PCB, unitKey: 'wUnit', solvable: true, min: 1e-6, max: 0.05 },
@@ -372,7 +371,7 @@ function graphs(s: AsymState, o: OffsetResult): GraphSpec[] {
 
 export const def: CalcDef<AsymState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Offset stripline as one trace of a broadside pair in odd mode: Cohn (1960) broadside formulas with the narrow-strip deficit restored from Cohn’s exact centred stripline (1954), copper thickness by Wadell’s image method (§3.6.3) with Cohn/Wheeler thick-strip increments. Checked against a 2-D field solution. Solve-for uses bracketed Brent root finding on Z₀(x).',
   fields,

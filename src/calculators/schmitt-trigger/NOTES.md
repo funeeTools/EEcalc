@@ -53,3 +53,4 @@ The page is an RC relaxation oscillator built from an inverting Schmitt trigger:
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: Schmitt-trigger RC oscillator (74HC14 / 74LVC1G14 data-sheet thresholds or op-amp) with frequency, duty, part spread and R/C solve.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); custom-threshold errors now say which threshold is wrong; limit notes on V_CC and R₁.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

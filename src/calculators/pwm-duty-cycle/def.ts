@@ -100,7 +100,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Timing',
-    note: 'Two of f, D, t_on, t_off are typed; the others are calculated. Click ◎ on a green one to type it instead.',
     fields: [
       {
         kind: 'number', key: 'f', symbol: 'f', label: 'Frequency', units: U_F, unitKey: 'fUnit', unitFamily: 'none', solvable: true, min: LIM.f[0], max: LIM.f[1],
@@ -161,7 +160,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'RC low-pass filter',
-    note: 'Series R from the PWM driver, C to ground: turns the PWM into a DC level.',
     fields: [
       { kind: 'toggle', key: 'filter', label: 'RC filter', on: 'On', off: 'Off', apply: (v, _s, root) => { if (!v && (root.solveFor === 'c' || root.solveFor === 'r')) root.solveFor = 'vout'; } },
       { kind: 'number', key: 'r', symbol: 'R', label: 'Series resistor', units: U_R, unitKey: 'rUnit', solvable: true, visible: filterOn, min: LIM.r[0], max: LIM.r[1], onUnsolve: (_s, root) => (root.solveFor = 'vout'), limitNote: 'A 0 Ω resistor is a wire: the capacitor would load the driver directly and nothing would be filtered.', help: 'Include the driver’s output resistance (tens of ohms for a GPIO pin) if R is small.' },
@@ -578,7 +576,7 @@ function graphs(s: PwmState, o: Op): GraphSpec[] {
 
 export const def: CalcDef<PwmState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Rectangular-wave mean and rms (Erickson & Maksimović, Fundamentals of Power Electronics 3e, App. A) with a low level; exact periodic steady state of a first-order RC filter with an optional load (matched exponentials), settling τ·ln(1/ε); duty for a target average in closed form, C or R for a target ripple by Brent inversion; timer quantization N = round(T·f_tim) as in up-counting fast-PWM timers (Microchip ATmega328P datasheet §15.9.3).',
   fields,

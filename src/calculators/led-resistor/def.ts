@@ -50,7 +50,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Circuit',
-    note: 'Supply → resistor → n LEDs in series. Click ◎ to choose the unknown.',
     fields: [
       { kind: 'number', key: 'vs', symbol: 'V_s', label: 'Supply voltage', unit: 'V', solvable: true, min: 0.1, max: 1000 },
       { kind: 'number', key: 'n', symbol: 'n', label: 'LEDs in series', integer: true, min: 1, max: 200 },
@@ -337,7 +336,7 @@ function graphs(s: LedState, n: number, vf: number, vfMax: number, iMax: number 
 
 export const def: CalcDef<LedState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Kirchhoff loop Vs = n·Vf + I·R with a constant-forward-voltage LED model (Horowitz & Hill, Art of Electronics 3e, ch. 1 & ch. 12 LED indicators), solved exactly for R, I_F or Vs; typical/maximum Vf presets from Kingbright WP7113-series datasheets; IEC 60063 preferred values; resistor rating with 2× power margin.',
   fields,

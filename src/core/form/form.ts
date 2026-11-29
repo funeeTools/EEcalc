@@ -213,6 +213,8 @@ export class Form<S extends Scope> {
   private bindings: Binding[] = [];
   /** Typed values the form refused, by row; the page reports the first visible one instead of computing */
   private issues = new Map<HTMLElement, FieldIssue>();
+  /** Open state of each section the user has toggled, by title (survives a rebuild) */
+  private sectionOpen = new Map<string, boolean>();
   /** Any field is solvable → rows reserve space for the solve button so labels line up. */
   private hasSolve: boolean;
 
@@ -319,7 +321,9 @@ export class Form<S extends Scope> {
         const body = h('div', { class: 'f-section-body' });
         if (f.note) body.appendChild(h('p', { class: 'f-note' }, f.note));
         body.appendChild(this.renderFields(f.fields, f.at ? scope[f.at] : scope));
-        const det = h('details', { class: 'f-section', open: !f.collapsed }, h('summary', { class: 'f-section-title' }, f.title), body);
+        // Keep a section open or closed as the user left it when the form is rebuilt (adding a list item).
+        const det = h('details', { class: 'f-section', open: this.sectionOpen.get(f.title) ?? !f.collapsed }, h('summary', { class: 'f-section-title' }, f.title), body);
+        det.addEventListener('toggle', () => this.sectionOpen.set(f.title, det.open));
         return this.bind(det, f, scope);
       }
       case 'group': {

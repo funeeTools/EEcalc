@@ -65,3 +65,4 @@ selection (A_e, turns, gap, B_max), active clamp. Clamp part sizing lives on `po
 - 0.1.0 (2026-11-26) — first release: CCM/DCM flyback sizing with N/D_max and L_p/K_RF solve pairs, stress,
   ripple, clamp loss and a loss estimate.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); the no-solution cases are now errors with the old results hidden, instead of a warning beside stale results.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

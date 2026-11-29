@@ -81,7 +81,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Skin depth',
-    note: 'Give one of f, δ or Rac/Rdc; the green values are calculated (click ◎ to swap).',
     fields: [
       { kind: 'number', key: 'f', symbol: 'f', label: 'Frequency', units: U_FREQ, unitKey: 'fUnit', min: 1e-3, max: 1e13, solvable: true, solvedWhen: solvedIn('f', 'fRatio'), onSolve: (_s, r) => (r.solveFor = 'f'), onUnsolve: (_s, r) => (r.solveFor = 'delta') },
       { kind: 'number', key: 'delta', symbol: 'δ', label: 'Skin depth', units: U_DEPTH, unitKey: 'deltaUnit', min: 1e-10, max: 10, solvable: true, solvedWhen: solvedIn('delta', 'fRatio'), onSolve: (_s, r) => (r.solveFor = 'delta'), onUnsolve: (_s, r) => (r.solveFor = 'f'), help: 'Depth at which the current density has fallen to 1/e (37 %) of its surface value.' },
@@ -276,7 +275,7 @@ function graphs(s: SkinState, delta: number, ratio: number): GraphSpec[] {
 
 export const def: CalcDef<SkinState> = {
   id: 'rf/skin-depth',
-  version: '0.1.1',
+  version: '0.1.2',
   method: 'Skin depth δ = 1/√(π f μ σ) and surface resistance Rs = 1/(σδ) (Ramo, Whinnery & Van Duzer §3.16); round-wire Rac/Rdc and internal inductance from the exact Bessel-function internal impedance Z = k J0(ka)/(2πaσ J1(ka)) (RWV §5.12; Schelkunoff 1934), by power series up to a/δ = 30 and the Hankel asymptotic expansion above. Solving for f inverts δ exactly, or Rac/Rdc by Brent root finding.',
   fields,
   defaults,

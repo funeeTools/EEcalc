@@ -67,3 +67,4 @@ emissions (`conducted-emissions-filter`), no measurement budget (`emi-margin-bud
 
 ## Changelog
 - 0.1.0 (2026-11-28) — first release: loop + cable radiation from a clock spectrum vs CISPR 32 / FCC limits, closed-form solves.
+- 0.1.1 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

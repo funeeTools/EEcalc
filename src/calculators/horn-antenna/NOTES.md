@@ -43,3 +43,4 @@ Pyramidal, E-plane sectoral and H-plane sectoral horns on the Balanis aperture m
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed and fixed 2026-11-23 (ranges, theory note, diagram tone, duplicate card), mode-switch harness fixes 2026-11-23 (feed scaling, type switch).
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); NO SOLUTION is now a real error instead of a warning beside blank results.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

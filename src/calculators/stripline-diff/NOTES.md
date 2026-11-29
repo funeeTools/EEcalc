@@ -45,3 +45,4 @@ Not covered: an off-centre pair (`pcb/edge-coupled-internal-asymmetric`, dir `st
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed and fixed 2026-11-23 (bands, t/b limit, bounded searches), mode-switch fix 2026-11-23 (S = 5T step), diagram restyled to the PCB kit 2026-11-24 (+ arrow and label fixes).
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

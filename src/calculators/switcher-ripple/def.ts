@@ -86,7 +86,6 @@ const capSection = (side: 'Out' | 'In'): FieldSpec => {
     kind: 'section',
     title: o ? 'Output capacitors' : 'Input capacitors',
     collapsed: !o,
-    note: o ? undefined : 'Cin supplies the AC part of the converter’s input current; the source is taken as stiff at fsw.',
     fields: [
       { kind: 'number', key: `c${side}`, symbol: `C_${sub}`, label: 'Capacitance each', units: U_CAP_U, unitKey: `c${side}Unit`, solvable: true, min: 1e-12, max: 1, help: 'Rated (nominal) value of one capacitor. The effective bank is n·C·(DC-bias retention).' },
       { kind: 'number', key: `n${side}`, symbol: `n_${sub}`, label: 'Number in parallel', min: 1, max: 1000, integer: true, help: 'Identical parts in parallel: C adds, ESR and ESL divide (if each part has its own low-inductance path to the plane).' },
@@ -433,7 +432,7 @@ function graphs(s: RippleState, cv: Converter, ro: Ripple): GraphSpec[] {
 
 export const def: CalcDef<RippleState> = {
   id: 'power/switching-regulator-ripple',
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Ideal CCM buck, boost and inverting buck-boost (Erickson & Maksimović ch. 2) with the capacitor as C_eff + ESR + ESL: the input and output capacitor currents are piecewise linear (finite current transition time), and the ripple v = q/C + ESR·i + ESL·di/dt is evaluated exactly per piece; the capacitive, ESR and ESL parts match TI SLVA477/SLVA372/SLVA630. C_eff = n·C·(DC-bias retention). C and ESR are solved by root finding on the exact ripple.',
   fields,

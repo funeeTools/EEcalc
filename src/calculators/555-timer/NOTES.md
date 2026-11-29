@@ -47,3 +47,4 @@ NE555 and TLC555 astable and monostable timing: frequency, duty, pulse width, R_
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-22, reviewed and fixed 2026-11-22 (datasheet limits, TLC555 grades), circuit diagram 2026-11-22, user-reported mode-switch bug and harness fixes 2026-11-23.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

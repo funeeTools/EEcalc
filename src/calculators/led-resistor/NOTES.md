@@ -45,3 +45,4 @@ Not covered: constant-current drivers, PWM dimming, multiplexing, one shared res
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-22, reviewed and fixed 2026-11-22, diagram 2026-11-22, row tones 2026-11-23, harness 2026-11-23.
 - 0.1.1 (2026-11-28) — errors rewritten in the new format (style guide §5b), messages approved by the user on 2026-11-28; separate messages for too many LEDs, one LED needing more than the supply, and exactly zero headroom; an absurd solved current names the resistor as the likely cause.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

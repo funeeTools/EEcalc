@@ -45,3 +45,4 @@ Not covered: choosing or sizing the heatsink itself (that is `thermal/heatsink-s
 - 0.1.1 (2026-11-27) — thermal ladder drawn inside the shared "Thermal circuit" frame (style guide §7a); the drawing moved 14 px down to clear its caption. User request: thermal circuits always in a light grey dashed box labelled "Thermal circuit".
 - 0.1.2 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation), limit notes on the ambient and θSA.
 - 0.1.3 (2026-11-28) — thermal circuit redrawn with the shared `thermalLadder()` (style guide §7a): shaded frame on the right, heat source at the bottom, ambient air at the top (user decision 2026-11-28).
+- 0.1.4 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

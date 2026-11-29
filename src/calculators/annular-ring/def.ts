@@ -81,7 +81,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Requirement',
-    note: 'Click ◎ on the pad or the hole to size it; click the ratio to check the padstack as entered.',
     fields: [
       { kind: 'number', key: 'ratio', symbol: 'D/D_min', label: 'Pad / minimum pad', suffix: '%', min: 1e-3, max: 1e6, solvable: true, help: '100 % = exactly the minimum pad for this hole, class and allowance. Target when solving the pad or the hole (say 110 % for margin); otherwise how far the pad entered exceeds the minimum.' },
       { kind: 'select', key: 'req', label: 'Requirement', options: REQ_OPTIONS, apply: (v, s) => setReq(s as RingState, v) },
@@ -360,7 +359,7 @@ function graphs(s: RingState, rq: Requirement, mp: ReturnType<typeof minPads>, d
 
 export const def: CalcDef<RingState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Minimum land D = a + 2b + c (IPC-2221B §9.1.1): a = largest finished hole (external) or drill (internal), b from IPC-2221B Table 9-2 / IPC-6012 Class 3 (50 µm external, 25 µm internal), c from Table 9-1 by producibility level (0.4 / 0.25 / 0.2 mm). Classes that accept breakout (IPC-6012 Class 2: 90°, Class 1: 180°) from the exact geometry of a hole offset c/2 in a round pad. Pad and largest hole solved on the same equations.',
   fields,

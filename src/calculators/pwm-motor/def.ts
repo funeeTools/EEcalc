@@ -83,7 +83,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Drive',
-    note: 'Click ◎ to choose the unknown: speed, duty for a target speed, or the load torque at a speed.',
     fields: [
       {
         kind: 'select', key: 'drive', label: 'Topology',
@@ -106,7 +105,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Motor (datasheet)',
-    note: 'Give K_t or K_v (click ◎ on the green one to switch); the other is calculated.',
     fields: [
       { kind: 'number', key: 'r', symbol: 'R', label: 'Resistance', unit: 'Ω', min: 1e-4, max: 1e5, help: 'Winding plus brush resistance at 25 °C; scaled to the winding temperature below.' },
       { kind: 'number', key: 'l', symbol: 'L', label: 'Inductance', units: U_L, unitKey: 'lUnit', min: 1e-9, max: 10, help: 'Armature inductance from the datasheet. It sets the current ripple with the PWM frequency.' },
@@ -451,7 +449,7 @@ const oneOf = <T extends string>(name: string, ok: readonly T[]) => (raw: unknow
 
 export const def: CalcDef<PwmMotorState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Exact piecewise first-order L–R–EMF solution of the armature current per switch state (periodic steady state, CCM/DCM), exact mean/RMS integrals; torque balance K·Ī = T_L + K·I₀ solved with Brent for speed, duty or torque. Mohan, Undeland & Robbins, Power Electronics 3e ch. 7 & 13; brushed-motor model from maxon “Key information” and Hughes & Drury ch. 3.',
   fields,

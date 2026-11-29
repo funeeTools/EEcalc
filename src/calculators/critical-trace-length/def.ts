@@ -98,7 +98,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Edge and trace',
-    note: 'Click ◎ to choose the unknown.',
     fields: [
       { kind: 'number', key: 'tr', symbol: 't_r', label: 'Rise time (10–90 %)', units: U_TR, unitKey: 'trUnit', solvable: true, min: LIM.tr[0], max: LIM.tr[1], help: 'Fastest 10–90 % edge of the signal (from the driver data sheet or an IBIS model, not the clock period). Solved: the rise time at which this trace length reaches the criterion; any faster edge makes it a transmission line.' },
       { kind: 'number', key: 'len', symbol: 'L', label: 'Trace length', units: U_TRACE, unitKey: 'lenUnit', solvable: true, min: LIM.len[0], max: LIM.len[1], help: 'Routed length from driver to receiver. Solved: the critical length (the longest trace still lumped at this rise time), or a multiple of it if L/L_crit is not 1.' },
@@ -347,7 +346,7 @@ function graphs(s: CtlState, tpd: number, lc: number): GraphSpec[] {
 
 export const def: CalcDef<CtlState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'L_crit = t_r/(k·t_pd) with t_pd = √εeff/c; εeff from Hammerstad–Jensen (microstrip) or εr (stripline). Criteria: k = 2 round trip (Montrose 1999), k = 5 (Bogatin 2009, TD < 20 % t_r), k = 6 (Johnson & Graham 1993). Knee frequency 0.5/t_r (Johnson & Graham), bandwidth 0.35/t_r (single pole). Solved in closed form.',
   fields,

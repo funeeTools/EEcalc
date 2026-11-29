@@ -44,3 +44,4 @@ Not covered: stub or quarter-wave-transformer synthesis (the line may act as a t
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built and reviewed 2026-11-21 (phase 1), chart upgrades and bandwidth plot beside the chart 2026-11-22, circuit diagram 2026-11-22, mode-switch and residual fixes 2026-11-23.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation), limit notes on R, |Γ|, VSWR and return loss.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

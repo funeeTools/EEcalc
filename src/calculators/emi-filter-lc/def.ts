@@ -104,7 +104,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Filter',
-    note: 'Click ◎ on L or C to size it for the insertion loss at f.',
     fields: [
       {
         kind: 'select',
@@ -419,7 +418,7 @@ function graphs(s: LcState, p: LcParts, und: LcParts, ideal: LcParts, f0: number
 
 export const def: CalcDef<LcState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Single LC, CL, π or T low-pass section with inductor DCR and winding capacitance and capacitor ESR/ESL, solved exactly with ABCD matrices between resistive source and load; insertion loss per CISPR 17; L or C solved numerically for a target loss at f (rising-branch root); parallel R–C damping with the optimum R_d and peak output impedance of Erickson & Maksimović, Fundamentals of Power Electronics 2e §10.4.1 (Middlebrook).',
   fields,

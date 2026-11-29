@@ -105,7 +105,18 @@ or a fixed unit. The `Form` renders this; never build input rows by hand.
 - **Engineering notation is accepted everywhere** (`4k7`, `2.2u`, `10n`, `1meg`). Typing a unit
   suffix ("10 mil") switches the dropdown. Don't parse input yourself.
 - **Sections** group inputs in the order a designer thinks: geometry, then material, then
-  operating point, then options. Use a section `note` for one sentence of context, not a paragraph.
+  operating point, then options.
+- **Section notes are rare** (the small grey text under a section title; user decision 2026-11-29).
+  Most sections have none. Write one only when:
+  - the section needs an instruction that spans several values ("The duties must add up to
+    100 %.", "Leave the surge current blank to skip it."), or
+  - the value names cannot explain themselves and a convention applies to the whole section
+    ("Voltages and currents are rms.", "P-channel: enter magnitudes.", "Positive X is inductive.").
+
+  Never use it to explain how the calculator, the model or the circuit works (that is the theory
+  section and the Notes tab), to describe how the circuit is built (the diagram shows it), or to
+  explain ◎ and the solve-for buttons (they explain themselves). One short sentence; anything about a
+  single value goes in that field's `help`.
 - **Presets** such as materials and cable types are a `select` with `apply` that fills the
   related fields. `def.sync` switches the preset back to "Custom" when the user edits one of those
   fields.

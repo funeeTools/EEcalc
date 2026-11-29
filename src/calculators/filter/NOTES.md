@@ -47,3 +47,4 @@ Not covered: Bessel, elliptic or coupled-resonator filters (the description once
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built and reviewed 2026-11-21 (phase 1, three review rounds), ladder schematic and description fix 2026-11-22, mode-switch fixes 2026-11-23.
 - 0.1.1 (2026-11-28) — error review (§5b): no failure paths to convert (every input gives a design); limit notes on the ripple and the order.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

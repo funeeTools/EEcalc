@@ -45,3 +45,4 @@ Convert an angle between degrees, radians (with mrad and µrad), gradians, turns
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed and fixed 2026-11-23 (DMS carry, normalisation, 12 digits, signed zero), second review fixes 2026-11-23 (display at 360, whole turns, reference angle), mode-switch harness fixes 2026-11-23 (radians card unit, µrad, "not defined").
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation), limit notes on minutes and seconds; bug: the tan note at odd multiples of 90° said "undefined" (now "not defined", as the results already did).
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

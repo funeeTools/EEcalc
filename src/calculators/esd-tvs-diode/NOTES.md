@@ -57,3 +57,4 @@ approaches (TVS vs polymer vs steering array, series-resistor split) is `emc/esd
 
 ## Changelog
 - 0.1.0 (2026-11-28) — first release: IEC 61000-4-2 pulse into a TVS with stub inductance, ratings, 8/20 energy, signal loading.
+- 0.1.1 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

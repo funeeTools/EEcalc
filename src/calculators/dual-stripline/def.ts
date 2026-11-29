@@ -67,7 +67,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Traces',
-    note: 'Two signal layers between one pair of planes, routed at right angles. Click ◎ to choose the unknown.',
     fields: [
       {
         kind: 'number', key: 'z01', symbol: 'Z₀₁', label: 'Layer-1 impedance', unit: 'Ω', solvable: true, min: 1, max: 500,
@@ -95,7 +94,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Stack-up, bottom to top',
-    note: 'Dielectric thicknesses between copper faces.',
     fields: [
       { kind: 'number', key: 'h1', symbol: 'H₁', label: 'Plane to layer 1', units: U_LEN_PCB, unitKey: 'h1Unit', solvable: true, min: 1e-6, max: 0.05, help: 'Dielectric from the lower plane to the bottom of the layer-1 traces (usually the core they are etched on).' },
       { kind: 'number', key: 'd', symbol: 'D', label: 'Layer 1 to layer 2', units: U_LEN_PCB, unitKey: 'dUnit', min: 1e-6, max: 0.05, help: 'Dielectric between the top of the layer-1 copper and the bottom of the layer-2 copper (usually a prepreg). The larger it is, the less two parallel traces on the layers couple.' },
@@ -434,7 +432,7 @@ function graphs(s: DualState, o: DualResult): GraphSpec[] {
 
 export const def: CalcDef<DualState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Each layer’s trace as an offset stripline with the other signal layer counted as dielectric (orthogonal routing): Cohn (1960) broadside odd-mode formula with the narrow-strip deficit restored from Cohn’s exact centred stripline (1954) and Wadell’s image-method thickness increments (§3.6.3), as on the Asymmetric Stripline page; parallel-run coupling from Cohn’s broadside-coupled pair. Solve-for uses bracketed Brent root finding.',
   fields,

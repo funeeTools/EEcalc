@@ -44,3 +44,4 @@ Not covered: a real 3-D via (no closed form exists), return-via placement, anti-
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed and fixed 2026-11-23 (pad C, Rosa L, green ring), mode-switch fixes (briefed 2026-11-23 18:22; the report is undated), restyled to the PCB kit 2026-11-24 (legend fix 2026-11-24).
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation; shared text in `controlled-impedance/errors.ts`); `geometryProblem` returns a message and an explanation; bug: solving the antipad with a barrel wider than the pitch said the reachable range was empty instead of naming the pitch.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

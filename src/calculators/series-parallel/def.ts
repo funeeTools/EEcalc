@@ -61,7 +61,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Network',
-    note: 'R_eq is computed. Click ◎ on a resistor to find the value that gives a target R_eq.',
     fields: [
       {
         kind: 'select', key: 'topo', label: 'Connection',
@@ -395,7 +394,7 @@ function followSolvedPart(s: SpState): void {
 
 export const def: CalcDef<SpState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Series R_eq = ΣR_i and parallel 1/R_eq = Σ1/R_i (Kirchhoff’s laws; Horowitz & Hill, Art of Electronics 3e §1.2.2), exact closed-form inverse for one resistor; worst case from all parts at one extreme (R_eq is monotonic and homogeneous), RSS from log sensitivities; Ohm’s law per part; IEC 60063 E-series; chip limits from Vishay CRCW e3 (doc. 20035).',
   fields,

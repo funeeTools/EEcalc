@@ -103,7 +103,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Timing',
-    note: 'Click ◎ to choose the unknown. The duty cycle is set by the thresholds, not by R or C.',
     fields: [
       { kind: 'number', key: 'r', symbol: 'R', label: 'Timing resistor', units: U_R, unitKey: 'rUnit', solvable: true, min: 1, max: 1e9, onUnsolve: (_s, r) => (r.solveFor = 'f'), help: 'From the output back to the input.' },
       { kind: 'number', key: 'c', symbol: 'C', label: 'Timing capacitor', units: U_C, unitKey: 'cUnit', solvable: true, min: 1e-15, max: 1, onUnsolve: (_s, r) => (r.solveFor = 'f'), help: 'From the input to ground. Use C0G/NP0 or film for a stable frequency.' },
@@ -415,7 +414,7 @@ function thresholdGraph(part: GatePart, vcc: number): GraphSpec {
 
 export const def: CalcDef<SchmittState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'RC charge between the Schmitt thresholds: t_H = RC·ln[(V_OH − V_TL)/(V_OH − V_TH)], t_L = RC·ln[(V_TH − V_OL)/(V_TL − V_OL)] (Horowitz & Hill AoE 3e; Fairchild AN-118; for the op-amp astable Sedra & Smith 7e ch. 18, T = 2RC·ln[(1+β)/(1−β)]); gate thresholds from TI SN74HC14 (SCLS085L) and SN74LVC1G14 (SCES218AA) data sheets, interpolated in V_CC, with the frequency spread over their min/max window; R and C solves are exact inverses.',
   fields,

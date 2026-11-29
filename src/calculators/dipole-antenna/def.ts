@@ -55,7 +55,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Dipole',
-    note: 'Centre-fed straight wire in free space. Solve for L or f to find resonance (X = 0).',
     fields: [
       { kind: 'number', key: 'f', symbol: 'f', label: 'Frequency', units: U_FREQ, unitKey: 'fUnit', solvable: true, onSolve: (_s, r) => solveFrom(r as DipoleState, 'f'), min: 1e3, max: 1e12, help: 'Operating frequency. When solved: the frequency at which a wire of length L has the target feed reactance (its first series resonance for X = 0).' },
       { kind: 'number', key: 'len', symbol: 'L', label: 'Total length', units: withDefault(U_LEN, 'm'), unitKey: 'lenUnit', solvable: true, onSolve: (_s, r) => solveFrom(r as DipoleState, 'len'), min: 1e-4, max: 1e5, help: 'Tip-to-tip length of both arms together. When solved: the length near λ/2 that gives the target feed reactance; for X = 0 this is the resonant length, slightly shorter than λ/2.' },
@@ -373,7 +372,7 @@ function graphs(s: DipoleState, kl: number, lOverLambda: number): GraphSpec[] {
 
 export const def: CalcDef<DipoleState> = {
   id: 'antenna/dipole-antenna',
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Sinusoidal-current thin-wire dipole: radiation resistance, directivity and pattern from Balanis, Antenna Theory §4.5–4.6 (Si/Ci closed forms evaluated numerically); feed reactance by the induced-EMF method (Carter 1932; Balanis §8.5), so the resonant (X = 0) length and its L/d-dependent shortening come from the same model; R_in = R_r/sin²(kl/2); skin-effect loss. Solve-for uses bracketed Brent root finding on X_in.',
   fields,

@@ -61,7 +61,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Pair geometry',
-    note: 'Both traces centred between two ground planes. Click ◎ to choose the unknown.',
     fields: [
       { kind: 'number', key: 'zdiff', symbol: 'Z_diff', label: 'Diff. impedance', unit: 'Ω', solvable: true, min: 1, max: 1000, help: 'Target Zdiff = 2·Z₀ₒ when solving for W, S or b; otherwise the calculated result.' },
       { kind: 'number', key: 'w', symbol: 'W', label: 'Trace width', units: U_LEN_PCB, unitKey: 'wUnit', solvable: true, min: 1e-6, max: 0.05 },
@@ -424,7 +423,7 @@ function targetsTable(s: StriplineDiffState): TableSpec {
 
 export const def: CalcDef<StriplineDiffState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Cohn (1955) exact zero-thickness even/odd impedances via complete elliptic integrals (AGM), with Cohn’s finite-thickness correction (eqs. 18, 20, 22; fringing capacitance from Cohn 1954) using Wheeler’s (1978) thick single stripline. Zdiff = 2Z₀ₒ, Zcm = Z₀ₑ/2. Solve-for uses bracketed Brent root finding on Zdiff(x).',
   fields,

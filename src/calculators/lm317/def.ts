@@ -95,7 +95,7 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Regulator',
-    note: 'Click ◎ to choose the unknown. Voltages are magnitudes; the LM337 output is negative.',
+    note: 'Voltages are magnitudes; the LM337 output is negative.',
     fields: [
       {
         kind: 'select',
@@ -459,7 +459,7 @@ function graphs(s: Lm317State, vout: number, vinNeed: number, tol: number, vt: n
 
 export const def: CalcDef<Lm317State> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'V_out = V_REF(1 + R₂/R₁) + I_ADJ·R₂ with exact closed-form inverses for R₁ and R₂ (TI LM317 data sheet SLVS044Z eq. 1–2; LM337 SLVS047L for the negative part); worst case from V_REF, I_ADJ and resistor limits; headroom, minimum-load and dissipation checks against the data-sheet limits; IEC 60063 E-series pair search.',
   fields,

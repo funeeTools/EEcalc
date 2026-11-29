@@ -131,7 +131,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Resistor',
-    note: 'Click ◎ on R, W or L to choose what is solved.',
     fields: [
       { kind: 'number', key: 'r', symbol: 'R', label: 'Resistance', units: U_RES, unitKey: 'rUnit', min: LIM.r[0], max: LIM.r[1], solvable: true, help: 'Nominal resistance between the copper terminations, at 25 °C. As a target, the page sizes L or W for it.' },
       { kind: 'number', key: 'w', symbol: 'W', label: 'Element width', units: U_LEN_PCB, unitKey: 'wUnit', min: LIM.w[0], max: LIM.w[1], solvable: true, help: 'Width of the resistive element (set by the copper etch for thin film, by the print for ink). Wider is more accurate and handles more power.' },
@@ -177,7 +176,6 @@ const fields: FieldSpec[] = [
     kind: 'section',
     title: 'Fabrication',
     collapsed: true,
-    note: 'Etch tolerance of the copper that defines the element, and the termination overlap.',
     fields: [
       { kind: 'number', key: 'etchP', symbol: 'e⁺', label: 'Etch tolerance +', units: U_ETCH, unitKey: 'etchPUnit', unitFamily: 'none', min: 0, max: 100e-6, help: 'How much larger a feature can come out (½ oz copper: +10 µm, Snogren). Applied to W and to the gap L between terminations.' },
       { kind: 'number', key: 'etchM', symbol: 'e⁻', label: 'Etch tolerance −', units: U_ETCH, unitKey: 'etchMUnit', unitFamily: 'none', min: 0, max: 100e-6, help: 'How much smaller a feature can come out (½ oz copper: −5 µm).' },
@@ -421,7 +419,7 @@ function graphs(s: ErState, n: number): GraphSpec[] {
 
 export const def: CalcDef<ErState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'R = R_s·(L/W + 0.56·n_c) with 0.56 squares per meander corner (Ohmega design guide); worst-case untrimmed tolerance from the copper etch on W and L plus the sheet tolerance (Snogren, IPC, “Designing Resistors to Embed”); TCR drift from 25 °C; power rating = vendor power density × element area. Material data: Quantic Ohmega Product Selection Guide 2023 (OhmegaPly NiP, Ticer TCR NiCr/NCAS/CrSiO), Ohmega design guide v18 power densities, Snogren Table 2 for polymer thick film. L and W solved in closed form.',
   fields,

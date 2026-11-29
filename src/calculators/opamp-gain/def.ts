@@ -79,7 +79,7 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Amplifier',
-    note: 'Click ◎ to choose the unknown. Gain is entered as a magnitude; the sign follows the configuration.',
+    note: 'Gain is entered as a magnitude; the sign follows the configuration.',
     fields: [
       {
         kind: 'select',
@@ -450,7 +450,7 @@ function graphs(s: OpampState, cfg: Config, a0: number, gbw: number, fc: number,
 
 export const def: CalcDef<OpampState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Ideal feedback gain (1 + Rf/Rin, −Rf/Rin, Rf/Rin) with exact inverses for Rf and Rin; closed-loop response A/(1 + Aβ) of a single-pole op-amp A(s) = A_OL/(1 + s/ω_p), giving f₋₃dB = (GBW/A_OL)(1 + A_OL/NG); difference-amp CMRR from worst-case resistor ratios; resistor thermal noise 4kTR (S. Franco, Design with Operational Amplifiers, 4th ed., ch. 1, 2, 6). Op-amp presets from TI datasheets.',
   fields,

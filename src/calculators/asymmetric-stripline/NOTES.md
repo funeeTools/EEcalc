@@ -43,3 +43,4 @@ Not covered: coupled pairs (`stripline-diff-asym`), the dual-stripline view with
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-24, reviewed 2026-11-24 (thickness limit, dual-layer label overlap), fixed 2026-11-24.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); the thick-copper and second-layer checks now fail with the same explanation before and after a solve; the analysed 1–500 Ω check has the core’s 1e-9 slack, so a target at a limit round-trips.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

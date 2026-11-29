@@ -59,3 +59,4 @@ It solves GBW, gain per stage or slew rate. Resistor values, gain error and nois
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: op-amp small-signal and full-power bandwidth, phase margin, cascades and rise time, with GBW/gain/SR solves.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: an open-loop gain far above the field range (via the API) gave a NaN bandwidth; a fractional stage count is now an error, not rounded.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

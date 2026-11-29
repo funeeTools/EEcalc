@@ -105,7 +105,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Loads',
-    note: 'Average power and hours per day of each load.',
     fields: [
       {
         kind: 'list',
@@ -198,7 +197,6 @@ const fields: FieldSpec[] = [
     kind: 'section',
     title: 'PV losses (PVWatts defaults)',
     collapsed: true,
-    note: 'Combined as Π(1 − L), as in PVWatts V5.',
     fields: [
       lossField('lSoil', 'L_soil', 'Soiling', 'Dirt, dust, pollen on the modules (PVWatts default 2 %). Dusty, rarely cleaned sites: 5 % or more.'),
       lossField('lShade', 'L_shade', 'Shading', 'Shade from trees, buildings and other rows (default 3 %). Use a site survey.'),
@@ -458,7 +456,7 @@ function run(st: SolarState): CalcReport {
 
 export const def: CalcDef<SolarState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Peak-sun-hour energy balance for a stand-alone PV system (IEEE 1562-2007; Sandia SAND87-7023): P_STC = E_bus / (η_batt · PSH · f_T · f_loss · η_ctrl), battery C = E_bus · N_d / (V_sys · DoD · f_T,batt). PV losses combined as Π(1 − L) with the PVWatts V5 defaults (Dobos 2014, NREL/TP-6A20-62641, Table 6, Eq. 9); module temperature by the NOCT model at 1 kW/m² with γ_P from PVWatts Table 3; PWM utilisation V_ch/(N_s·V_mp); PV circuit current 1.25·I_sc (NEC 690.8(A)(1)).',
   fields,

@@ -164,7 +164,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Protected line',
-    note: 'Click ◎ to choose the unknown.',
     fields: [
       { kind: 'number', key: 'vWork', symbol: 'V_work', label: 'Working voltage', unit: 'V', min: 0, max: 600, help: 'Highest normal voltage on the line (signal high level, bus fault voltage you must survive without conducting).' },
       { kind: 'number', key: 'lStub', symbol: 'L_stub', label: 'Stub inductance', units: withDefault(U_IND, 'nH'), unitKey: 'lStubUnit', solvable: true, min: 0, max: 1e-6, onSolve: (_s, root) => (root.metric = 'peak'), help: 'Inductance of the path from the line through the TVS to ground: the trace stub plus the ground via, roughly 1 nH per mm. It adds L·di/dt (about 40 V per nH at 8 kV) during the rising edge. Solving (◎) for it judges the whole-pulse peak, where the stub matters.' },
@@ -188,7 +187,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Signal',
-    note: 'The TVS capacitance on a matched line.',
     fields: [
       { kind: 'number', key: 'fSig', symbol: 'f_sig', label: 'Signal frequency', units: withDefault(U_FREQ, 'MHz'), unitKey: 'fSigUnit', min: 1, max: 1e11, help: 'Highest important frequency: about half the bit rate (Nyquist) for data lines.' },
       { kind: 'number', key: 'z0', symbol: 'Z_0', label: 'Line impedance', unit: 'Ω', min: 1, max: 1000, help: 'Single-ended impedance to ground: 50 Ω, or half the differential impedance for a pair (45 Ω for USB, 60 Ω for CAN).' },
@@ -198,7 +196,7 @@ const fields: FieldSpec[] = [
     kind: 'section',
     title: 'Ratings and surge',
     collapsed: true,
-    note: 'Datasheet ratings; leave the surge current blank to skip it.',
+    note: 'Leave the surge current blank to skip it.',
     fields: [
       { kind: 'number', key: 'ratC', symbol: 'V_ESD,c', label: 'IEC rating, contact', units: U_KV, unitKey: 'ratCUnit', min: 0, max: 100e3, help: 'IEC 61000-4-2 contact-discharge rating of the TVS (datasheet ESD ratings table).' },
       { kind: 'number', key: 'ratA', symbol: 'V_ESD,a', label: 'IEC rating, air', units: U_KV, unitKey: 'ratAUnit', min: 0, max: 100e3, help: 'IEC 61000-4-2 air-gap rating of the TVS.' },
@@ -508,7 +506,7 @@ function levelTable(s: TvsState): TableSpec {
 
 export const def: CalcDef<TvsState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'IEC 61000-4-2:2008 idealised contact-discharge current (two Heidler terms, scaled with the test voltage) into a TVS modelled as V_BR + R_dyn·I (TLP fit), plus L_stub·di/dt of the path to ground; IC voltage at 30 ns or the whole-pulse peak against the IC limit; ESD energy against the rated 8/20 µs pulse (t³e^(−t/τ) shape, IEEE C62.41.2) built from I_PP and P_PP; shunt-C loading of a matched line (Johnson & Graham). Solve-for: test voltage in closed form, R_dyn and L_stub by Brent.',
   fields,

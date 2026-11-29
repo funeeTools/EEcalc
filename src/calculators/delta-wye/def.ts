@@ -141,7 +141,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Conversion',
-    note: 'Enter one network; the other is its exact equivalent at the three terminals. Click ◎ on a green value to enter that side instead.',
     fields: [
       {
         kind: 'select', key: 'given', label: 'Direction', structural: true,
@@ -482,7 +481,7 @@ const L10M = 100 / (2 * Math.PI * 10e6); // 100 Ω at 10 MHz
 
 export const def: CalcDef<DyState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Kennelly’s Δ–Y transformation (Electrical World and Engineer 34, 1899): Z_A = Z_AB·Z_CA/ΣΔ etc. and Z_AB = (Z_AZ_B + Z_BZ_C + Z_CZ_A)/Z_C etc., exact for resistors and for complex R–L–C impedances at one frequency (Alexander & Sadiku, Fundamentals of Electric Circuits 6e §2.7); checked by the terminal-pair impedance with the third terminal open; balanced Z_Y = Z_Δ/3.',
   fields,

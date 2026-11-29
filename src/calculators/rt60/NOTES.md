@@ -48,3 +48,4 @@ Octave-band reverberation time (Sabine, Eyring, Millington–Sette) of a rectang
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed and fixed 2026-11-23 (NaN %, tile names, range, band graph), mode-switch harness fixes 2026-11-23 (clamp at free area, surface-list consistency, band labels).
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

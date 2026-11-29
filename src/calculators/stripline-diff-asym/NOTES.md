@@ -43,3 +43,4 @@ Not covered: the centred pair (`stripline-diff`), microstrip pairs, broadside pa
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-25, reviewed 2026-11-25 (bands held on 239 of 240; warning text, cut-pair drawing), fixed 2026-11-25.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: solving S with an out-of-model trace width threw "brent: root not bracketed".
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

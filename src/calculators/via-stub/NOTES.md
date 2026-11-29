@@ -43,3 +43,4 @@ Single-ended via only; the pair is on `differential-via`, which shares the stub 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-24, reviewed 2026-11-24 (physics confirmed), label overlap fixed 2026-11-24.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: with an open end (C_end blank) a rate too fast for any stub blamed the end capacitance; bug: a tiny end capacitance (3e-25 F) failed with "brent: root not bracketed".
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

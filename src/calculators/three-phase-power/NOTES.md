@@ -43,3 +43,4 @@ Balanced Y or Δ load: line ↔ phase voltages and currents, P/Q/S from V_L, I_L
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: balanced Y/Δ power, solve I_L/V_L/PF, per-phase Z, 4-wire neutral current.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); the no-solution cases (answer outside the field range, P above S) are now errors with the old results hidden, instead of a warning beside them.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

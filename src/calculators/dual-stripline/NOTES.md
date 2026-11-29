@@ -44,3 +44,4 @@ Not covered: a full broadside pair design (`broadside-coupled`), edge-coupled pa
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-25, reviewed 2026-11-25 (composition, warning threshold, cut-pair arrows), fixed 2026-11-25.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation; shared text in `controlled-impedance/errors.ts`); thick copper fails with the same explanation before and after a solve.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

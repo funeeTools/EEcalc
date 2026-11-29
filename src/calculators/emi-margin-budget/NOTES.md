@@ -69,3 +69,4 @@ CISPR 25 voltage method). Source-side design lives in `conducted-emissions-filte
 
 ## Changelog
 - 0.1.0 (2026-11-28) — first release: per-frequency dB budget against CISPR 32/11/25 and FCC Part 15 limits.
+- 0.1.1 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

@@ -46,3 +46,4 @@ Inverting, non-inverting and difference amplifiers: resistor values for a target
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-22, reviewed and fixed 2026-11-22 (loop-gain wording, near-unity row, preset citations), diagram 2026-11-22, row tones 2026-11-23, mode-switch harness fixes 2026-11-23.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bugs: a follower (R_f = 0) solving R_in returned R_in = 0 with NaN results; an open-loop gain far above the field range gave a NaN bandwidth.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

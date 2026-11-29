@@ -88,7 +88,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Thermal path',
-    note: 'Click ◎ on N or d to meet a target θ.',
     fields: [
       { kind: 'number', key: 'theta', symbol: 'θ', label: 'Board thermal resistance', suffix: 'K/W', min: 1e-4, max: 1e7, solvable: true, help: 'Top pad to bottom copper through the vias and the laminate under the pad, in parallel. The target when solving for N or d.' },
       { kind: 'number', key: 'p', symbol: 'P', label: 'Power through the pad', unit: 'W', min: 0, max: 1e4, limitNote: WHY.p, help: 'Heat flowing from the device into the pad and through the board; gives the temperature drop across the board.' },
@@ -372,7 +371,7 @@ function graphs(s: ThermalViaState, r: ReturnType<typeof thermalVias>): GraphSpe
 
 export const def: CalcDef<ThermalViaState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'One-dimensional conduction through the board under a pad: each via is its plating annulus h/(k_Cu·π·t·(d − t)) in parallel with its fill h/(k_fill·π·(d/2 − t)²); N vias in parallel with the remaining laminate (copper layers in series with the laminate through the thickness). Shen, Wang, Blaabjerg, Zhao, Long, IEEE Trans. Power Electron. 35(1) 2020, eqs. (2)–(4), with Fourier’s law (Incropera §3.1). The via count is the smallest whole number meeting the target θ; the drill is found by Brent root finding.',
   fields,

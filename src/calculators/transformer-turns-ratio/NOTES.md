@@ -62,3 +62,4 @@ behaviour, wire sizing; flyback (gapped, energy-storing) transformers → `power
 
 ## Changelog
 - 0.1.0 (2026-11-28) — first release: turns ratio solves, impedance match, regulation with winding impedance, magnetising current, flux check.
+- 0.1.1 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

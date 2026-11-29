@@ -121,7 +121,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Operating point',
-    note: 'Give one of T, R or V_out (click ◎ on a green value to type it); the other two are calculated.',
     fields: [
       { kind: 'number', key: 'temp', symbol: 'T', label: 'Temperature', suffix: '°C', min: T_MIN, max: 1000, limitNote: 'Nothing is colder than −273.15 °C (absolute zero).', solvable: true, solvedWhen: (_s, root) => given(root) !== 'temp', onSolve: (_s, root) => (root.solveFor = 'temp'), onUnsolve: (_s, root) => (root.solveFor = 'rt'), help: 'Thermistor body temperature.' },
       { kind: 'number', key: 'r', symbol: 'R_T', label: 'Resistance', units: U_RT, unitKey: 'rUnit', min: 1e-3, max: 1e13, solvable: true, solvedWhen: (_s, root) => given(root) !== 'r', onSolve: (_s, root) => (root.solveFor = 'rt'), onUnsolve: (_s, root) => (root.solveFor = 'temp'), help: 'Measured thermistor resistance.' },
@@ -511,7 +510,7 @@ function graphs(s: NtcState, n: Ntc, rsSwing: number, fitPts: { t: number; r: nu
 
 export const def: CalcDef<NtcState> = {
   id: 'sensor/ntc-thermistor',
-  version: '0.1.1',
+  version: '0.1.2',
   method: 'β model (IEC 60539-1 B-value) or Steinhart–Hart 1/T = A + B·lnR + C·ln³R (Steinhart & Hart 1968; coefficients given or fitted exactly through three points, R(T) by Cardano); voltage-divider readout with ratiometric ADC; max-swing series resistor √(R_lo·R_hi) and inflection-point (linearity) resistor derived from V(T); self-heating ΔT = P/δ (IEC 60539-1 dissipation constant).',
   fields,
   defaults,

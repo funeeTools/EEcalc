@@ -117,7 +117,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Load',
-    note: 'Low-side switch: V_CC → load → transistor → ground.',
     fields: [
       { kind: 'select', key: 'load', label: 'Load', options: [{ value: 'relay', label: 'Relay / solenoid coil' }, { value: 'resistive', label: 'Resistive (heater, lamp)' }, { value: 'led', label: 'LED + series resistor' }], help: 'An inductive load (relay, solenoid, motor) needs a flyback diode across it; the drawing adds one.' },
       { kind: 'number', key: 'vcc', symbol: 'V_CC', label: 'Load supply', unit: 'V', min: 0.1, max: 1000 },
@@ -617,7 +616,7 @@ function fetGraphs(s: SwitchState, p: FetParams, il: number, vdrv: number, vpl: 
 
 export const def: CalcDef<SwitchState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Low-side switch. BJT: hard saturation with forced gain β_F, R_B = (V_drive − V_BE(sat))·β_F/I_L, checked against the datasheet minimum h_FE (Horowitz & Hill, AoE 3e §2.2.1). MOSFET: I_L·R_DS(on) at the drive voltage from the datasheet table, Miller-plateau edge times t = Q_gd·R_G,tot/I_G with V_pl ≈ V_th + I_L/g_fs, and switching loss ½·V·I·(t_on+t_off)·f (Balogh, TI SLUA618). Datasheet presets (onsemi 2N3904, P2N2222A; AOS AO3400A; Infineon IRLML2502, IRLZ44N); IEC 60063 values.',
   fields,

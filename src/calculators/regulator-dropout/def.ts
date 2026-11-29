@@ -88,7 +88,7 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Regulator',
-    note: 'Click ◎ to choose the unknown. Use the dropout at your worst temperature (usually hot).',
+    note: 'Use the dropout at your worst temperature (usually hot).',
     fields: [
       { kind: 'number', key: 'vout', symbol: 'V_out', label: 'Output voltage', unit: 'V', solvable: true, min: 0.01, max: 1000, limitNote: 'A regulator with no output voltage regulates nothing.', onUnsolve: (_s, r) => (r.solveFor = 'margin'), help: 'Regulated output. Solving for it gives the highest output this input can hold with the target margin.' },
       { kind: 'number', key: 'iout', symbol: 'I_out', label: 'Load current', unit: 'A', solvable: true, min: 0, max: 100, visible: (_s, r) => r.model !== 'fixed', onUnsolve: (_s, r) => (r.solveFor = 'margin'), help: 'Maximum steady load current: dropout is worst at full load. Solving for it gives the largest load that keeps the target margin.' },
@@ -440,7 +440,7 @@ function graphs(s: DropState, p: DropParams, src: Source, vdoI: number): GraphSp
 
 export const def: CalcDef<DropState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Headroom check V_in,min ≥ V_out + V_DO(I_out) (TI SLVA079 dropout definition) with a fixed, R_DS(on)-proportional or two-point linear dropout model; lowest input from supply tolerance and ripple valley or battery end-of-discharge (Linden’s Handbook of Batteries); exact linear inverses for the maximum load, maximum output, minimum supply and cut-off cell voltage; dissipation and efficiency from the LDO thermal model (TI SLVA118A).',
   fields,

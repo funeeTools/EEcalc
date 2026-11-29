@@ -66,3 +66,4 @@ MCU timer quantization (ticks, bits, duty and frequency as set). Not covered: mo
 
 ## Changelog
 - 0.1.0 (2026-11-28) — first release: PWM timing, levels, RC filter ripple/settling with C/R/duty solves, timer resolution.
+- 0.1.1 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

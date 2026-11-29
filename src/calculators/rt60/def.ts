@@ -129,7 +129,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Target',
-    note: 'Click ◎ on RT60 for the room as it is, or on the treatment area to size it for the target.',
     fields: [
       { kind: 'number', key: 'rt60', symbol: 'T_60', label: 'RT60', unit: 's', solvable: true, min: 0.01, max: 100, help: 'RT60 of the chosen band(s) with the chosen formula. When solving the treatment area this is the target (ANSI S12.60 classrooms: ≤ 0.6 s up to 283 m³).' },
       {
@@ -155,7 +154,7 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Surfaces',
-    note: '“Rest of” covers whatever the patches on that surface leave. Coefficients: NIOSH compendium / manufacturer data.',
+    note: '“Rest of” covers whatever the patches on that surface leave.',
     fields: [
       {
         kind: 'list',
@@ -204,7 +203,6 @@ const fields: FieldSpec[] = [
     kind: 'section',
     title: 'Air',
     collapsed: true,
-    note: 'Air absorption (ISO 9613-1) matters at 2–4 kHz in large rooms.',
     fields: [
       { kind: 'number', key: 'temp', symbol: 'T', label: 'Temperature', suffix: '°C', min: -20, max: 50 },
       { kind: 'number', key: 'rh', symbol: 'h_r', label: 'Humidity', suffix: '%', min: 1, max: 100, limitNote: 'Relative humidity is a share of the most water vapour the air can hold, so it cannot exceed 100 %; indoor air is usually 30–60 %.' },
@@ -603,7 +601,7 @@ function fmtLim(f: NumberField, v: number): string {
 
 export const def: CalcDef<Rt60State> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Diffuse-field reverberation per octave band 125 Hz–4 kHz: Sabine T = (24 ln10/c)V/(ΣSα + 4mV), Norris–Eyring with −S ln(1−ᾱ), Millington–Sette with −ΣS ln(1−α) (Kuttruff, Room Acoustics, ch. 5); air absorption m from ISO 9613-1:1993; absorption coefficients from the NIOSH Compendium of Materials for Noise Control (1980) Table 5, Owens Corning 703 and Armstrong ASTM C423 data; treatment area for a target RT60 by Brent root-finding on the same formula; Schroeder frequency 2000√(T/V).',
   fields,

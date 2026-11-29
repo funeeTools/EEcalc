@@ -49,3 +49,4 @@ Not covered: transients, inductance (see `motor/pwm-duty-cycle-motor`, which imp
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-22, reviewed and fixed 2026-11-22, circuit diagram 2026-11-22, harness 2026-11-23.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: a negative-supply solve was ok with only a warning, now a NO SOLUTION error; a negative speed target no longer blames the load torque; compute returns error reports instead of throwing.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

@@ -64,3 +64,4 @@ the other two criteria), proximity effect, unbalanced loads, motor starting. Pla
 
 ## Changelog
 - 0.1.0 (2026-11-28) — first release: DC/1φ/3φ cable voltage drop with R(θ), X, PF, skin effect, limits and length/size/current solves.
+- 0.1.1 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

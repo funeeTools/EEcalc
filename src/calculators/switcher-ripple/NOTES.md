@@ -63,3 +63,4 @@ for a ripple target. Not covered: DCM, losses/duty with drops, transients (→ b
 - 0.1.0 (2026-11-26) — first release: buck/boost/buck-boost input and output ripple with C/ESR/ESL parts, exact sum vs
   simple sum vs RSS, DC-bias derating; solve C or ESR for a target.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); the no-solution cases (ESR/ESL floor, no C or ESR, ESR not limiting) are now errors with the old results hidden, instead of a warning beside them; ripple above 1 MV is a NO SOLUTION error instead of a plain exception.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

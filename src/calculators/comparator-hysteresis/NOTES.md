@@ -52,3 +52,4 @@ The page sets the thresholds of a comparator with positive feedback. It covers i
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: comparator thresholds and R₂/R₃ synthesis with positive feedback, push-pull or open-drain, with E-series pairs.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

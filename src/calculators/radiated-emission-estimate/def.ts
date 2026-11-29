@@ -100,7 +100,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Differential mode: current loop',
-    note: 'Signal current round a loop of area A (trace and its return path).',
     fields: [
       { kind: 'number', key: 'iDm', symbol: 'I_DM', label: 'Loop current (peak)', units: U_I, unitKey: 'iDmUnit', solvable: true, min: 0, max: 10, limitNote: 'Loop currents above 10 A are outside what this estimate is meant for.', help: 'Amplitude of the current pulses round the loop (clock) or peak of the sine (single frequency), e.g. 3.3 V into a 100 Ω line ≈ 33 mA. 0 leaves out the loop.' },
       { kind: 'number', key: 'area', symbol: 'A', label: 'Loop area', units: U_AREA, unitKey: 'areaUnit', solvable: true, min: 0, max: 1, limitNote: 'The small-loop formula is for board-sized loops; areas above 1 m² are far outside it.', help: 'Area enclosed by the signal trace and its return. Over a solid plane: trace length × height above the plane.' },
@@ -109,7 +108,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Common mode: cable',
-    note: 'Net current on an attached cable, which radiates as a short antenna.',
     fields: [
       { kind: 'number', key: 'iCm', symbol: 'I_CM', label: 'CM current (peak)', units: U_ICM, unitKey: 'iCmUnit', solvable: true, min: 0, max: 1, limitNote: 'Common-mode currents above 1 A are outside what this estimate is meant for.', help: 'Net current on the whole cable, as a current probe clamped round it reads (same waveform shape as the clock). A few µA is typical; 0 leaves out the cable.' },
       { kind: 'number', key: 'len', symbol: 'L', label: 'Cable length', units: U_L, unitKey: 'lenUnit', solvable: true, min: 0, max: 100, limitNote: 'Cables over 100 m are far outside the short-antenna model.' },
@@ -556,7 +554,7 @@ function graphs(s: RadState, hs: Harm[], worst: Harm): GraphSpec[] {
 
 export const def: CalcDef<RadState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Small-loop (differential-mode) field E = 1.316×10⁻¹⁴·I·A·f²/r and short-cable (common-mode) field E = 6.28×10⁻⁷·I·f·L/r for the net cable current, ×2 for ground-plane reflection (Paul, Introduction to EMC 2e, ch. 10; Ott, EMC Engineering 2009, ch. 12), driven by the harmonics of a trapezoidal clock (envelope with corners 1/πτ and 1/πt_r, rms), compared with CISPR 32 / FCC 15.109 limits; closed-form solve for the largest loop area, currents or cable length.',
   fields,

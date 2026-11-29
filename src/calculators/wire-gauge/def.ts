@@ -78,7 +78,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Conductor',
-    note: 'Type the size in one form (◎ switches); the others follow. Solid round wire.',
     fields: [
       { kind: 'number', key: 'awg', symbol: 'AWG', label: 'Gauge', solvable: true, min: LIM.awg[0], max: LIM.awg[1], solvedWhen: sizeSolved('awg'), onUnsolve: sizeUnsolve('awg'), help: 'American Wire Gauge. 1/0 = 0, 2/0 = −1, 3/0 = −2, 4/0 = −3. When solving for the size, the smallest whole gauge meeting the drop limit is picked.' },
       { kind: 'number', key: 'area', symbol: 'A', label: 'Cross-section', units: U_AREA, unitKey: 'areaUnit', solvable: true, min: LIM.area[0], max: LIM.area[1], solvedWhen: sizeSolved('mm2'), onUnsolve: sizeUnsolve('mm2'), help: 'Conductor area. Metric cable is sold in IEC 60228 sizes (1.5, 2.5, 4, 6 mm² …); when solving for the size with this form, the smallest such size meeting the limit is picked.' },
@@ -94,7 +93,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Run',
-    note: 'Click ◎ on ΔV to make it a limit and solve for the smallest size.',
     fields: [
       { kind: 'number', key: 'current', symbol: 'I', label: 'Current', units: U_A, unitKey: 'currentUnit', min: 1e-6, max: 1e5 },
       { kind: 'number', key: 'vSupply', symbol: 'V_s', label: 'Supply voltage', unit: 'V', min: 1e-3, max: 1e6, help: 'Source voltage, for the drop as a percentage and the voltage left at the load.' },
@@ -398,7 +396,7 @@ const D = defaults();
 
 export const def: CalcDef<WireState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method: 'AWG diameter d = 0.005 in · 92^((36 − n)/39) (ASTM B258); R = ρ(T)·ℓ/A with annealed copper ρ₂₀ = 1/58 Ω·mm²/m, α = 0.00393/K (IEC 60028) or aluminium 1350 ρ₂₀ = 0.028264 Ω·mm²/m, α = 0.00403/K (IEC 60889); IEC 60228 metric sizes; ampacity guide from NEC Table 310.16 (75/90 °C columns, 30 °C ambient, ≤ 3 conductors). Size for a drop limit: the smallest standard size (AWG or IEC 60228) or the exact diameter.',
   fields,
   defaults,

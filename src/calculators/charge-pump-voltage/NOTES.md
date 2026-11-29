@@ -63,3 +63,4 @@ ripple. Not covered: regulated pumps (skip/linear control), gate-drive/switching
 
 ## Changelog
 - 0.1.0 (2026-11-28) — first release: inverter / series-parallel / Dickson pumps with Seeman–Sanders R_out, ripple, efficiency and four solves.
+- 0.1.1 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

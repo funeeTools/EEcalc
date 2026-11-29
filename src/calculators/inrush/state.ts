@@ -216,7 +216,6 @@ export const formSpec: FieldSpec[] = [
   {
     kind: 'section',
     title: '2 · Power-supply leads',
-    note: 'Banana leads, harness or PSU flying leads, in series at the front. A pair models + and − together (loop inductance) — spacing matters as much as length.',
     at: 'lead',
     fields: [
       { kind: 'number', key: 'length', label: 'Length', units: LENGTH_UNITS, unitKey: 'lengthUnit', min: 0 },
@@ -228,14 +227,13 @@ export const formSpec: FieldSpec[] = [
   {
     kind: 'section',
     title: '3 · Main series PCB trace',
-    note: 'The shared copper run from the leads to where the capacitor groups split off.',
     at: 'series',
     fields: traceFields(),
   },
   {
     kind: 'section',
     title: '4 · Capacitor groups',
-    note: 'Each group is its own arm after the shared feed: one branch trace, then the capacitors at its end in parallel. Add a capacitor type for mixed parts at the same spot (MLCC + bulk); add a group for parts on a different trace.',
+    note: 'Add a capacitor type for mixed parts at the same spot (MLCC + bulk); add a group for parts on a different trace.',
     fields: [
       {
         kind: 'list',

@@ -92,7 +92,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Requirement',
-    note: 'Click ◎ to choose the unknown: heatsink length, maximum power, or junction temperature.',
     fields: [
       { kind: 'number', key: 'p', symbol: 'P', label: 'Power', unit: 'W', min: 1e-3, max: 1e5, solvable: true },
       { kind: 'number', key: 'ta', symbol: 'T_A', label: 'Ambient', suffix: '°C', min: -40, max: 200, help: 'Air temperature entering the heatsink (inside the enclosure, not the room).' },
@@ -114,7 +113,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Plate-fin heatsink',
-    note: 'Base W × L with N fins of height H; L runs along the air flow (vertical for natural convection).',
     fields: [
       { kind: 'number', key: 'w', symbol: 'W', label: 'Base width', units: U_MM, unitKey: 'wUnit', min: 5e-3, max: 2 },
       { kind: 'number', key: 'len', symbol: 'L', label: 'Fin length', units: U_MM, unitKey: 'lenUnit', min: 5e-3, max: 3, solvable: true, help: 'Length along the air flow (the vertical height of the fins in natural convection). Solved: the length that meets θ_SA,req.' },
@@ -599,7 +597,7 @@ const oneOf = <T extends string>(name: string, ok: readonly T[]) => (raw: unknow
 
 export const def: CalcDef<HeatsinkSelState> = {
   id: ID,
-  version: '0.1.3',
+  version: '0.1.4',
   method:
     'Required θ_SA from the stack; cooling class and volume from Lee’s volumetric resistance table (Electronics Cooling 1995); plate-fin θ_SA from the Bar-Cohen–Rohsenow parallel-plate natural-convection correlation (Incropera §9.7) or the Teertstra–Yovanovich–Culham forced-convection model (Simons, Electronics Cooling 2003) with fin efficiency, ε-NTU air heating, envelope radiation and base conduction; air properties from Incropera Table A.4; Brent for length and power.',
   fields,

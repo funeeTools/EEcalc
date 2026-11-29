@@ -77,7 +77,7 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Bus',
-    note: 'Click ◎ on Rp, Cb or t_r to choose what is calculated. Values are per line (SDA and SCL are identical).',
+    note: 'Values are per line (SDA and SCL are identical).',
     fields: [
       {
         kind: 'select',
@@ -451,7 +451,7 @@ function waveform(s: I2cState, tr: number): GraphSpec {
 
 export const def: CalcDef<I2cState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'NXP UM10204 Rev. 7.0 §7.1: Rp(max) = t_r/(0.8473·C_b) (30→70 % RC charge), Rp(min) = (VDD_max − VOL)/IOL, with t_r, C_b, VOL and IOL limits from Tables 10–11 for Standard, Fast and Fast-mode Plus; the recommendation is the largest IEC 60063 value whose tolerance band keeps a chosen rise-time margin.',
   fields,

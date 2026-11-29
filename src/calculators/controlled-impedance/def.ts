@@ -104,7 +104,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Geometry',
-    note: 'Click ◎ to choose the unknown.',
     fields: [
       { kind: 'number', key: 'z0', symbol: 'Z₀', label: 'Impedance', unit: 'Ω', solvable: true, min: 1, max: 500, help: 'Target single-ended impedance when solving for W, H, εr or G; otherwise the calculated result.' },
       { kind: 'number', key: 'w', symbol: 'W', label: 'Trace width', units: U_LEN_PCB, unitKey: 'wUnit', solvable: true, min: 1e-6, max: 0.05 },
@@ -503,7 +502,7 @@ function compareTable(s: CiState): TableSpec {
 
 export const def: CalcDef<CiState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Five single-ended PCB lines: Hammerstad–Jensen (1980) microstrip with thickness correction; solder mask and embedded covers by the Wan–Hoorfar (2000) multilayer filling factor with Bahl–Stuchly (1980) air replacement; symmetric stripline by Cohn’s exact K/K′ with his thickness correction (Wheeler 1978); grounded CPW by Ghione–Naldi (1987) conformal mapping with a side-wall thickness term. Accuracy of each checked against a 2-D field solution. Solve-for uses bracketed Brent root finding on Z₀(x).',
   fields,

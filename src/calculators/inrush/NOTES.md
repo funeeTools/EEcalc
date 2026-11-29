@@ -50,3 +50,4 @@ Not covered: supply control loops, inductor saturation, non-RLC loads. It has no
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: ported 2026-11-21, reviewed in two rounds and fixed 2026-11-21 (window, polarity, 10/700, overdamped window, generator-impedance warning), diagram 2026-11-22, row tones 2026-11-23.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

@@ -47,3 +47,4 @@ Not covered: laser-trimming practice beyond the design target, ceramic thick fil
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-25, reviewed 2026-11-25 (temperature-dependent power, small-element warning, film drawing), fixed 2026-11-25.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); NO SOLUTION is now an error (ok: false) instead of a result with a warning; bug: the fix hints for a too-short or too-narrow element pointed the wrong way.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

@@ -133,7 +133,7 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Turns and voltages',
-    note: 'Click ◎ to choose the unknown. Voltages and currents are rms.',
+    note: 'Voltages and currents are rms.',
     fields: [
       { kind: 'number', key: 'n1', symbol: 'N₁', label: 'Primary turns', solvable: true, min: LIM.n[0], max: LIM.n[1], digits: 6, onUnsolve: (_s, root) => (root.solveFor = 'v2'), limitNote: 'A winding needs at least a fraction of a turn; this page goes up to ten million turns.', help: 'Turns on the primary (input) winding. Solved values are exact; round to whole turns and check V₂ again.' },
       {
@@ -519,7 +519,7 @@ function graphs(s: XfState, a: number, w: Windings, load: Load, v1: number, f: n
 
 export const def: CalcDef<XfState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Ideal ratio a = N₁/N₂ = V₁/V₂ = I₂/I₁, Z₁ = a²Z_L; real windings by the approximate (cantilever) equivalent circuit referred to the primary, exact phasor solution for an impedance or current load, magnetising and core-loss branch at the primary (Fitzgerald, Kingsley & Umans, Electric Machinery 6e §2.2–2.4; Chapman, Electric Machinery Fundamentals §2.5–2.7); turns for a loaded target by Brent inversion; core flux from Faraday’s law V = 4.44 f N B A (sine), 4 f N B A (square).',
   fields,

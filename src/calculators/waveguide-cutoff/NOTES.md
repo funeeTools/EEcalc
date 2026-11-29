@@ -47,3 +47,4 @@ Any TE_mn / TM_mn mode of a rectangular guide a × b with an optional dielectric
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed and fixed 2026-11-23 (square guide, range write-back, mode-table tones), mode-switch fixes 2026-11-23 (no-solution as error, mode-type switch).
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation), limit note on the permittivity.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

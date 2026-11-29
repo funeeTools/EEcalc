@@ -46,3 +46,4 @@ Not covered: stencil apertures (`pcb/solder-paste`), via-in-pad drill, dog-bone 
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-25, reviewed and fixed 2026-11-25 (mask web, informational range, 90 % NSMD, table correction stated, ENIG layer).
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: an out-of-range custom land change was reported as a package-pad problem.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

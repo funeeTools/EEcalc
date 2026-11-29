@@ -52,7 +52,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Pair geometry',
-    note: 'Traces stacked on two layers, centred between two planes. Click ◎ to choose the unknown.',
     fields: [
       { kind: 'number', key: 'zdiff', symbol: 'Z_diff', label: 'Diff. impedance', unit: 'Ω', solvable: true, min: 1, max: 1000, help: 'Target Zdiff = 2·Z₀ₒ when solving for W, S or H; otherwise the calculated result.' },
       { kind: 'number', key: 'w', symbol: 'W', label: 'Trace width', units: U_LEN_PCB, unitKey: 'wUnit', solvable: true, min: 1e-6, max: 0.05, help: 'Width of each trace (both the same, directly above one another).' },
@@ -339,7 +338,7 @@ function targetsTable(s: BroadsideState): TableSpec {
 
 export const def: CalcDef<BroadsideState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Cohn (1960) broadside-coupled strips (exact-to-0.3 % conformal mapping for close coupling); odd mode solved as an offset stripline against the mid-plane with the narrow-strip deficit restored from Cohn’s exact centred stripline; copper thickness by the image method (Wadell §3.6.3) with Cohn/Wheeler thick-strip increments. Zdiff = 2Z₀ₒ, Zcm = Z₀ₑ/2. Checked against a 2-D field solution. Solve-for uses bracketed Brent root finding on Zdiff(x).',
   fields,

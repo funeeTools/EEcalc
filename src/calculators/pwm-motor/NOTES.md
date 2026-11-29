@@ -47,3 +47,4 @@ Not covered: switching losses (a note says they dominate above about 100 kHz), m
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed and fixed 2026-11-23 (K_v sync, range errors, attribution), harness 2026-11-23.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); a load the motor cannot start even at 100 % duty says so instead of "top speed 0.00 rpm".
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

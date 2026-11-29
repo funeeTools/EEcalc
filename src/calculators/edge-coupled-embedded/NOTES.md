@@ -46,3 +46,4 @@ Quasi-static; every mode has Z = Z_air/√εeff. The page combines published pie
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-24, reviewed 2026-11-24 (citations, legend, inch display), fixed 2026-11-24.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation; shared text in `controlled-impedance/errors.ts`); the "above twice the single-trace impedance" case is now the general unreachable-gap message, with the single-trace value in the explanation.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

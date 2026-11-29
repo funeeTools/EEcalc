@@ -86,7 +86,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Winding',
-    note: 'Two equal windings on one core. Click ◎ to choose the unknown.',
     fields: [
       { kind: 'number', key: 'l', symbol: 'L', label: 'Inductance', units: withDefault(U_IND, 'mH'), unitKey: 'lUnit', solvable: true, min: 1e-9, max: 10, help: 'Self-inductance of one winding, as the data sheet quotes it. For a well-coupled choke this is the common-mode inductance.' },
       { kind: 'number', key: 'n', symbol: 'N', label: 'Turns', solvable: true, min: 1, max: 10000, help: 'Turns on each winding (both windings equal). A solved N is usually fractional: round up and read the inductance in the results.' },
@@ -136,7 +135,7 @@ const fields: FieldSpec[] = [
     kind: 'section',
     title: 'Core flux (optional)',
     collapsed: true,
-    note: 'Peak flux from common-mode current; leave blank to skip.',
+    note: 'Leave blank to skip.',
     fields: [
       { kind: 'number', key: 'icm', symbol: 'Î_CM', label: 'CM current', unit: 'A', optional: true, zeroHint: 'skip', min: 0, max: 100, help: 'Peak total common-mode current (both lines together).' },
       { kind: 'number', key: 'ae', symbol: 'A_e', label: 'Core area', units: U_AREA, unitKey: 'aeUnit', optional: true, zeroHint: 'skip', min: 1e-9, max: 1e-2, help: 'Effective magnetic cross-section A_e from the core data sheet.' },
@@ -370,7 +369,7 @@ function graphs(s: ChokeState, p: ChokeParams, fr: number, zc: ReturnType<typeof
 
 export const def: CalcDef<ChokeState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'L = A_L·N² per winding; coupled-inductor relations L_CM = L(1+k)/2, L_DM = 2L(1−k) with k from the shorted-winding leakage L(1−k²); common-mode impedance as a parallel R–L–C (self-resonance from the winding capacitance); insertion loss of a series impedance between resistive terminations (CISPR 17 definition); CM flux A_L·N·I/A_e. Solve-for in closed form.',
   fields,

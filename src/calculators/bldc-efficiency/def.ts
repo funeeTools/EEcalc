@@ -102,7 +102,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Operating point',
-    note: 'Click ◎ to choose the unknown: current for a torque, torque for a current, or the top speed on the bus.',
     fields: [
       { kind: 'number', key: 'n', symbol: 'n', label: 'Speed', units: U_SPEED, unitKey: 'nUnit', min: 0, max: 1e6, solvable: true, help: 'Shaft speed. Solved: the highest speed the inverter can reach at this torque on V_dc (full modulation).' },
       { kind: 'number', key: 'tq', symbol: 'T', label: 'Shaft torque', units: U_TORQUE, unitKey: 'tqUnit', min: 0, max: 1e5, solvable: true, help: 'Useful torque at the shaft. Losses add to it to give the electromagnetic torque K_t·I.' },
@@ -500,7 +499,7 @@ const oneOf = <T extends string>(name: string, ok: readonly T[]) => (raw: unknow
 
 export const def: CalcDef<BldcState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Loss breakdown at a speed/torque point: copper I²R in the drive’s current convention (block: I_dc, I²R_LL; sinusoidal: I_rms, 1.5·I²R_LL), iron loss with constant-flux hysteresis ∝ f + eddy ∝ f² (Bertotti 1988) or a no-load-test loss, Coulomb + viscous friction, inverter conduction R_DS·I² and linearised switching ½VI(t_r+t_f)f (Mohan et al. §2-3; Infineon MOSFET loss AN); voltage limit V_dc (block) or V_dc/√6 phase RMS (SVPWM); Brent for the top speed. Krishnan, PMSM and BLDC Motor Drives (2010).',
   fields,

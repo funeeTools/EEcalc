@@ -91,7 +91,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Range',
-    note: 'Click ◎ to choose the unknown. I_max lands at (1 − headroom) of the ADC span.',
     fields: [
       { kind: 'number', key: 'iMax', symbol: 'I_max', label: 'Max current', unit: 'A', solvable: true, min: 1e-6, max: 1e4, help: 'Largest current that must be measured without clipping (for bidirectional sensing: in either direction).' },
       { kind: 'number', key: 'r', symbol: 'R_sh', label: 'Shunt resistance', units: U_R, unitKey: 'rUnit', solvable: true, min: 1e-6, max: 1e6 },
@@ -567,7 +566,7 @@ const oneOf = <T extends string>(name: string, ok: readonly T[]) => (raw: unknow
 
 export const def: CalcDef<ShuntState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Shunt sizing G·R·I_max = (1 − h)·V_span with exact inverses for R, I_max and G; ADC code = (V_zero + G·R·I)/V_FS·2^N; error budget of datasheet maxima (offset, drift, CMRR, PSRR, gain, shunt tolerance and TCR, ½ LSB, reference) as worst-case sum and RSS following TI SLAP178 (Lis, 2019); P = I²R; IEC 60063 E-series candidates.',
   fields,

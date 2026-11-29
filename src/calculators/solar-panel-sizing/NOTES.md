@@ -47,3 +47,4 @@ Sizes a stand-alone (off-grid) PV system with a battery: array power from a load
 
 ## Changelog
 - 0.1.0 (2026-11-28) — first release: off-grid array and battery sizing with PVWatts losses, NOCT temperature, MPPT/PWM, three solve modes.
+- 0.1.1 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

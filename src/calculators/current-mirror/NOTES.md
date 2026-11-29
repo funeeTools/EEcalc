@@ -60,3 +60,4 @@ The page covers six mirrors: BJT basic, degenerated (R_E with R_E/N), Wilson and
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: BJT and MOSFET current mirrors solved with large-signal models, with R_ref/Widlar design, error, R_out and compliance.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: a Widlar target equal to the basic-mirror current was an error, now R_E = 0 Ω; bug: V_A = 1 V gave a false “supply too low” error.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

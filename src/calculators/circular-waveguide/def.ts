@@ -75,7 +75,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Guide',
-    note: 'Round metal pipe of inner radius a. ◎ picks the unknown.',
     fields: [
       {
         kind: 'number', key: 'a', symbol: 'a', label: 'Inner radius', units: U_DIM, unitKey: 'aUnit', solvable: true, min: LIM.a[0], max: LIM.a[1],
@@ -459,7 +458,7 @@ function graphs(s: CwgState, type: ModeType, modes: CircMode[], fc: number, wv: 
 
 export const def: CalcDef<CwgState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Circular-guide TE/TM modes: f_c = p·c/(2πa√εr) with p′_nm, p_nm the zeros of J_n′, J_n (tabulated to 15 digits, checked against Abramowitz & Stegun Table 9.5 and Pozar Tables 3.4/3.5), β, λg, Z_TE = kη/β, Z_TM = βη/k (Pozar, Microwave Engineering 4e, §3.1, §3.4); conductor loss α_c(TE) = R_s/(aη√(1−(f_c/f)²))·[(f_c/f)² + n²/(p′²−n²)], α_c(TM) = R_s/(aη√(1−(f_c/f)²)) (Marcuvitz, Waveguide Handbook §2.3; Pozar eq. 3.133 for TE₁₁); dielectric loss k²tanδ/2β. Radius and frequency are solved with exact closed-form inverses.',
   fields,

@@ -58,3 +58,4 @@ Not covered: high-side or P-channel switches, Darlingtons, gate-driver ICs, moto
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: low-side BJT/MOSFET switch with base/gate resistor, losses and datasheet presets.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); a forced gain out of range now names the load resistance as a possible cause; limit note on R_L.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

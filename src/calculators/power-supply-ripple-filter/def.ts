@@ -111,7 +111,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Input ripple',
-    note: 'The switcher’s output ripple that the filter must remove.',
     fields: [
       { kind: 'number', key: 'vin', symbol: 'ΔV_in', label: 'Input ripple (p-p)', units: U_V, unitKey: 'vinUnit', min: 1e-9, max: 100, limitNote: 'The ripple is a peak-to-peak size from 1 nV to 100 V.', help: 'Peak-to-peak ripple at the switcher output, with no filter attached.' },
       { kind: 'number', key: 'fsw', symbol: 'f_sw', label: 'Ripple frequency', units: U_FREQ, unitKey: 'fswUnit', min: 1, max: 1e9, limitNote: 'The ripple frequency is from 1 Hz to 1 GHz.', help: 'The switching frequency (or twice the line frequency after a rectifier).' },
@@ -133,7 +132,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Filter',
-    note: 'Click ◎ on C (or L, R) to size it for the output ripple.',
     fields: [
       {
         kind: 'select',
@@ -480,7 +478,7 @@ function graphs(s: RippleState, p: RippleParts, out: { t: number[]; v: number[];
 
 export const def: CalcDef<RippleState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Exact phasor analysis of an RC, LC or ferrite-bead (R_DC + L∥R∥C equivalent) + C filter with capacitor ESR/ESL, an optional R_d–C_d damping leg, switcher output resistance and a resistive or constant-current load; the parabolic, triangle, square or sine ripple is expanded in its Fourier series (32 odd harmonics) and the output waveform rebuilt to read the peak-to-peak ripple; C, L or R solved numerically for a target output ripple; damping per Erickson & Maksimović §10.4.1.',
   fields,

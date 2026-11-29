@@ -80,7 +80,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Inductor',
-    note: 'Click ◎ to pick the unknown. E and t are computed unless one is the target.',
     fields: [
       { kind: 'number', key: 'l', symbol: 'L', label: 'Inductance', units: U_L, unitKey: 'lUnit', solvable: true, min: 1e-15, max: 1e5, onUnsolve: (_s, root) => (root.solveFor = 'e'),
         // ◎ on L: keep a time target only when I is reachable (I < V/R); otherwise design L for the energy
@@ -113,7 +112,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Current ramp',
-    note: 'A step V through R into L, starting at 0 A.',
     fields: [
       { kind: 'number', key: 'v', symbol: 'V', label: 'Applied voltage', unit: 'V', solvable: true, min: 1e-9, max: 1e7, onUnsolve: (_s, root) => (root.solveFor = 'e'), help: 'Voltage step across the coil and its series resistance (supply minus switch drop).' },
       { kind: 'number', key: 'r', symbol: 'R', label: 'Series resistance', units: U_R, unitKey: 'rUnit', min: 0, max: 1e9, limitNote: 'The loop resistance cannot be negative; 0 Ω is an ideal loop with a straight current ramp.', help: 'Everything in the loop: winding DCR, switch on-resistance, sense resistor, source resistance. 0 gives a straight ramp V·t/L.' },
@@ -368,7 +366,7 @@ const D = defaults();
 
 export const def: CalcDef<IndState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method: 'E = ½LI², λ = LI, v = L di/dt (Alexander & Sadiku, Fundamentals of Electric Circuits, §6.4); RL step response i(t) = (V/R)(1 − e^(−tR/L)) and its exact inverse t = −(L/R)ln(1 − IR/V) (ibid. §7.6); turn-off into a clamp from L di/dt = −(V_cl + iR). All solves are closed-form rearrangements.',
   fields,
   defaults,

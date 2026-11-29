@@ -41,3 +41,4 @@ Not covered: coupled-line mode velocities (the pair pages show them), loss, disp
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-25, reviewed 2026-11-25 (AI-control bug, wide CPWG drawing, K–J limit), fixed 2026-11-25.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); a measured delay faster than light (the field allows 3.3 ns/m, below 1/c = 3.336 ns/m) now says so.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

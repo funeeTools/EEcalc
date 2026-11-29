@@ -53,3 +53,4 @@ Not covered: common-mode noise (Y caps, CMC impedance: `common-mode-choke`); ban
 
 ## Changelog
 - 0.1.0 (2026-11-28) — first release: exact converter input-current spectrum vs CISPR 32/25 limits, L_DM or C_x for a margin, Middlebrook stability with R–C damping.
+- 0.1.1 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

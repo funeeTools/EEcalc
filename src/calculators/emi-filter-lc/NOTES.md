@@ -49,3 +49,4 @@ Not covered here, on purpose. The converter noise spectrum against CISPR limits 
 
 ## Changelog
 - 0.1.0 (2026-11-28) — first release: LC/CL/π/T section with parasitics, insertion loss in a source/load system, R–C damping, solve L or C for a target loss.
+- 0.1.1 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

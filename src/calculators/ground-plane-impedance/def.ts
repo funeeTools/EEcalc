@@ -90,7 +90,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Return path',
-    note: 'Click ◎ to choose the unknown.',
     fields: [
       {
         kind: 'select',
@@ -170,7 +169,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Switching',
-    note: 'Ground bounce V = L·ΔI/t_r.',
     fields: [
       { kind: 'number', key: 'di', symbol: 'ΔI', label: 'Current step', unit: 'A', solvable: true, min: 1e-6, max: 1e4, help: 'Total return current that switches through the path (e.g. outputs switching at once × their current).' },
       { kind: 'number', key: 'tr', symbol: 't_r', label: 'Edge time', units: U_T, unitKey: 'trUnit', solvable: true, min: 1e-12, max: 1e-3, help: 'Rise or fall time of the current edge. Ground bounce uses ΔI/t_r.' },
@@ -464,7 +462,7 @@ function graphs(s: GpState, L: number): GraphSpec[] {
 
 export const def: CalcDef<GpState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Plane-strip return path: surface impedance with skin effect (Z_s = (1+j)/(σδ)·coth((1+j)t/δ), one or both faces), return-current spread under a trace J ∝ 1/(1+(x/h)²) (Ott), exact thin-strip partial self-inductance from the filament mutual inductance (Ruehli; Paul, Inductance: Loop and Partial) checked against Grover; slot crossing as two slot-line stubs with L′ = μ₀K(k)/K(k′) (coplanar-strip conformal map, Gupta–Garg–Bahl); ground bounce V = L·ΔI/t_r (Bogatin). Solve-for by Brent or in closed form.',
   fields,

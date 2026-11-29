@@ -51,3 +51,4 @@ Load-capacitance pulling lives on `general/crystal-load-capacitance`.
 ## Changelog
 - 0.1.0 (2026-11-26) — first release: ppm/Hz/%/f converter, initial + temperature + ageing error budget with drift, and UART/USB link check.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

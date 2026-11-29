@@ -68,7 +68,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Drivers',
-    note: 'Nominal impedances, treated as pure resistances.',
     fields: [
       { kind: 'number', key: 'rW', symbol: 'R_W', label: 'Woofer impedance', unit: 'Ω', min: 1, max: 100, help: 'Use the measured impedance around f_c if you have it (often above nominal because of voice-coil inductance — or add a Zobel network to flatten it).' },
       { kind: 'number', key: 'rT', symbol: 'R_T', label: 'Tweeter impedance', unit: 'Ω', min: 1, max: 100 },
@@ -306,7 +305,7 @@ export function compute(st: CrossoverState): CalcReport {
 
 export const def: CalcDef<CrossoverState> = {
   id: 'audio/speaker-crossover',
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Passive two-way crossover: voltage-driven LC ladders into resistive drivers, element values matched to Butterworth and Linkwitz–Riley denominators (Linkwitz, JAES 1976; Bullock; Dickason, Loudspeaker Design Cookbook). Responses, sum (with the tweeter polarity) and amplifier load are computed from the actual (optionally E-series-rounded) parts with ABCD matrices.',
   fields,

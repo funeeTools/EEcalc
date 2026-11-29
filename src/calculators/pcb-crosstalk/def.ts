@@ -76,7 +76,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Crosstalk budget',
-    note: 'Click ◎ to choose the unknown.',
     fields: [
       {
         kind: 'select',
@@ -481,7 +480,7 @@ function budgetTable(s: XtState): TableSpec {
 
 export const def: CalcDef<XtState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Weak-coupling crosstalk from the per-unit-length L and C matrices (Hall & Heck 2009; Bogatin 2009): K_b = ¼(L_m/L + C_m/C), NEXT = K_b·min(1, 2TD/t_r), FEXT = ½(C_m/C − L_m/L)·TD/t_r. Even/odd modes from Kirschning–Jansen coupled microstrip (with Jansen’s thickness rules) or Cohn’s coupled stripline (FEXT = 0). Solve-for by bracketed Brent root finding (gap) or in closed form (length).',
   fields,

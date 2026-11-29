@@ -107,7 +107,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Timing parts',
-    note: 'Click ◎ to choose the unknown.',
     fields: [
       { kind: 'number', key: 'ra', symbol: 'R_A', label: 'Resistor R_A', units: U_OHM, unitKey: 'raUnit', solvable: true, min: 1, max: 1e9, onUnsolve: (_s, root) => (root.solveFor = analysisKey(root)), help: 'Between V_CC and DISCH (pin 7). In monostable mode, the timing resistor.' },
       { kind: 'number', key: 'rb', symbol: 'R_B', label: 'Resistor R_B', units: U_OHM, unitKey: 'rbUnit', solvable: true, min: 1, max: 1e9, visible: isAstable, solvedWhen: (_s, root) => root.solveFor === 'ra', onSolve: (_s, root) => (root.solveFor = 'ra'), onUnsolve: (_s, root) => (root.solveFor = 'f'), help: 'Between DISCH (pin 7) and THRES/TRIG (pins 6, 2). C discharges through it.' },
@@ -442,7 +441,7 @@ function designChart(s: TimerState, f: number): GraphSpec {
 
 export const def: CalcDef<TimerState> = {
   id: 'general/555-timer',
-  version: '0.1.1',
+  version: '0.1.2',
   method: 'NE555 / TLC555 data-sheet timing (TI SLFS022, SLFS043): astable t_H = ln2·(R_A + R_B)·C, t_L = ln2·R_B·C; monostable t_w = ln3·R_A·C ≈ 1.1·R_A·C — evaluated exactly from the ⅓/⅔·V_CC (or V_CV) thresholds, with an optional diode across R_B. R and C solves are exact closed-form inverses.',
   fields,
   defaults,

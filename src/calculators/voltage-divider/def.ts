@@ -47,7 +47,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Divider',
-    note: 'Click ◎ to choose the unknown. Vout is measured across R₂ (and the load, if one is given).',
     fields: [
       { kind: 'number', key: 'vin', symbol: 'V_in', label: 'Input voltage', unit: 'V', solvable: true, min: -1e6, max: 1e6, help: 'Voltage across the whole divider. Negative values work too: Vout then has the same sign.' },
       { kind: 'number', key: 'vout', symbol: 'V_out', label: 'Output voltage', unit: 'V', solvable: true, min: -1e6, max: 1e6, help: 'Voltage across R₂. With a load R_L this is the loaded output, so solving for R₁, R₂ or Vin compensates for the load.' },
@@ -438,7 +437,7 @@ function graphs(s: DividerState, rl: number | null, tol: number, vout: number, r
 
 export const def: CalcDef<DividerState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Ohm/Kirchhoff divider Vout = Vin·R₂∥R_L/(R₁ + R₂∥R_L) with exact closed-form inverses for Vin, R₁, R₂; Thévenin output R₁∥R₂ (Horowitz & Hill, Art of Electronics 3e §1.2); worst case from opposite tolerance extremes, RSS from log sensitivities; IEC 60063 E-series pair search; chip-size limits from Vishay CRCW e3 datasheet (doc. 20035).',
   fields,

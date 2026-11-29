@@ -61,3 +61,4 @@ Out of scope: charging circuits (rc-time-constant, inrush), leakage and self-dis
 ## Changelog
 - 0.1.0 (2026-11-26): first release. ½CV², usable energy V₁→V₂, constant-power hold-up through ESR, cell banks, solve C or V₁.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

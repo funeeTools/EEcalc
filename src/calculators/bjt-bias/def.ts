@@ -101,7 +101,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Circuit',
-    note: 'Click ◎ on I_C or V_CE to analyse the resistors, or on a resistor to design them for a target.',
     fields: [
       {
         kind: 'select', key: 'type', label: 'Transistor type', options: [{ value: 'npn', label: 'NPN' }, { value: 'pnp', label: 'PNP' }],
@@ -488,7 +487,7 @@ const near = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(Math.a
 
 export const def: CalcDef<BjtState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'DC bias by the constant-V_BE large-signal model (Sedra & Smith, Microelectronic Circuits 7e, §6.5–6.7 and §7.4; Horowitz & Hill, AoE 3e §2.2): Thévenin base network, active region I_C = β·I_B, saturation solved from both loops with V_CE = V_CE(sat), cutoff for V_BB ≤ V_BE; β sensitivity and −2 mV/°C V_BE drift by differentiation; exact design for target I_C, V_CE, V_E and divider current; onsemi datasheet h_FE ranges; IEC 60063 values.',
   fields,

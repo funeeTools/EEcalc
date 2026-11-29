@@ -40,3 +40,4 @@ Not covered: substrate loss, self-resonance and parasitic capacitance (Q is skin
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-24, reviewed 2026-11-24 (via clamp, under-pass), fixed 2026-11-24.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation); bug: the inductance limit (10 mH) was below what the other field limits allow, so large coils gave an error instead of their inductance.
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

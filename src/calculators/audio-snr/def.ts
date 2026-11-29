@@ -116,7 +116,7 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Signal',
-    note: 'Levels are at the output (converter input). Click ◎ to choose the unknown; SNR is then the target.',
+    note: 'Levels are at the output (converter input).',
     fields: [
       { kind: 'number', key: 'snr', symbol: 'SNR', label: 'S/N ratio', suffix: 'dB', solvable: true, min: -50, max: 250, help: 'Signal level minus the total noise level in the measurement band (with the weighting). When you solve for another quantity this is the target.' },
       // The three forms share one level, so their limits are the same range converted (not round numbers):
@@ -549,7 +549,7 @@ function fmtLim(f: NumberField, v: number): string {
 
 export const def: CalcDef<SnrState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Noise power budget: white input noise e² = e_n² + 4kTR_s (Johnson/Nyquist 1928) over the equivalent bandwidth B_eff = ∫|W(f)|²df with the IEC 61672-1:2013 A/C weightings, times the gain; ideal quantisation noise q²/12 (6.02N + 1.76 dB, Bennett 1948), ×3 with TPDF dither (Lipshitz–Wannamaker–Vanderkooy 1992), scaled by B_eff/(fs/2); SNR = L_sig − L_noise, DR = L_max − L_noise; levels re 0.7746 V (dBu), 1 V (dBV), full-scale sine (dBFS, AES17).',
   fields,

@@ -59,7 +59,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Transmitter',
-    note: 'Tx → cable → connectors → antenna. ◎ picks the unknown.',
     fields: [
       { kind: 'select', key: 'ptForm', label: 'Enter power in', options: [{ value: 'dBm', label: 'dBm' }, { value: 'W', label: 'watts' }], structural: true },
       { kind: 'number', key: 'pt', symbol: 'P_t', label: 'Transmit power', suffix: 'dBm', solvable: true, min: LIM.pt[0], max: LIM.pt[1], visible: (_s, r) => r.ptForm !== 'W', help: 'Conducted power at the transmitter’s antenna port. 30 dBm = 1 W, 20 dBm = 100 mW, 0 dBm = 1 mW.' },
@@ -322,7 +321,7 @@ function graphs(s: EirpState, c: Chain, eirp: number): GraphSpec[] {
 
 export const def: CalcDef<EirpState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'EIRP = P_t − L_c − L_o + G (dBm); ERP = EIRP − 2.15 dB (half-wave dipole 2.15 dBi, ITU RR Art. 1, Balanis §4.6); exact inverses for P_t, G and L_c; limits from the rule text of 47 CFR 15.247(b)(1)–(b)(4), (c)(1)(i)–(iii) (conducted power, 6 dBi gain rule) and ETSI EN 300 328 V2.2.2 §4.3.1.2.3 / §4.3.2.2.3 (20 dBm e.i.r.p.) and §4.3.2.3.3 (10 dBm/MHz PSD, flat spectrum over the occupied bandwidth), or a user EIRP / ERP limit.',
   fields,

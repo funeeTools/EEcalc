@@ -106,7 +106,7 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Output',
-    note: 'Click ◎ to choose the unknown. Power is the continuous sine rating into the nominal load.',
+    note: 'Power is the continuous sine rating into the nominal load.',
     fields: [
       { kind: 'number', key: 'pout', symbol: 'P_out', label: 'Rated power', unit: 'W', solvable: true, min: 1e-3, max: 1e5, help: 'Continuous (sine-wave) output power at the onset of clipping, as in a datasheet rating at 1 kHz.' },
       { kind: 'number', key: 'rl', symbol: 'R_L', label: 'Load', units: withDefault(U_OHM, 'Ω'), unitKey: 'rlUnit', min: 0.5, max: 1e4, help: 'Nominal (rated) speaker impedance. Treated as a resistor; real speakers dip to about 0.8 × nominal (IEC 60268-5).' },
@@ -120,7 +120,7 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Input sensitivity & gain',
-    note: 'Type the sensitivity in any one form (V, dBu or dBV); the others follow. The same for the gain.',
+    note: 'Enter the sensitivity and the gain in any one of their forms; the others follow.',
     fields: [
       vinField('vin', 'v', { symbol: 'V_in', label: 'Sensitivity', unit: 'V', min: 1e-6, max: 1000, help: 'Input level (rms) that drives the amplifier to its rated power.' }),
       // dBu and dBV limits are the 1 µV … 1 kV range converted, not round numbers: a value typed as the
@@ -515,7 +515,7 @@ function fmtLim(f: NumberField, v: number): string {
 
 export const def: CalcDef<AmpState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Sine rating V_out = √(P·R_L), V_pk = √2·V_out, A_v = V_out/V_in, rail = (V_pk + V_od)(1 + regulation)(1 + high line) after the LM3886 datasheet design procedure (TI SNAS091C, eq. 7–10), extended to BTL and single supply; ideal class-B supply power and dissipation from Sedra & Smith, Microelectronic Circuits §12.3; speaker impedance minimum 0.8 × rated per IEC 60268-5.',
   fields,

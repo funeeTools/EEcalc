@@ -56,7 +56,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Motor (datasheet)',
-    note: 'Give K_t or K_v (click ◎ on the green one to switch); the other is calculated.',
     fields: [
       { kind: 'number', key: 'r', symbol: 'R', label: 'Terminal resistance', unit: 'Ω', min: 1e-4, max: 1e5, limitNote: 'Every winding has some resistance; it is what limits the stall current.', help: 'Winding plus brush resistance between the terminals, as specified at 25 °C. The winding temperature below scales it.' },
       {
@@ -267,7 +266,7 @@ function graphs(m: MotorParams, fig: ReturnType<typeof motorFigures>, tL: number
 
 export const def: CalcDef<MotorState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Steady-state permanent-magnet DC motor: V = IR + Kω, T = K(I − I₀), K_t = K_e (SI), K_v = 1/K; no-load speed, stall, max power at half stall torque, max efficiency (1 − √(I₀/I_A))² (maxon “Key information” formulae; Hughes & Drury, Electric Motors and Drives, ch. 3). R scaled to the winding temperature (copper 0.393 %/K). Solve-for uses the exact linear inverses.',
   fields,

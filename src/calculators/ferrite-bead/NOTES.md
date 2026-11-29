@@ -62,3 +62,4 @@ common-mode chokes (`emc/common-mode-choke`), whole decoupling networks (`pcb/de
 
 ## Changelog
 - 0.1.0 (2026-11-28) — first release: datasheet-fitted bead model, DC-bias derating, bead + capacitor peaking, damping and R_d solve.
+- 0.1.1 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

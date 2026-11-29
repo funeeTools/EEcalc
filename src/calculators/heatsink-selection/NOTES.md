@@ -53,3 +53,4 @@ Not covered: stamped and liquid-cooled heatsinks (no published volumetric data c
 - 0.1.1 (2026-11-27) — thermal chain drawn inside the shared "Thermal circuit" frame (style guide §7a); chain moved 18 px and the fin cross-section 28 px down to make room. User request: thermal circuits always in a light grey dashed box labelled "Thermal circuit".
 - 0.1.2 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation), limit note on the emissivity.
 - 0.1.3 (2026-11-28) — thermal circuit redrawn with the shared `thermalLadder()` (style guide §7a): shaded frame on the right, heat source at the bottom, ambient air at the top (user decision 2026-11-28).
+- 0.1.4 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

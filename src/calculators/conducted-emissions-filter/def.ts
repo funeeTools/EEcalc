@@ -160,7 +160,7 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Filter',
-    note: 'From the LISN: C_X, L_DM per line, CM choke, C_Y to earth, converter. 0 = not fitted.',
+    note: 'Enter 0 for a part that is not fitted.',
     fields: [
       { kind: 'number', key: 'lCm', symbol: 'L_CM', label: 'CM choke', units: U_LH, unitKey: 'lCmUnit', solvable: true, min: 0, max: 1, limitNote: 'Common-mode chokes go up to tens of mH; 1 H is far beyond any real part.', help: 'Common-mode inductance of the choke (the data-sheet inductance per winding).' },
       { kind: 'number', key: 'cY', symbol: 'C_Y', label: 'Y capacitors (each)', units: U_C, unitKey: 'cYUnit', solvable: true, min: 0, max: 10e-6, limitNote: 'Y capacitors are limited by leakage current to a few nF on mains; 10 µF is far beyond any real part.', help: 'One capacitor from each line to earth (protective earth or chassis), on the converter side of the choke.' },
@@ -658,7 +658,7 @@ function graphs(s: CefState, hs: Harm[], L: Levels, table: (typeof TABLES)[strin
 
 export const def: CalcDef<CefState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Harmonics of the switcher’s pulsed or triangular input current (DM, shunted by C_in with ESR/ESL) and of its trapezoidal switch-node voltage through the parasitic capacitance to earth (CM) (Paul, Introduction to EMC 2e, ch. 3 & 6; Ott, EMC Engineering 2009, ch. 14), through an X-cap / DM-inductor / CM-choke / Y-cap filter (with ESL, winding capacitance and core loss) into a (50 µH + 5 Ω) or 5 µH LISN, compared with the governing (lowest-detector) CISPR 32/11, FCC 15.107 or CISPR 25 broadcast-band limit; parts solved numerically for the target margin, 40 dB/decade corner rule and Y-capacitor leakage (IEC 60950-1) shown.',
   fields,

@@ -18,6 +18,7 @@ import { CATEGORIES, DEFAULT_ROUTE, type CalcEntry, type Category, findCalc, loo
 import { APP_VERSION } from './version';
 import { setWorkbook, touchRecent, workbook } from './workbook';
 import { WorkbookMenu, type WorkbookHost } from './workbook-menu';
+import { keyTarget } from './keynav';
 
 interface Route {
   cat: string;
@@ -77,6 +78,12 @@ export class Shell {
         this.finder.open();
       }
       if (e.key === 'Escape' && this.menuCat) this.closeMenu();
+      // Ctrl+arrows step through the calculators (keynav.ts).
+      const to = keyTarget(e, this.currentId);
+      if (to) {
+        e.preventDefault();
+        location.hash = `#/${to}`;
+      }
     });
     // History: the last calculators used, with their inputs as last left (one entry per calculator).
     const record = debounce((calcId: string) => {
@@ -157,7 +164,7 @@ export class Shell {
         h('a', { class: 'ai-btn', href: './ai.html', target: '_blank', title: 'How AI agents can drive EEcalc (window.eeCalc)' }, 'AI API'),
         h(
           'button',
-          { class: 'finder-btn', type: 'button', onclick: () => this.finder.open(), title: 'Find a calculator (Ctrl+K)' },
+          { class: 'finder-btn', type: 'button', onclick: () => this.finder.open(), title: 'Find a calculator (Ctrl+K). Ctrl+←/→ steps to the previous/next calculator, Ctrl+↑/↓ to the previous/next category.' },
           h('span', { class: 'finder-icon' }, '⌕'),
           h('span', { class: 'finder-label' }, 'Find calculator…'),
           h('kbd', null, 'Ctrl K'),

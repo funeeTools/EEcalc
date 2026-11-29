@@ -48,7 +48,7 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Load',
-    note: 'Pick how the load is given (or click ◎ on a green value to type it instead); the other values are calculated. Positive X is inductive.',
+    note: 'Positive X is inductive.',
     fields: [
       { kind: 'number', key: 'z0', symbol: 'Z₀', label: 'Reference impedance', unit: 'Ω', min: 1e-3, max: 1e6 },
       {
@@ -332,7 +332,7 @@ export function compute(st: SmithState): CalcReport {
 
 export const def: CalcDef<SmithState> = {
   id: 'rf/smith-chart',
-  version: '0.1.1',
+  version: '0.1.2',
   method: 'Γ = (Z − Z₀)/(Z + Z₀) with a real reference; optional lossless line rotation (Pozar eq. 2.44); analytic L-section matching, both topologies (Pozar §5.1); bandwidth from a lumped frequency sweep.',
   fields,
   defaults,

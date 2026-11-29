@@ -103,7 +103,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Jitter components',
-    note: 'Random jitter (Gaussian, rms) adds in RSS; deterministic jitter (dual-Dirac δδ) adds linearly.',
     fields: [
       { kind: 'select', key: 'mode', label: 'Components from', structural: true, options: [{ value: 'direct', label: 'Typed RJ and DJ' }, { value: 'budget', label: 'Budget of sources' }], apply: switchMode, help: 'Type the total RJ and DJ, or build them from a list of sources (oscillator, PLL, buffers, ISI…).' },
       { kind: 'number', key: 'rj', symbol: 'RJ', label: 'Random (rms)', unit: 's', min: RJ_MIN, max: T_MAX, ...rjdj('rj'), help: 'Standard deviation σ of the Gaussian (unbounded) part of the time-interval error. When solved: the most RJ that still meets TJ at the BER.' },
@@ -130,7 +129,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Total jitter',
-    note: 'Click ◎ to choose the unknown.',
     fields: [
       { kind: 'number', key: 'ber', symbol: 'BER', label: 'Bit error ratio', min: 1e-18, max: 0.1, solvable: true, help: 'Error ratio at which the peak-to-peak jitter is quoted (10⁻¹² for most serial links). When solved: the BER at which the jitter reaches TJ.' },
       { kind: 'select', key: 'rho', label: 'Transition density', options: [{ value: 1, label: '1 (AN-815 tables)' }, { value: 0.5, label: '0.5 (NRZ data)' }], help: 'ρ_T: fraction of bits with an edge. 1 reproduces the usual rms→pk-pk multiplier tables (IDT/Renesas AN-815: 2Q = 14.069 at 10⁻¹²). 0.5 counts errors only at the transitions of random NRZ data, Q = Q⁻¹(BER/0.5): 2Q = 13.874 at 10⁻¹². Use the convention of the spec you are checking against.' },
@@ -494,7 +492,7 @@ function graphs(s: JitterState, tj: number, ui: number): GraphSpec[] {
 
 export const def: CalcDef<JitterState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method: 'Dual-Dirac TJ(BER) = DJ(δδ) + 2·Q⁻¹(BER/ρ_T)·RJ (dual-Dirac model: Stephens, Agilent 2004); ρ_T = 1 reproduces IDT/Renesas AN-815 Table 1, ρ_T = 0.5 counts errors at NRZ transitions only; RJ adds RSS, DJ linearly; jitter-limited SNR −20·log₁₀(2π f_in RJ) (ADI MT-008); period √2·RJ and cycle-to-cycle √6·RJ for white TIE.',
   fields,
   defaults,

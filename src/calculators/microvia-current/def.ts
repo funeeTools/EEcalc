@@ -79,7 +79,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Current',
-    note: 'Click ◎ on N or D to size the vias for I, or on ΔT for the rise at I.',
     fields: [
       { kind: 'number', key: 'iMax', symbol: 'I_max', label: 'Guardrail capacity', unit: 'A', output: true, min: 0, max: 1e6, help: 'IPC-2221 conductor fit applied to the combined plated area of the N vias at ΔT. A convention for plating and current density, not a temperature prediction: IPC has no via chart.' },
       { kind: 'number', key: 'i', symbol: 'I', label: 'Design current', unit: 'A', min: 1e-4, max: 100, help: 'Current through the via array. The target when solving for N, D or ΔT.' },
@@ -103,7 +102,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Feeding trace',
-    note: 'The trace into the via usually runs hotter than the via.',
     fields: [
       { kind: 'number', key: 'w', symbol: 'W', label: 'Trace width', units: U_LEN_PCB, unitKey: 'wUnit', min: 10e-6, max: 20e-3, help: 'Width of the trace that carries the current to the capture pad.' },
       { kind: 'number', key: 'tCu', symbol: 'T', label: 'Trace copper', units: U_THICK, unitKey: 'tCuUnit', min: 5e-6, max: 210e-6, help: 'Finished copper thickness of that trace (35 µm = 1 oz).' },
@@ -314,7 +312,7 @@ function graphs(s: MvState, iMax: number, iTrace: number): GraphSpec[] {
 
 export const def: CalcDef<MvState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Plated ring A = π·t·(D − t) (or π·D²/4 copper filled) rated on the IPC-2221A Fig. 6-4 fit I = k·ΔT^0.44·A^0.725 (k = 0.024 internal / 0.048 external), N vias by their combined area, as a plating and current-density guardrail; DC resistance ρ(T)·h/A (IEC 60028); barrel conduction rise P·θ/8 (Incropera §3.5); feeding trace on the same IPC-2221 fit; IPC-T-50 / IPC-2226 aspect ratio ≤ 1:1 and depth ≤ 0.25 mm; IPC-6012 microvia plating (Class 2: 12 µm average, 10 µm minimum). N by scan, D and ΔT by closed-form inverses.',
   fields,

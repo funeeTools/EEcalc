@@ -144,7 +144,6 @@ const fields: FieldSpec[] = [
     kind: 'section',
     title: 'Switches & losses',
     collapsed: true,
-    note: 'Conduction drops set the duty cycle; the rest only feed the loss and efficiency estimate.',
     fields: [
       { kind: 'select', key: 'rect', label: 'Rectifier', options: [{ value: 'sync', label: 'Synchronous (low-side FET)' }, { value: 'diode', label: 'Diode (asynchronous)' }] },
       { kind: 'number', key: 'rHs', symbol: 'R_on,HS', label: 'High-side on-resistance', units: U_MOHM, unitKey: 'rHsUnit', min: 0, max: 100, limitNote: 'A resistance cannot be negative: 0 Ω means an ideal, lossless part.' },
@@ -539,7 +538,7 @@ function graphs(s: BuckState, o: BuckOutputs): GraphSpec[] {
 
 export const def: CalcDef<BuckState> = {
   id: 'power/buck-converter',
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Steady-state CCM/DCM buck power stage: duty from inductor volt-second balance with switch, DCR and diode drops (Erickson & Maksimović ch. 3, 5); ripple, inductor and capacitor equations per TI SLVA477 (Hauke); output/input ripple evaluated exactly on the piecewise-linear current (charge + ESR); first-order switching (½·V·I·t·f) and gate (Qg·V·f, TI SLUA618) losses. L, fsw and Cout are solved by Brent root finding on the same forward model.',
   fields,

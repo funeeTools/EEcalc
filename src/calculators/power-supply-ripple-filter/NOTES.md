@@ -49,3 +49,4 @@ Not covered: converter input filters and CISPR limits (`differential-mode-filter
 
 ## Changelog
 - 0.1.0 (2026-11-28) — first release: RC/LC/bead + C ripple filter with exact harmonic transfer, output waveform, resonance and damping, solve C/L/R for a target ripple.
+- 0.1.1 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

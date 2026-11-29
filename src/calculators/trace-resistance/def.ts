@@ -155,7 +155,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Resistance & drop',
-    note: 'Green values are calculated. Click ◎ on R or ΔV to make it the target for W or ℓ.',
     fields: [
       {
         kind: 'number', key: 'r', symbol: 'R', label: 'Resistance', units: U_RES, unitKey: 'rUnit', min: 1e-12, max: 1e12, limitNote: WHY.r,
@@ -409,7 +408,7 @@ function graphs(s: TrState, rdc: number): GraphSpec[] {
 
 export const def: CalcDef<TrState> = {
   id: 'pcb/trace-resistance',
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'R = ρ(T)·ℓ/(W·T) with annealed-copper ρ₂₀ = 1.7241 µΩ·cm and α₂₀ = 0.00393 /°C (IEC 60028); AC resistance from a one-skin-depth current layer on the faces that carry the current (Johnson & Graham 1993; Bogatin 2018) times the Hammerstad–Jensen (1980) roughness factor; width or length solved by Brent root finding on that model; heating estimate from the IPC-2221 curve.',
   fields,

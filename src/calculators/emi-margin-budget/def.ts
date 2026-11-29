@@ -117,7 +117,7 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Allowances',
-    note: 'Subtracted from every margin: what the reading does not show.',
+    note: 'Each allowance is subtracted from every margin.',
     fields: [
       { kind: 'number', key: 'u', symbol: 'U', label: 'Measurement uncertainty', suffix: 'dB', min: 0, max: 30, help: 'Expanded uncertainty of your setup as a guard band. An accredited lab whose uncertainty is within CISPR 16-4-2’s U_cispr judges compliance on the reading itself; a pre-compliance setup is usually allowed 3–6 dB.' },
       {
@@ -443,7 +443,7 @@ function graphs(s: BudgetState, out: RowOut[], guard: number): GraphSpec[] {
 
 export const def: CalcDef<BudgetState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Level = receiver reading + antenna (or LISN) factor + cable loss + attenuator − preamplifier gain + detector correction + 20·log10(d/d_limit) (CISPR 16-2-1/-2-3; FCC §15.31(f)), compared with CISPR 32 (Tables A.4/A.5, A.10/A.11), CISPR 11 Group 1, CISPR 25 (Table 5) or FCC §15.107/§15.109 limits; margin less measurement uncertainty (CISPR 16-4-2) and allowances against a design target.',
   fields,

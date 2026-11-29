@@ -135,7 +135,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Converter',
-    note: 'The noise source: the converter’s pulsed input current.',
     fields: [
       {
         kind: 'select',
@@ -171,7 +170,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'DM filter',
-    note: 'LISN — C_x — L_DM — C_in — converter. Click ◎ to size L_DM or C_x.',
     fields: [
       { kind: 'number', key: 'ldm', symbol: 'L_DM', label: 'DM inductance', units: withDefault(U_IND, 'µH'), unitKey: 'ldmUnit', solvable: true, min: 0, max: 0.1, limitNote: 'The inductance is 0 (no discrete inductor) or more, up to 100 mH.', help: 'Total discrete DM inductance round the loop: one inductor in one line, or the sum of the inductors in both lines.' },
       { kind: 'number', key: 'lleak', symbol: 'L_lk', label: 'CMC leakage', units: withDefault(U_IND, 'µH'), unitKey: 'lleakUnit', min: 0, max: 0.01, limitNote: 'The leakage is 0 (no common-mode choke) or more.', help: 'Leakage inductance of a common-mode choke, as data sheets give it (one winding, the other shorted). For a well-coupled choke it is the inductance the choke adds round the DM loop. 0 = no choke.' },
@@ -613,7 +611,7 @@ function graphs(s: DmState, op: Operating, p: DmFilter, bands: LimitBand[], wors
 
 export const def: CalcDef<DmState> = {
   id: ID,
-  version: '0.1.0',
+  version: '0.1.1',
   method:
     'Exact Fourier series of the piecewise-linear converter input current (buck trapezoid, boost triangle); per-harmonic DM circuit current source ∥ C_in → L_DM + CMC leakage → C_x ∥ 2·LISN (TI AN-2162 topology), receiver level on one LISN in dBµV rms against CISPR 32 Class A/B or CISPR 25 voltage-method limits; L_DM or C_x solved numerically for a target worst-harmonic margin; Middlebrook stability from the stiff-source output impedance vs −V²/P with the Erickson & Maksimović §10.4.1 R–C damping optimum.',
   fields,

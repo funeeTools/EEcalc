@@ -94,7 +94,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Circuit',
-    note: 'Click ◎ to pick the unknown. τ is computed unless it is the design target.',
     fields: [
       { kind: 'number', key: 'r', symbol: 'R', label: 'Resistance', units: U_R, unitKey: 'rUnit', solvable: true, min: 1e-3, max: 1e12, limitNote: 'A 0 Ω resistance is a plain wire: the capacitor would follow the step instantly. Add the source’s own output resistance to R.', help: 'Total series resistance, including the source’s output resistance.' },
       { kind: 'number', key: 'c', symbol: 'C', label: 'Capacitance', units: U_C, unitKey: 'cUnit', solvable: true, min: 1e-15, max: 100, limitNote: 'With no capacitance there is nothing to charge, so there is no time constant; stray capacitance alone is a few pF.', help: 'Use the effective value at the operating voltage: class-2 ceramics (X7R, X5R) lose much of their capacitance under DC bias.' },
@@ -120,7 +119,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Step & threshold',
-    note: 'The source steps from V₀ to V∞ at t = 0: up when V₀ < V∞, down when V₀ > V∞ (e.g. 5 V → 0 V).',
     fields: [
       { kind: 'number', key: 'v0', symbol: 'V₀', label: 'Source before step', unit: 'V', min: -1e6, max: 1e6, help: 'Source voltage before the step. The capacitor has settled there, so it is also the capacitor’s voltage at t = 0 (with an extra resistor, the divided voltage shown in Results).' },
       { kind: 'number', key: 'vInf', symbol: 'V∞', label: 'Source after step', unit: 'V', min: -1e6, max: 1e6, help: 'Source voltage after the step (0 V for a discharge to ground). Without an extra resistor the capacitor settles to it.' },
@@ -144,7 +142,6 @@ const fields: FieldSpec[] = [
     kind: 'section',
     title: 'Extra resistor',
     collapsed: true,
-    note: 'A resistor from the capacitor node to a supply (pull-up), to ground (pull-down), or both. A load, a bleeder or capacitor leakage is a pull-down.',
     fields: [
       {
         kind: 'select', key: 'extra', label: 'Extra resistor',
@@ -165,7 +162,6 @@ const fields: FieldSpec[] = [
     kind: 'section',
     title: 'Waveform',
     collapsed: true,
-    note: 'In the Waveform graph the source switches back and forth between V₀ and V∞ (4 cycles), through the same circuit and extra resistors. It does not change the step results.',
     fields: [
       { kind: 'select', key: 'wave', label: 'Waveform', options: [{ value: 'square', label: 'Square (PWM)' }, { value: 'sine', label: 'Sine' }] },
       { kind: 'number', key: 'freq', symbol: 'f', label: 'Frequency', units: U_FREQ, unitKey: 'freqUnit', min: 1e-6, max: 1e12, limitNote: 'A repeating waveform needs a frequency above 0.', help: 'Repetition rate of the source waveform (the PWM frequency for a square wave).' },
@@ -804,7 +800,7 @@ function item2(key: string, label: string, value: number, unit: string, display:
 
 export const def: CalcDef<RcState> = {
   id: ID,
-  version: '0.2.0',
+  version: '0.2.1',
   method: 'First-order RC step response v(t) = V∞ + (V₀ − V∞)e^(−t/RC) and single-pole corner f_c = 1/(2πRC) (Alexander & Sadiku, Fundamentals of Electric Circuits, ch. 7; Horowitz & Hill, The Art of Electronics 3e, §1.4 and §1.7). Solve-for inverts the exponential exactly: t = τ·ln[(V₀ − V∞)/(V_th − V∞)]. A pull-up or pull-down at the capacitor is folded into a Thévenin source (τ = C·R∥R_pu∥R_pd); R is then solved numerically. Waveform graph: exact piecewise exponentials for a square wave (periodic steady state as the fixed point of one period) and the single-pole sinusoidal response for a sine.',
   fields,
   defaults,

@@ -110,7 +110,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Via',
-    note: 'Click ◎ on the drill or plating to size them for a current, or on D_ap for an impedance.',
     fields: [
       { kind: 'number', key: 'iMax', symbol: 'I_max', label: 'Current capacity', unit: 'A', min: 1e-3, max: 1000, solvable: true, solvedWhen: solvedIn('iMax', 'Da'), onSolve: (_s, r) => (r.solveFor = 'iMax'), onUnsolve: (_s, r) => (r.solveFor = 'd'), help: 'Current that raises the barrel by ΔT on the IPC-2221 chart (via plating treated as a conductor of the same cross-section). Becomes the target when you solve for the drill or the plating.' },
       { kind: 'number', key: 'z', symbol: 'Z_via', label: 'Via impedance', unit: 'Ω', min: 1e-3, max: 500, solvable: true, solvedWhen: solvedIn('iMax', 'd', 't'), onSolve: (_s, r) => (r.solveFor = 'iMax'), onUnsolve: (_s, r) => (r.solveFor = 'Da'), help: 'Coaxial estimate of the barrel inside its antipad: (η₀/2π√εr)·ln(D_ap/d). Becomes the target when you solve for the antipad.' },
@@ -391,7 +390,7 @@ function graphs(s: ViaState, iCap: number, z: number): GraphSpec[] {
 
 export const def: CalcDef<ViaState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Plated barrel A = π·t·(d − t); DC resistance ρ(T)·h/A (IEC 60028 copper); thermal resistance h/(k·A) (1-D conduction, Shen et al., IEEE TPEL 2020); current capacity from the IPC-2221A Fig. 6-4 fit with the barrel as a conductor of equal area; coaxial barrel impedance (Pozar Table 2.1); Johnson & Graham (High-Speed Digital Design §7) pad capacitance and Rosa/Grover partial inductance. Drill, plating and antipad solved by Brent root finding on the same forward equations.',
   fields,

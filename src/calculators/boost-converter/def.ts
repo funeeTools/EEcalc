@@ -161,7 +161,6 @@ const fields: FieldSpec[] = [
     kind: 'section',
     title: 'Switches & losses',
     collapsed: true,
-    note: 'Conduction drops set the duty cycle; the rest only feed the loss and efficiency estimate.',
     fields: [
       { kind: 'select', key: 'rect', label: 'Rectifier', options: [{ value: 'diode', label: 'Diode (asynchronous)' }, { value: 'sync', label: 'Synchronous (high-side FET)' }],
         // the rectifier changes DCM vs negative-current CCM, so a ripple-ratio target no longer means the same: analyse
@@ -585,7 +584,7 @@ function graphs(s: BoostState, o: BoostOutputs): GraphSpec[] {
 
 export const def: CalcDef<BoostState> = {
   id: 'power/boost-converter',
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Steady-state CCM/DCM boost power stage: duty from inductor volt-second balance with switch, DCR and diode drops (Erickson & Maksimović ch. 3, 5); ripple, inductor, peak-current and capacitor equations per TI SLVA372 (Hauke); output/input ripple evaluated exactly on the pulsed rectifier and the inductor current (charge + ESR); RHP zero (1 − D)²R/(2πL) (Erickson ch. 8); first-order switching, Qrr and gate (TI SLUA618) losses. L, fsw and Cout are solved by root finding on the same forward model.',
   fields,

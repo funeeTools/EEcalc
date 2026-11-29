@@ -62,3 +62,4 @@ current round the slot end. Plane-pair cavity impedance and spreading inductance
 
 ## Changelog
 - 0.1.0 (2026-11-28) — first release: plane strip / slot crossing return-path impedance, skin effect, ground bounce, solves.
+- 0.1.1 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

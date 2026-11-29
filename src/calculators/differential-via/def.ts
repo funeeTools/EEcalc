@@ -87,7 +87,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Via pair',
-    note: 'Click ◎ to choose the unknown. The return-path model decides which dimensions matter.',
     fields: [
       { kind: 'number', key: 'zdiff', symbol: 'Z_diff', label: 'Impedance', unit: 'Ω', solvable: true, min: 1, max: 1000, help: 'Differential impedance of the barrel section. Target when solving for a dimension; otherwise the computed TEM estimate of the barrel section.' },
       { kind: 'select', key: 'model', label: 'Return path', options: MODELS, apply: (v, s) => switchModel(s as DiffViaState, v), help: 'Shared: one round antipad or a ring of ground vias of diameter D around both barrels. Separate: each barrel in its own antipad D with ground planes on many layers. Two wires: no nearby return, D unused.' },
@@ -421,7 +420,7 @@ function graphs(s: DiffViaState, z: number, stub: number, fRes: number, il: numb
 
 export const def: CalcDef<DiffViaState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Barrel-section Zdiff from three TEM cross-sections: coaxial via in its own antipad (Zdiff = 2Z_coax), balanced pair in a circular shield (Reference Data for Engineers thin-wire formula) or bare two-wire line (exact arccosh). Stub as an open lossy line (quarter-wave resonance, ABCD insertion loss between the trace impedance); Johnson & Graham single-via L and C estimates. Solve-for by Brent root finding on Zdiff(x). Accuracy against a real 3-D via is not bounded; verify with a field solver.',
   fields,

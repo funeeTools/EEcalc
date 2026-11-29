@@ -44,3 +44,4 @@ Not covered: spur **levels** (see below), intermodulation between two input tone
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-23, reviewed and fixed the same day (folded image, other-sideband note, tuned LO range), mode-switch fixes (direction and LO side).
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

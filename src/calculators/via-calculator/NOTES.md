@@ -44,3 +44,4 @@ Not covered, and where it lives instead: voltage drop of N vias in parallel (`vi
 ## Changelog
 - 0.1.0 (2026-11-26) — first numbered version. Before that: built 2026-11-24, reviewed and fixed 2026-11-24 (resin plug, `hl` barrel), drawing on the PCB kit since 2026-11-24.
 - 0.1.1 (2026-11-28) — errors rewritten in the §5b format (short message + Notes explanation).
+- 0.1.2 (2026-11-29) — section notes cut to the few that state a convention or a rule across values (style guide §4).

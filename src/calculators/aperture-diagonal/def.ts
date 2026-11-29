@@ -81,7 +81,6 @@ const fields: FieldSpec[] = [
   {
     kind: 'section',
     title: 'Rectangle',
-    note: 'The rectangular opening, or the cross-section of a rectangular pin or tab that must pass through.',
     fields: [
       { kind: 'number', key: 'l', symbol: 'L', label: 'Length', units: MM, unitKey: 'lUnit', min: LIM.side[0], max: LIM.side[1], solvable: true, help: 'Long side of the rectangle (maximum material size for a lead). Click ◎ to find the longest side a given diagonal allows.' },
       { kind: 'number', key: 'w', symbol: 'W', label: 'Width', units: MM, unitKey: 'wUnit', min: LIM.side[0], max: LIM.side[1], solvable: true, help: 'Short side of the rectangle. Click ◎ to find the widest side a given diagonal allows.' },
@@ -113,7 +112,6 @@ const fields: FieldSpec[] = [
     kind: 'section',
     title: 'Tooling',
     collapsed: true,
-    note: 'Your fabricator’s finished-hole grid and router cutter.',
     fields: [
       { kind: 'number', key: 'step', symbol: 'Δd', label: 'Hole size step', units: MM, unitKey: 'stepUnit', min: 1e-6, max: 1e-3, help: 'Finished hole sizes are offered in steps, typically 0.05 mm (some fabs use 0.1 mm or 1 mil).' },
       { kind: 'number', key: 'dMin', symbol: 'd_min', label: 'Smallest hole', units: MM, unitKey: 'dMinUnit', min: 0, max: 10e-3, help: 'Smallest finished hole on the grid (the grid starts here).' },
@@ -295,7 +293,7 @@ function graphs(s: ApState, d: number): GraphSpec[] {
 
 export const def: CalcDef<ApState> = {
   id: ID,
-  version: '0.1.1',
+  version: '0.1.2',
   method:
     'Diagonal d = √(L² + W²), the diameter of the smallest circle containing the rectangle; covering finished hole = d + c rounded up to the fabricator’s grid, with c the IPC-7251 hole-over-lead allowance (0.25 / 0.20 / 0.15 mm for levels A / B / C) for a lead; routed inside corners keep the cutter radius r = d_r/2, so a square-cornered part needs each side grown by max(c/2, r − (r − c/2)/√2) to keep c/2 at its corners too (or dog-bone reliefs at r/√2). Sides solved in closed form from a target diagonal.',
   fields,
