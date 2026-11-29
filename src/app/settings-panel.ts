@@ -105,7 +105,7 @@ export class SettingsPanel {
 
       h('h3', { class: 'set-title' }, 'Inputs'),
       row('Digits in input boxes', 'Significant figures shown for values you typed or that were converted.', seg(String(s.inputDigits), [['4', '4'], ['5', '5'], ['6', '6'], ['8', '8']], (v) => updateSettings({ inputDigits: Number(v) }))),
-      row('Confirm before Reset', 'Ask before the Reset button discards a calculator’s inputs.', check('confirmReset')),
+      row('Confirm before default values', 'Ask before Examples → Default values replaces a calculator’s inputs.', check('confirmReset')),
       row('Remember inputs', 'Keep each calculator’s inputs in this browser between visits. Nothing is ever sent anywhere.', check('remember')),
       row(
         'Saved inputs',

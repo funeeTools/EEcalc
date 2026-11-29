@@ -17,7 +17,7 @@ export interface Settings {
   units: Record<UnitFamily, string>;
   /** Keep each calculator's inputs in this browser between visits */
   remember: boolean;
-  /** Ask before Reset throws away the inputs */
+  /** Ask before Examples → Default values throws away the inputs */
   confirmReset: boolean;
   /** Significant digits shown in input boxes */
   inputDigits: number;

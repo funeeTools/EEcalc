@@ -57,8 +57,8 @@ example computes.
 
 ```
 ┌ Inputs (left, full height) ┬ Graph pane (top right) ──────────────┐
-│ title card: name · v ▾ Save│ Diagram|Graph · graph tabs · CSV     │
-│ toolbar: Examples… · Reset │                                      │
+│ title card: name v ▾ badges│ Diagram|Graph · graph tabs · CSV     │
+│ toolbar: Save · Examples…  │                                      │
 │ sections of one-line rows  │ diagram (default) or graph           │
 │                            ├ Results | Tables | Notes | (custom)  ┤
 │                            │ Results tab is always first          │
@@ -168,7 +168,7 @@ least surprising valid state.
   visible field (usually the analysis option).
 - **Examples are complete.** An example sets every value it depends on, including `solveFor`,
   options and units. Loading it after any other state then gives the same page as loading it after
-  Reset.
+  Default values (the first entry of the Examples menu, which replaces a Reset button).
 - **A → B → A returns to the same answer** when no number changed in between.
 
 ## 5b. Errors
@@ -483,7 +483,7 @@ of the public docs** (`public/ai.html`, `public/llms.txt`, README) until browser
 - [ ] The page looks right in light and dark (toggle with the ☾/☀ header button; setting
       `data-theme` by hand does not redraw the plots) and at phone width.
 - [ ] Settings → Preferred units changes the relevant dropdowns.
-- [ ] Reset and every Example produce valid results.
+- [ ] Default values and every Example produce valid results.
 - [ ] Warnings appear at the model's validity limits.
 - [ ] Fuzz tests run through `runCompute` (not just `def.compute`), so they see the core
       solved-range guard, and assert that valid inputs are never refused.
@@ -639,6 +639,14 @@ There are three kinds of version:
 
 A new calculator starts at `0.1.0`. A shared-core change that alters what a calculator shows (a new
 graph style, say) bumps the site version, not every calculator.
+
+**Status badges** (title card, after the version; user decision 2026-11-28). Two fields in `def.ts`:
+- `quality`: `'slop'` (grey, the default) — built by AI and checked automatically, not yet gone over by a
+  person — or `'polished'` (gold) — a person has tweaked the page by hand.
+- `verified`: `false` (yellow Unverified, the default) or `true` (green Verified) — results checked by a
+  person against a trusted reference. The user will define this further.
+**Only the user sets `polished` or `verified: true`.** Agents never do, however well a page tests. The hover
+text is in `BADGE_TEXT` in `src/core/calc/page.ts`, and `eeCalc.describe(id)` reports both fields.
 
 ## 13a. Other versions of a calculator
 

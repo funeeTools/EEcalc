@@ -175,6 +175,14 @@ export interface CalcDef<S extends Record<string, any> = Record<string, any>> {
   id: string;
   /** This calculator's version (SemVer, see src/app/version.ts); bump it with every change and log it in NOTES.md */
   version: string;
+  /**
+   * Presentation status, shown as a badge in the title bar (user decision 2026-11-28): 'slop' (grey) =
+   * AI-built and checked automatically, not yet gone over by a human; 'polished' (gold) = a human has
+   * tweaked the page by hand. Only the user sets 'polished'. Default 'slop'.
+   */
+  quality?: 'slop' | 'polished';
+  /** Results checked by a human against a trusted reference: the green Verified / yellow Unverified badge. Only the user sets it. Default false. */
+  verified?: boolean;
   /** Short description of the method, shown to agents in describe() */
   method?: string;
   fields: FieldSpec[];

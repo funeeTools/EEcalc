@@ -132,6 +132,8 @@ export function createApi(shell: Shell) {
         id: cid,
         title,
         version: mod.def.version,
+        quality: mod.def.quality ?? 'slop',
+        verified: mod.def.verified ?? false,
         versionLabel: entry.calc.versionLabel,
         defaultVersion: entry.calc.baseId,
         otherVersions: entry.calc.versions?.map((v) => ({ id: v.id, label: v.versionLabel })),

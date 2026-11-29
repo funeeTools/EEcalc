@@ -22,7 +22,7 @@
  */
 
 import { findField } from '@/core/calc/fields';
-import { runCompute } from '@/core/calc/page';
+import { DEFAULT_VALUES, runCompute } from '@/core/calc/page';
 import type { CalcReport } from '@/core/calc/types';
 import type { NumberField } from '@/core/form/form';
 import { parseEng } from '@/core/units';
@@ -110,7 +110,7 @@ export function enumerate(o: { numbers?: 'edges' | 'random' | 'none'; exact?: { 
   const tb = ctl().slots.inputsToolbar as HTMLElement;
   const ex = tb.querySelector<HTMLSelectElement>('select.toolbar-select');
   if (ex)
-    for (const opt of [...ex.options].filter((x) => x.value))
+    for (const opt of [...ex.options].filter((x) => x.value && x.value !== DEFAULT_VALUES))
       out.push({ kind: 'example', label: `example: ${opt.textContent}`, run: () => { ex.value = opt.value; ex.dispatchEvent(new Event('change')); } });
   out.push({ kind: 'reset', label: 'reset', run: () => ctl().replaceState(JSON.parse(JSON.stringify(ctl().def.defaults()))) });
 

@@ -10,7 +10,7 @@ import { Form } from '@/core/form/form';
 import { Plot, type PlotConfig } from '@/core/plot/plot';
 import { SmithChart } from '@/core/plot/smith';
 import { buildCalcPage, type CalcSlots } from '@/core/ui/calc-page';
-import { h, clear, debounce, downloadFile, storage, symNodes } from '@/core/ui/dom';
+import { h, clear, debounce, downloadFile, html, storage, symNodes } from '@/core/ui/dom';
 import { settings, onSettings } from '@/core/settings';
 import { fieldValueText, lowerFirst } from '@/core/form/form';
 import { applyDefValues, applyUnitPrefs, findField, getPath, setPath } from './fields';
@@ -67,6 +67,21 @@ export interface PageInfo {
   /** Save the open calculation (the title bar's Save button); `from` is the button, for the animation */
   onSave?: (from: HTMLElement) => void;
 }
+
+/** Floppy-disk save icon (draws in the button's text colour) */
+/** Value of the "Default values" entry in the Examples menu (example ids never start with ':') */
+export const DEFAULT_VALUES = ':default';
+
+const FLOPPY =
+  '<svg class="save-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 1.5h9l3 3v9a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M4.5 1.5v4h6v-4" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="4" y="9" width="8" height="5.5" rx="0.6" fill="currentColor"/></svg>';
+
+/** The title-bar status badges and what they say on hover (wording to be refined by the user). */
+const BADGE_TEXT = {
+  slop: { cls: 'sb-slop', icon: '◌', label: 'Slop', tip: 'Built by AI and checked automatically (tests, a second implementation, an independent AI review), but no person has gone over its layout, wording and behaviour yet. Expect rough edges.' },
+  polished: { cls: 'sb-polished', icon: '★', label: 'Polished', tip: 'A person has gone over this page by hand: inputs, defaults, wording, drawings and behaviour have been tweaked until they are right.' },
+  unverified: { cls: 'sb-unverified', icon: '?', label: 'Unverified', tip: 'No person has yet checked the results against a trusted reference such as a published worked example, a measurement or a proven tool. Automated tests and an AI review have checked them.' },
+  verified: { cls: 'sb-verified', icon: '✓', label: 'Verified', tip: 'A person has checked the results against a trusted reference: a published worked example, a measurement or a proven tool.' },
+} as const;
 
 const PALETTE = ['#1f4e5f', '#c47b17', '#4f8a8b', '#8b1e1e', '#6b5b95', '#2f7d4f', '#9a8f7a', '#386a77'];
 
@@ -472,21 +487,12 @@ export class CalcController {
       others.length ? h('span', { class: 'version-caret', 'aria-hidden': 'true' }, '▾') : null,
     );
     bar.append(btn, pop);
-    if (this.info.onSave) {
-      const save = h('button', { class: 'title-save', type: 'button', title: 'Save these inputs to the workbook (header, right)' }, h('span', { 'aria-hidden': 'true' }, '＋'), 'Save');
-      let done = 0;
-      save.addEventListener('click', () => {
-        this.info.onSave!(save);
-        save.classList.add('saved');
-        save.lastChild!.textContent = 'Saved';
-        clearTimeout(done);
-        done = window.setTimeout(() => {
-          save.classList.remove('saved');
-          save.lastChild!.textContent = 'Save';
-        }, 1600);
-      });
-      bar.append(save);
-    }
+    // Status badges (quality, verification): hover, focus or tap shows what they mean.
+    const badge = (cls: string, icon: string, label: string, tip: string) =>
+      h('span', { class: `status-badge ${cls}`, tabindex: 0, 'aria-label': `${label}: ${tip}` }, h('span', { class: 'sb-icon', 'aria-hidden': 'true' }, icon), label, h('span', { class: 'badge-tip', role: 'tooltip' }, h('strong', null, label), tip));
+    const q = BADGE_TEXT[this.def.quality ?? 'slop'];
+    const ver = BADGE_TEXT[this.def.verified ? 'verified' : 'unverified'];
+    bar.append(h('span', { class: 'status-badges' }, badge(q.cls, q.icon, q.label, q.tip), badge(ver.cls, ver.icon, ver.label, ver.tip)));
 
     const row = (version: string, label: string, isDefault: boolean, here: boolean, href?: string) => {
       const ver = h('span', { class: 'vp-ver' }, version);
@@ -524,30 +530,42 @@ export class CalcController {
   private buildToolbar(): void {
     const tb = this.slots.inputsToolbar;
     tb.append(h('span', { class: 'toolbar-title' }, 'Inputs'));
-    if (this.def.solve) tb.append(h('span', { class: 'toolbar-hint', title: 'Click ◎ beside a value to make it the unknown' }, '◎ = solve for'));
-    else tb.append(h('span', { class: 'toolbar-hint' }, 'Type 4k7, 2.2u, 10n…'));
-    if (this.def.examples?.length) {
-      const sel = h('select', { class: 'f-select toolbar-select', 'aria-label': 'Load example', title: 'Load a worked example' }, h('option', { value: '' }, 'Examples…'));
-      for (const ex of this.def.examples) sel.appendChild(h('option', { value: ex.id }, ex.label));
-      sel.addEventListener('change', () => {
-        const ex = this.def.examples!.find((e) => e.id === sel.value);
-        sel.value = '';
-        if (!ex) return;
-        this.replaceState(normalizeState(this.def, { ...freshDefaults(this.def), ...structuredClone(ex.state) }));
+    // Save sits right after "Inputs": it saves these inputs to the workbook (a token flies to the header button).
+    if (this.info.onSave) {
+      const label = h('span', null, 'Save');
+      const save = h('button', { class: 'inputs-save', type: 'button', title: 'Save these inputs to the workbook (header, right)' }, html(FLOPPY), label);
+      let done = 0;
+      save.addEventListener('click', () => {
+        this.info.onSave!(save);
+        save.classList.add('saved');
+        label.textContent = 'Saved';
+        clearTimeout(done);
+        done = window.setTimeout(() => {
+          save.classList.remove('saved');
+          label.textContent = 'Save';
+        }, 1600);
       });
-      tb.append(sel);
+      tb.append(save);
     }
-    tb.append(
-      h('button', {
-        class: 'btn btn-ghost btn-small',
-        type: 'button',
-        title: 'Restore default inputs',
-        onclick: () => {
-          if (settings().confirmReset && !confirm('Reset all inputs to defaults?')) return;
-          this.replaceState(freshDefaults(this.def));
-        },
-      }, 'Reset'),
-    );
+    if (this.def.solve) tb.append(h('span', { class: 'toolbar-spacer' }));
+    else tb.append(h('span', { class: 'toolbar-hint' }, 'Type 4k7, 2.2u, 10n…'));
+    // Examples menu: "Default values" first (it replaces a Reset button), then the worked examples.
+    const sel = h('select', { class: 'f-select toolbar-select', 'aria-label': 'Load example', title: 'Load the default values or a worked example' }, h('option', { value: '' }, 'Examples…'));
+    sel.appendChild(h('option', { value: DEFAULT_VALUES }, 'Default values'));
+    if (this.def.examples?.length) sel.appendChild(document.createElement('hr'));
+    for (const ex of this.def.examples ?? []) sel.appendChild(h('option', { value: ex.id }, ex.label));
+    sel.addEventListener('change', () => {
+      const v = sel.value;
+      sel.value = '';
+      if (v === DEFAULT_VALUES) {
+        if (settings().confirmReset && !confirm('Replace all inputs with the default values?')) return;
+        this.replaceState(freshDefaults(this.def));
+        return;
+      }
+      const ex = this.def.examples?.find((e) => e.id === v);
+      if (ex) this.replaceState(normalizeState(this.def, { ...freshDefaults(this.def), ...structuredClone(ex.state) }));
+    });
+    tb.append(sel);
   }
 
   private render(r: CalcReport): void {
