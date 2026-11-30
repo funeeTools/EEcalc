@@ -754,6 +754,275 @@ const READY: Record<string, Ready> = {
     blurb: '10–90 % rise time ↔ bandwidth (single pole, Gaussian, flat scopes), knee frequency, and RSS measurement error: scope bandwidth for an allowed error or the true rise time behind a reading.',
     load: () => import('@/calculators/rise-time-bandwidth'),
   },
+  'protocol/uart-baud-rate': {
+    blurb: 'Divisor, actual rate and error for 16550, STM32 and AVR baud generators, the receiver\'s sampling window and a both-ends clock budget.',
+    load: () => import('@/calculators/uart-baud-rate'),
+  },
+  'protocol/spi-timing': {
+    blurb: 'SPI loop timing: maximum SCLK or longest trace from master and slave delays, setup/hold margins for every CPOL/CPHA mode, daisy chains and throughput.',
+    load: () => import('@/calculators/spi-timing'),
+  },
+  'protocol/can-bus-timing': {
+    blurb: 'CAN and CAN FD bit timing: prescaler and segments for a bit rate and sample point, round-trip delay and longest bus, ISO clock-tolerance conditions, TDC.',
+    load: () => import('@/calculators/can-bus-timing'),
+  },
+  'protocol/usb-termination': {
+    blurb: 'USB 2.0 series resistors and pull-ups, idle levels and driver impedance windows; Type-C CC Rp/Rd values and detection windows.',
+    load: () => import('@/calculators/usb-termination'),
+  },
+  'protocol/rs485-termination': {
+    blurb: 'RS-485 termination, fail-safe bias resistors, unit loads and node count, AC termination, stub length and cable length vs data rate.',
+    load: () => import('@/calculators/rs485-termination'),
+  },
+  'protocol/i2s-timing': {
+    blurb: 'I²S, left/right-justified and TDM clocks: SCK, MCLK divider and sample-rate error, setup/hold margins with traces, NXP spec checks and the highest sample rate.',
+    load: () => import('@/calculators/i2s-timing'),
+  },
+  'protocol/lin-bus-timing': {
+    blurb: 'LIN 2.2A / ISO 17987 frame and slot timing with the 1.4× maximum, clock-tolerance and break checks, bus capacitance and τ limits, PID and checksums.',
+    load: () => import('@/calculators/lin-bus-timing'),
+  },
+  'protocol/modbus-frame-timing': {
+    blurb: 'Modbus RTU/ASCII character time, t1.5/t3.5, request and reply size per function code, polling cycle and throughput, and CRC-16/LRC of a typed frame.',
+    load: () => import('@/calculators/modbus-frame-timing'),
+  },
+  'protocol/ethernet-cable': {
+    blurb: 'Twisted-pair Ethernet insertion loss, length and delay limits per PHY and category, and PoE Type 1–4 power at the device.',
+    load: () => import('@/calculators/ethernet-cable'),
+  },
+  'sensor/rtd-temperature': {
+    blurb: 'Pt100/Pt1000 resistance ↔ temperature on the IEC 60751 curve, tolerance class, 2/3/4-wire lead error, self-heating and an error budget.',
+    load: () => import('@/calculators/rtd-temperature'),
+  },
+  'sensor/wheatstone-bridge': {
+    blurb: 'Any four-arm bridge: output with voltage or current drive, balance or target-output solve, Thévenin resistance, loading, sensitivity and nonlinearity.',
+    load: () => import('@/calculators/wheatstone-bridge'),
+  },
+  'sensor/hall-effect-sensor': {
+    blurb: 'Magnet on a Hall sensor: axial field of a cylinder or block magnet, linear IC, Hall plate or switch output, and the air gap for a target field or output.',
+    load: () => import('@/calculators/hall-effect-sensor'),
+  },
+  'sensor/strain-gauge-bridge': {
+    blurb: 'Quarter, half and full strain-gauge bridges: exact output, nonlinearity, lead-wire loss, and strain or gauge factor from a reading.',
+    load: () => import('@/calculators/strain-gauge-bridge'),
+  },
+  'sensor/thermocouple-voltage': {
+    blurb: 'Types K, J, T, E, N, R, S, B: NIST ITS-90 voltage ↔ temperature with cold-junction compensation, Seebeck coefficient, IEC 60584-1 tolerance and amplifier gain.',
+    load: () => import('@/calculators/thermocouple-voltage'),
+  },
+  'sensor/load-cell-amplifier': {
+    blurb: 'Load cell → in-amp → ADC: gain to fill the ADC, counts per kg, noise-free resolution and OIML R 76 scale intervals.',
+    load: () => import('@/calculators/load-cell-amplifier'),
+  },
+  'sensor/photodiode-transimpedance': {
+    blurb: 'Photodiode TIA: feedback resistor for the swing, feedback capacitor for a flat or 45° response, bandwidth, noise, NEP and SNR.',
+    load: () => import('@/calculators/photodiode-transimpedance'),
+  },
+  'sensor/capacitive-proximity': {
+    blurb: 'Electrode-to-target capacitance through cover and target layers, guard ring or edge fringing, slope with distance and the distance resolution of a readout.',
+    load: () => import('@/calculators/capacitive-proximity'),
+  },
+  'sensor/accelerometer-sensitivity': {
+    blurb: 'MEMS, IEPE and charge accelerometers: output, ADC code, noise and resolution in a bandwidth, tilt angle and resolution, usable band below resonance.',
+    load: () => import('@/calculators/accelerometer-sensitivity'),
+  },
+  'sensor/pressure-bridge-output': {
+    blurb: 'Piezoresistive pressure sensor: output vs pressure and temperature, voltage or current drive, error band and optional ADC.',
+    load: () => import('@/calculators/pressure-bridge-output'),
+  },
+  'sensor/sensor-accuracy-budget': {
+    blurb: 'Error budget of a measurement chain: terms in % FS, % reading, ppm, LSB or absolute units; worst case, RSS and GUM expanded uncertainty.',
+    load: () => import('@/calculators/sensor-accuracy-budget'),
+  },
+  'sensor/optical-sensor-range': {
+    blurb: 'Reflective LED–photodiode link budget: received signal, SNR, margin and maximum range on a diffuse target, with ambient light.',
+    load: () => import('@/calculators/optical-sensor-range'),
+  },
+  'sensor/4-20ma-transmitter': {
+    blurb: '4–20 mA loop design: process value ↔ current, loop voltage budget, minimum supply and longest cable, NAMUR NE 43 levels, ADC readout and 2-wire power.',
+    load: () => import('@/calculators/4-20ma-transmitter'),
+  },
+  'antenna/patch-antenna': {
+    blurb: 'Rectangular microstrip patch: width and length for a frequency, edge resistance, inset, probe or λ/4 feed, bandwidth, efficiency and gain.',
+    load: () => import('@/calculators/patch-antenna'),
+  },
+  'antenna/antenna-beamwidth': {
+    blurb: 'Beamwidth ↔ gain (Kraus, Tai & Pereira, ITU-R F.1336), aperture size for a taper, beam footprint and linear-array beamwidth with grating lobes.',
+    load: () => import('@/calculators/antenna-beamwidth'),
+  },
+  'antenna/yagi-antenna': {
+    blurb: 'Yagi–Uda element lengths and spacings from the six NBS TN 688 designs, corrected for your element and boom diameter.',
+    load: () => import('@/calculators/yagi-antenna'),
+  },
+  'antenna/parabolic-dish-antenna': {
+    blurb: 'Prime-focus dish gain, beamwidth and sidelobes from the feed taper, spillover, Ruze surface loss, and diameter for a target gain or beamwidth.',
+    load: () => import('@/calculators/parabolic-dish-antenna'),
+  },
+  'antenna/loop-antenna': {
+    blurb: 'Small tuned magnetic loop: radiation and loss resistance, tuning capacitor, Q, bandwidth and capacitor voltage at your power.',
+    load: () => import('@/calculators/loop-antenna'),
+  },
+  'antenna/helical-antenna': {
+    blurb: 'Axial-mode helix: gain (Kraus, King & Wong, Emerson), beamwidth, impedance, axial ratio and the turns for a target gain.',
+    load: () => import('@/calculators/helical-antenna'),
+  },
+  'antenna/monopole-antenna': {
+    blurb: 'Monopole over a ground plane: resonant height, base impedance, loading coil, and efficiency with coil and ground loss.',
+    load: () => import('@/calculators/monopole-antenna'),
+  },
+  'antenna/antenna-downtilt': {
+    blurb: 'Downtilt to aim the beam peak or upper −3 dB edge at a distance, footprint radii over a curved earth, and the 3GPP vertical pattern vs distance.',
+    load: () => import('@/calculators/antenna-downtilt'),
+  },
+  'unit-conversion/temperature-converter': {
+    blurb: 'Temperatures and temperature differences between K, °C, °F and °R, with kT/q and the kT noise floor.',
+    load: () => import('@/calculators/temperature-converter'),
+  },
+  'unit-conversion/capacitor-code': {
+    blurb: 'Read or make capacitor codes (104, 229, 4R7, 4n7), tolerance letters and EIA dielectric codes such as X7R and C0G.',
+    load: () => import('@/calculators/capacitor-code'),
+  },
+  'unit-conversion/inductance-units': {
+    blurb: 'Inductance across pH…H and CGS abhenry/stathenry, with reactance at 1 kHz and 1 MHz.',
+    load: () => import('@/calculators/inductance-units'),
+  },
+  'unit-conversion/capacitance-units': {
+    blurb: 'Capacitance across fF…F, legacy mfd/µµF markings and CGS units, with reactance at 1 kHz and 1 MHz.',
+    load: () => import('@/calculators/capacitance-units'),
+  },
+  'unit-conversion/resistance-units': {
+    blurb: 'Resistance across µΩ…GΩ and CGS abohm/statohm, with conductance G = 1/R in S and mho.',
+    load: () => import('@/calculators/resistance-units'),
+  },
+  'unit-conversion/current-units': {
+    blurb: 'Current across pA…kA, abampere (biot) and statampere, with the level in dBµA.',
+    load: () => import('@/calculators/current-units'),
+  },
+  'unit-conversion/voltage-units': {
+    blurb: 'Voltage across nV…MV, abvolt and statvolt, with dBV, dBµV and dBu levels.',
+    load: () => import('@/calculators/voltage-units'),
+  },
+  'unit-conversion/time-units': {
+    blurb: 'Time from ps to Julian years, with frequency ↔ period and angular frequency.',
+    load: () => import('@/calculators/time-units'),
+  },
+  'unit-conversion/magnetic-flux-units': {
+    blurb: 'Magnetic flux (Wb, Mx), flux density (T, G, γ) and field strength (A/m, Oe) as separate quantities, with B = µ₀H.',
+    load: () => import('@/calculators/magnetic-flux-units'),
+  },
+  'unit-conversion/data-rate-units': {
+    blurb: 'Data rate in bit/s and B/s with SI and IEC binary prefixes, and transfer time for a file size.',
+    load: () => import('@/calculators/data-rate-units'),
+  },
+  'unit-conversion/energy-units': {
+    blurb: 'Energy in J, Wh/kWh, cal (thermochemical and IT), Btu, eV, erg and ft·lbf; battery mAh ↔ Wh at a voltage.',
+    load: () => import('@/calculators/energy-units'),
+  },
+  'unit-conversion/torque-units': {
+    blurb: 'Torque in N·m, mN·m, oz·in, lb·in, lb·ft, kg·cm, gf·cm and dyn·cm; shaft power and force at a radius.',
+    load: () => import('@/calculators/torque-units'),
+  },
+  'unit-conversion/illuminance-units': {
+    blurb: 'Illuminance in lux, footcandles and phots, and why lux is not W/m² (683 lm/W at 555 nm only).',
+    load: () => import('@/calculators/illuminance-units'),
+  },
+  'unit-conversion/length-units': {
+    blurb: 'Length in m with SI prefixes, mil, inch, ft, yd, mi, nmi, µin, Å and PCB copper weight; light travel time.',
+    load: () => import('@/calculators/length-units'),
+  },
+  'unit-conversion/rectangular-polar': {
+    blurb: 'Complex a + jb ↔ |z|∠θ with conjugate and reciprocal; impedance extras: admittance, Q and the equivalent L or C.',
+    load: () => import('@/calculators/rectangular-polar'),
+  },
+  'thermal/thermal-resistance-network': {
+    blurb: 'Series and parallel thermal paths from one heat source: node temperatures, heat share, conduction, convection and spreading.',
+    load: () => import('@/calculators/thermal-resistance-network'),
+  },
+  'thermal/junction-temperature': {
+    blurb: 'Junction temperature from θJA, a heatsink stack or a measured ΨJT/ΨJB case temperature; max power, ambient, θSA and derating.',
+    load: () => import('@/calculators/junction-temperature'),
+  },
+  'motor/stepper-motor': {
+    blurb: 'Stepper steps, microstep resolution and step rate, pull-out torque vs speed from R, L and supply, and ramp time with a safety factor.',
+    load: () => import('@/calculators/stepper-motor'),
+  },
+  'motor/bldc-motor': {
+    blurb: 'BLDC operating point from Kv or Kt, resistance and supply: speed, current, efficiency, stall and peak efficiency; solve voltage or Kv.',
+    load: () => import('@/calculators/bldc-motor'),
+  },
+  'motor/bldc-winding': {
+    blurb: 'Tooth-coil winding design: slots/poles, winding factor, balance, cogging, turns or stack length for a target Kv, wire from slot fill.',
+    load: () => import('@/calculators/bldc-winding'),
+  },
+  'motor/bldc-thermal': {
+    blurb: 'Winding temperature from data-sheet R_th1, R_th2, τ_w, τ_s: steady state, duty-cycle peak, continuous current and max ambient.',
+    load: () => import('@/calculators/bldc-thermal'),
+  },
+  'motor/servo-motor': {
+    blurb: 'RC servo pulse width ↔ angle, speed and torque ratings, load on the arm; industrial move sizing with RMS and peak torque.',
+    load: () => import('@/calculators/servo-motor'),
+  },
+  'motor/gear-ratio': {
+    blurb: 'Simple and compound gear trains with idlers, ring gears and belts: ratio, speed, torque after losses, reflected inertia, optimum ratio.',
+    load: () => import('@/calculators/gear-ratio'),
+  },
+  'motor/motor-efficiency': {
+    blurb: 'Motor efficiency from electrical input and shaft output, loss breakdown, IEC 60034-30-1 IE1–IE4 class at 50/60 Hz and yearly energy cost per class.',
+    load: () => import('@/calculators/motor-efficiency'),
+  },
+  'motor/induction-motor-slip': {
+    blurb: 'Synchronous speed, slip and rotor frequency; equivalent-circuit torque–speed curve, breakdown and starting torque, power flow.',
+    load: () => import('@/calculators/induction-motor-slip'),
+  },
+  'motor/motor-inrush-current': {
+    blurb: 'Motor switch-on current: AC locked-rotor current with the asymmetrical first peak and NEC 430.52 protection limits; DC start with a ramp.',
+    load: () => import('@/calculators/motor-inrush-current'),
+  },
+  'motor/motor-heat-dissipation': {
+    blurb: 'Heat a motor dissipates, winding temperature through a thermal resistance, insulation-class rise check and cooling-air flow.',
+    load: () => import('@/calculators/motor-heat-dissipation'),
+  },
+  'motor/encoder-resolution': {
+    blurb: 'Incremental (×1/×2/×4) or absolute encoder: counts, angular and linear resolution, output frequency limits, M/T speed measurement.',
+    load: () => import('@/calculators/encoder-resolution'),
+  },
+  'motor/motor-starting-torque': {
+    blurb: 'Induction-motor starting compared: DOL, star–delta, autotransformer and soft starter torque and current, breakaway check, run-up time.',
+    load: () => import('@/calculators/motor-starting-torque'),
+  },
+  'motor/battery-runtime-motor': {
+    title: 'Battery Runtime (Motor)',
+    blurb: 'Runtime of a battery-powered motor system: PWM-driven loads, duty, depth of discharge, Peukert and cutoff; size the pack.',
+    load: () => import('@/calculators/battery-runtime-motor'),
+  },
+  'motor/motor-winding-resistance': {
+    blurb: 'Winding resistance from the wire or a line-to-line measurement, star/delta per phase, winding temperature by the resistance method, copper loss.',
+    load: () => import('@/calculators/motor-winding-resistance'),
+  },
+  'motor/h-bridge-selection': {
+    blurb: 'Choose an H-bridge for a brushed DC motor: start-up current, voltage rating, losses and junction temperature against common drivers.',
+    load: () => import('@/calculators/h-bridge-selection'),
+  },
+  'motor/motor-driver-power': {
+    blurb: 'Power and junction temperature of a motor driver IC or discrete H-bridge: conduction, switching, dead-time and quiescent losses.',
+    load: () => import('@/calculators/motor-driver-power'),
+  },
+  'motor/pid-tuning': {
+    blurb: 'PID tuning for a first-order-plus-dead-time process: Ziegler–Nichols, Cohen–Coon, SIMC and AMIGO, with simulated step responses.',
+    load: () => import('@/calculators/pid-tuning'),
+  },
+  'motor/vfd-motor-speed': {
+    blurb: 'V/f drive: motor and output speed with slip, voltage with boost, available torque and field weakening, frequency for a target speed.',
+    load: () => import('@/calculators/vfd-motor-speed'),
+  },
+  'motor/steinmetz-connection': {
+    blurb: 'Three-phase motor on single phase: run and start capacitor, unbalance, winding currents and derated output.',
+    load: () => import('@/calculators/steinmetz-connection'),
+  },
+  'motor/rotary-phase-converter': {
+    blurb: 'Idler sizing for three-phase loads (manufacturer guideline) and the generated-leg voltages and balancing capacitor.',
+    load: () => import('@/calculators/rotary-phase-converter'),
+  },
 };
 
 /**
@@ -764,6 +1033,13 @@ const ALIASES: Record<string, string> = {
   'power/linear-regulator-dropout': 'general/voltage-regulator-dropout',
   'emc/pcb-crosstalk-emc': 'pcb/pcb-crosstalk',
   'emc/decoupling-capacitor-emc': 'pcb/decoupling-capacitor',
+  'sensor/pt100-resistance': 'sensor/rtd-temperature',
+  'unit-conversion/frequency-wavelength': 'rf/wavelength-frequency',
+  'unit-conversion/dbm-watts': 'rf/db-converter',
+  'unit-conversion/awg-wire': 'general/wire-gauge',
+  'thermal/pcb-trace-temp': 'pcb/trace-width-current',
+  'thermal/thermal-via-array': 'pcb/via-thermal-resistance',
+  'motor/torque-unit-converter': 'unit-conversion/torque-units',
 };
 
 /** Every calculator that is not the default version, keyed by its "<category>/<slug>@<key>" id */

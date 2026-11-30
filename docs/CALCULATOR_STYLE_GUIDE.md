@@ -291,7 +291,9 @@ The page adds "Error: " and "(See Notes)"; you write only the sentence.
     `core/ui/theme.ts`).
   - Limit lines (`hlines`) are red-ish and dashed. The operating point is a `vline` or `marker`.
 - **Axes:** label and SI unit in the axis title. Use `log: true` for frequency spans over one
-  decade. Set `xRange` when the interesting region is a sub-span.
+  decade. Set `xRange` when the interesting region is a sub-span. Axes scale with SI prefixes
+  ("Time (µs)"), except units that can't take one (°C, °, %, dB…, ppm, K never become "k°C");
+  set `prefix: false` on any other axis that should stay unprefixed.
 - **Zero lines:** the core draws x = 0 and y = 0 (first y axis) darker than the grid on every
   linear axis whose range contains 0, so the origin reads at a glance; when 0 is at the edge it
   darkens that side of the frame. Log axes have none. Set `zeroLine: false` on an axis only when 0

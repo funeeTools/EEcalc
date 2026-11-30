@@ -22,12 +22,16 @@ export interface AxisSpec {
   zeroLine?: boolean;
   min?: number;
   max?: number;
+  /** false keeps SI prefixes off this axis (automatic for °C, %, dB, ppm, ° and K) */
+  prefix?: boolean;
 }
 
 export interface XAxisSpec {
   label: string;
   unit: string;
   log?: boolean;
+  /** false keeps SI prefixes off this axis (automatic for °C, %, dB, ppm, ° and K) */
+  prefix?: boolean;
   /** Only whole-number ticks (e.g. stage index) */
   integer?: boolean;
   /** false hides the darker zero line this axis gets on a linear scale (when 0 is arbitrary) */
@@ -91,6 +95,14 @@ function prefixFor(maxAbs: number): [number, string] {
   if (!(maxAbs > 0) || !Number.isFinite(maxAbs)) return [1, ''];
   for (const p of PREFIX) if (maxAbs >= p[0] * 0.9995) return p;
   return [1e-15, 'f'];
+}
+
+/** Units that read wrong with an SI prefix ("k°C", "m%", "mdB") */
+const NO_PREFIX = /^(°|%|dB|ppm|K$)/;
+
+/** The axis scale for a value range: an SI prefix, unless the axis or its unit doesn't take one. */
+function axisPrefix(ax: { unit: string; prefix?: boolean }, maxAbs: number): [number, string] {
+  return ax.prefix === false || NO_PREFIX.test(ax.unit) ? [1, ''] : prefixFor(maxAbs);
 }
 
 /** "Time (µs)"; log axes carry the prefix on each tick, so only the unit; no "()" for unitless. */
@@ -345,8 +357,8 @@ export class Plot {
     c.lineWidth = 1;
 
     // Grid + ticks: X
-    const xPrefix = prefixFor(Math.max(Math.abs(dx0), Math.abs(dx1)));
-    const xTicks = this.ticks(xs, small ? 5 : 9, xPrefix[0], !!this.cfg.x.integer);
+    const xPrefix = axisPrefix(this.cfg.x, Math.max(Math.abs(dx0), Math.abs(dx1)));
+    const xTicks = this.ticks(xs, small ? 5 : 9, xPrefix[0], !!this.cfg.x.integer, axisPrefix(this.cfg.x, 1e6)[1] === '');
     c.strokeStyle = grid;
     c.fillStyle = ink;
     c.textAlign = 'center';
@@ -365,8 +377,8 @@ export class Plot {
     // Grid + ticks: Y axes (grid only for the first axis)
     this.cfg.y.forEach((ax, idx) => {
       const ys = this.ys.get(ax.id)!;
-      const pre = prefixFor(Math.max(Math.abs(ys.lo), Math.abs(ys.hi)));
-      const ticks = this.ticks(ys, small ? 5 : 7, pre[0]);
+      const pre = axisPrefix(ax, Math.max(Math.abs(ys.lo), Math.abs(ys.hi)));
+      const ticks = this.ticks(ys, small ? 5 : 7, pre[0], false, axisPrefix(ax, 1e6)[1] === '');
       const right = ax.side === 'right';
       c.textAlign = right ? 'left' : 'right';
       c.textBaseline = 'middle';
@@ -578,7 +590,7 @@ export class Plot {
     this.updateReadout();
   }
 
-  private ticks(s: Scale, target: number, scale: number, integer = false): { v: number; label: string }[] {
+  private ticks(s: Scale, target: number, scale: number, integer = false, plain = false): { v: number; label: string }[] {
     const out: { v: number; label: string }[] = [];
     if (s.log) {
       const a = Math.floor(Math.log10(s.lo));
@@ -588,7 +600,7 @@ export class Plot {
         for (const m of decades > 6 ? [1] : [1, 2, 5]) {
           const v = m * 10 ** e;
           if (v < s.lo * 0.999 || v > s.hi * 1.001) continue;
-          const [ps, pn] = prefixFor(v);
+          const [ps, pn] = plain ? [1, ''] : prefixFor(v);
           out.push({ v, label: m === 1 || decades <= 2 ? `${Number((v / ps).toPrecision(3))}${pn}` : '' });
         }
       }
@@ -771,7 +783,7 @@ export class Plot {
       return;
     }
     const xv = fromPx(xs, this.cursorPx);
-    const [xsScale, xsPre] = prefixFor(Math.max(Math.abs(xs.lo), Math.abs(xs.hi)));
+    const [xsScale, xsPre] = axisPrefix(this.cfg.x, Math.max(Math.abs(xs.lo), Math.abs(xs.hi)));
     const rows: string[] = [`<b>${(xv / xsScale).toPrecision(4)} ${xsPre}${this.cfg.x.unit}</b>`];
     for (const s of this.visibleSeries()) {
       if (s.noReadout) continue;
@@ -779,7 +791,7 @@ export class Plot {
       const j = i > 0 && Math.abs(s.x[i - 1] - xv) < Math.abs(s.x[i] - xv) ? i - 1 : i;
       const ax = this.cfg.y.find((a) => a.id === (s.axis ?? this.cfg.y[0].id))!;
       const v = s.y[j];
-      const [ps, pn] = prefixFor(Math.abs(v));
+      const [ps, pn] = axisPrefix(ax, Math.abs(v));
       rows.push(`<span style="color:${themed(s.color)}">●</span> ${s.label}: ${(v / ps).toPrecision(4)} ${pn}${ax.unit}`);
     }
     this.readout.innerHTML = rows.join('<br>');

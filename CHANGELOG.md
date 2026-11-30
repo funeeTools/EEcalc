@@ -12,6 +12,45 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 Versions below 1.0.0 are pre-release. The site is published at https://funeetools.github.io/EEcalc/.
 
+## [0.7.0] - 2026-11-30
+
+### Added
+- **37 new calculators**, each built, independently reviewed against a second implementation and
+  primary sources, fixed and re-checked (0.1.x, with NOTES.md):
+  - Unit Conversions (now complete): resistance, capacitance, inductance, current, voltage, time,
+    length, energy, torque, magnetic flux / flux density / field strength, illuminance, data rate
+    (on a shared converter kit with exact NIST SP 811 factors), temperature and temperature
+    differences, capacitor codes, rectangular ↔ polar. Frequency ↔ Wavelength, dBm ↔ Watts and
+    AWG Wire open the existing wavelength, dB converter and wire gauge pages.
+  - Thermal (now complete): junction temperature (θJA, heatsink stack, ΨJT/ΨJB), thermal resistance
+    network (series/parallel paths, conduction, convection, spreading). PCB Trace Temp and Thermal
+    Via Array open the existing PCB pages.
+  - Motor Control (now complete): stepper (pull-out torque checked against maker curves), servo,
+    encoder, BLDC motor, BLDC winding, BLDC thermal, induction motor slip, VFD speed, Steinmetz
+    connection, rotary phase converter, gear ratio, PID tuning, H-bridge selection, motor driver
+    power, battery runtime (motor), motor efficiency (IE classes), heat dissipation, winding
+    resistance, starting torque, inrush current. Torque Unit Converter opens Torque Units.
+
+## [0.6.0] - 2026-11-30
+
+### Added
+- **30 new calculators**, each built, independently reviewed against a second implementation and
+  primary sources, fixed and re-checked (0.1.x, with NOTES.md):
+  - Communications (now complete): UART baud rate (16550, STM32, AVR generators), SPI timing, CAN /
+    CAN FD bit timing, I²S timing, LIN bus timing, Modbus frame timing (with CRC-16/LRC), USB 2.0 and
+    Type-C termination, RS-485 termination and fail-safe bias, Ethernet cable (insertion loss, PoE).
+  - Sensor Interface (now complete): RTD temperature (IEC 60751), thermocouple voltage (NIST ITS-90,
+    eight types), 4–20 mA transmitter (NAMUR NE 43), Wheatstone bridge, strain-gauge bridge, load-cell
+    amplifier (OIML R 76), pressure bridge output, Hall effect sensor, capacitive proximity,
+    accelerometer sensitivity, photodiode transimpedance amplifier, optical sensor range, sensor
+    accuracy budget (GUM). The roadmap's PT100 Resistance entry opens RTD Temperature.
+  - Antenna Design (now complete): patch, monopole, loop, Yagi (NBS TN 688), helical, parabolic dish,
+    antenna beamwidth, antenna downtilt (3GPP vertical pattern).
+
+### Changed
+- Graph axes keep SI prefixes off units that can't take one (°C, °, %, dB…, ppm, K), so a
+  thermocouple axis reads "1200 °C", not "1.2 k°C"; an axis can opt out with `prefix: false`.
+
 ## [0.5.0] - 2026-11-29
 
 ### Added

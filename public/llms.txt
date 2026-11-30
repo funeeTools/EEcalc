@@ -21,9 +21,17 @@
 
 ## Ready calculators
 
+- antenna/antenna-beamwidth — Beamwidth ↔ gain (Kraus, Tai & Pereira, ITU-R F.1336), aperture size for a taper, beam footprint and linear-array beamwidth with grating lobes.
+- antenna/antenna-downtilt — Downtilt to aim the beam peak or upper −3 dB edge at a distance, footprint radii over a curved earth, and the 3GPP vertical pattern vs distance.
 - antenna/dipole-antenna — Half-wave dipole resonant length (thickness-dependent), feed impedance, directivity, pattern and SWR bandwidth.
 - antenna/eirp-calculator — EIRP and ERP from Tx power, feed loss and dBi/dBd gain; solve power, gain or attenuator; FCC 15.247 and ETSI EN 300 328 checks.
+- antenna/helical-antenna — Axial-mode helix: gain (Kraus, King & Wong, Emerson), beamwidth, impedance, axial ratio and the turns for a target gain.
 - antenna/horn-antenna — Pyramidal and sectoral horns (Balanis aperture model): gain, E/H beamwidths, optimum-gain design, length for a target gain.
+- antenna/loop-antenna — Small tuned magnetic loop: radiation and loss resistance, tuning capacitor, Q, bandwidth and capacitor voltage at your power.
+- antenna/monopole-antenna — Monopole over a ground plane: resonant height, base impedance, loading coil, and efficiency with coil and ground loss.
+- antenna/parabolic-dish-antenna — Prime-focus dish gain, beamwidth and sidelobes from the feed taper, spillover, Ruze surface loss, and diameter for a target gain or beamwidth.
+- antenna/patch-antenna — Rectangular microstrip patch: width and length for a frequency, edge resistance, inset, probe or λ/4 feed, bandwidth, efficiency and gain.
+- antenna/yagi-antenna — Yagi–Uda element lengths and spacings from the six NBS TN 688 designs, corrected for your element and boom diameter.
 - audio/audio-snr — SNR and dynamic range from EIN or noise density, IEC 61672 A/C-weighting and ADC bits; solve for level, noise or bits.
 - audio/power-amplifier-gain — Gain, sensitivity, supply rails and class-B dissipation for a rated power into a speaker, single-ended or BTL.
 - audio/rt60-reverberation — Octave-band reverberation time (Sabine, Eyring, Millington–Sette) with air absorption; sizes treatment for a target RT60.
@@ -66,9 +74,29 @@
 - general/voltage-regulator-dropout — Linear-regulator headroom: dropout vs load (R_DS(on), two data-sheet points or fixed), ripple valley or battery end-of-discharge, margin, power and efficiency.
 - general/wire-gauge — AWG ↔ mm² ↔ diameter, Cu/Al resistance at temperature, voltage drop and loss, smallest size for a drop limit, NEC 310.16 ampacity guide.
 - general/zener-diode — Shunt zener regulator: series R for an input and load range, worst-case zener/resistor power, line and load regulation (1N47xxA, BZX84C).
+- motor/battery-runtime-motor — Runtime of a battery-powered motor system: PWM-driven loads, duty, depth of discharge, Peukert and cutoff; size the pack.
 - motor/bldc-efficiency — BLDC/PMSM loss breakdown: copper, iron, friction, inverter; efficiency map slices, top speed on the DC bus.
+- motor/bldc-motor — BLDC operating point from Kv or Kt, resistance and supply: speed, current, efficiency, stall and peak efficiency; solve voltage or Kv.
+- motor/bldc-thermal — Winding temperature from data-sheet R_th1, R_th2, τ_w, τ_s: steady state, duty-cycle peak, continuous current and max ambient.
+- motor/bldc-winding — Tooth-coil winding design: slots/poles, winding factor, balance, cogging, turns or stack length for a target Kv, wire from slot fill.
 - motor/dc-motor-speed — PM brushed DC motor: speed, current, power and efficiency at a load; voltage for a target speed; Kt/Kv.
+- motor/encoder-resolution — Incremental (×1/×2/×4) or absolute encoder: counts, angular and linear resolution, output frequency limits, M/T speed measurement.
+- motor/gear-ratio — Simple and compound gear trains with idlers, ring gears and belts: ratio, speed, torque after losses, reflected inertia, optimum ratio.
+- motor/h-bridge-selection — Choose an H-bridge for a brushed DC motor: start-up current, voltage rating, losses and junction temperature against common drivers.
+- motor/induction-motor-slip — Synchronous speed, slip and rotor frequency; equivalent-circuit torque–speed curve, breakdown and starting torque, power flow.
+- motor/motor-driver-power — Power and junction temperature of a motor driver IC or discrete H-bridge: conduction, switching, dead-time and quiescent losses.
+- motor/motor-efficiency — Motor efficiency from electrical input and shaft output, loss breakdown, IEC 60034-30-1 IE1–IE4 class at 50/60 Hz and yearly energy cost per class.
+- motor/motor-heat-dissipation — Heat a motor dissipates, winding temperature through a thermal resistance, insulation-class rise check and cooling-air flow.
+- motor/motor-inrush-current — Motor switch-on current: AC locked-rotor current with the asymmetrical first peak and NEC 430.52 protection limits; DC start with a ramp.
+- motor/motor-starting-torque — Induction-motor starting compared: DOL, star–delta, autotransformer and soft starter torque and current, breakaway check, run-up time.
+- motor/motor-winding-resistance — Winding resistance from the wire or a line-to-line measurement, star/delta per phase, winding temperature by the resistance method, copper loss.
+- motor/pid-tuning — PID tuning for a first-order-plus-dead-time process: Ziegler–Nichols, Cohen–Coon, SIMC and AMIGO, with simulated step responses.
 - motor/pwm-duty-cycle-motor — PWM brushed DC motor: exact current ripple (CCM/DCM), speed or duty for a target speed, RMS, losses; low-side or H-bridge.
+- motor/rotary-phase-converter — Idler sizing for three-phase loads (manufacturer guideline) and the generated-leg voltages and balancing capacitor.
+- motor/servo-motor — RC servo pulse width ↔ angle, speed and torque ratings, load on the arm; industrial move sizing with RMS and peak torque.
+- motor/steinmetz-connection — Three-phase motor on single phase: run and start capacitor, unbalance, winding currents and derated output.
+- motor/stepper-motor — Stepper steps, microstep resolution and step rate, pull-out torque vs speed from R, L and supply, and ramp time with a safety factor.
+- motor/vfd-motor-speed — V/f drive: motor and output speed with slip, voltage with boost, available torque and field weakening, frequency for a target speed.
 - pcb/aperture-diagonal — Rectangular pin, tab or cutout through round tools: diagonal, smallest covering hole (IPC-7251 lead clearance), routed opening and corner reliefs; solve L or W for a drill.
 - pcb/asymmetric-stripline — Offset stripline between two planes at unequal distances, with the dual-stripline second layer; solve W, H₁, H₂ or εr.
 - pcb/bga-breakout-width — Traces per channel between BGA lands or vias, the widest trace or largest land/via for N traces, dog-bone and via-in-pad checks, and a signal-layer estimate.
@@ -128,8 +156,17 @@
 - power/transformer-turns-ratio — Turns ratio, voltages, currents and reflected impedance; solve N₁, N₂, V₁ or V₂ or N₂ for an impedance match; regulation and losses from winding resistance and leakage; magnetising current and a 4.44·f·N·B·A core-flux check.
 - power/voltage-divider — Resistive divider: solve Vout, Vin, R₁ or R₂ with optional load, best E-series pair and worst-case tolerance.
 - power/voltage-drop — Cable voltage drop for DC, single-phase and three-phase runs: resistance at temperature (Cu/Al), reactance, power factor, parallel conductors and skin effect; IEC 60364 / NEC 3–5 % limits; solve maximum length, minimum size or maximum load.
+- protocol/can-bus-timing — CAN and CAN FD bit timing: prescaler and segments for a bit rate and sample point, round-trip delay and longest bus, ISO clock-tolerance conditions, TDC.
 - protocol/clock-jitter — RMS ↔ peak-to-peak jitter at a BER (dual-Dirac), jitter budget, eye margin and ADC SNR limit.
+- protocol/ethernet-cable — Twisted-pair Ethernet insertion loss, length and delay limits per PHY and category, and PoE Type 1–4 power at the device.
 - protocol/i2c-pullup — I²C pull-up range from UM10204 (Standard, Fast, Fast-mode Plus): recommended value, rise time, max bus capacitance.
+- protocol/i2s-timing — I²S, left/right-justified and TDM clocks: SCK, MCLK divider and sample-rate error, setup/hold margins with traces, NXP spec checks and the highest sample rate.
+- protocol/lin-bus-timing — LIN 2.2A / ISO 17987 frame and slot timing with the 1.4× maximum, clock-tolerance and break checks, bus capacitance and τ limits, PID and checksums.
+- protocol/modbus-frame-timing — Modbus RTU/ASCII character time, t1.5/t3.5, request and reply size per function code, polling cycle and throughput, and CRC-16/LRC of a typed frame.
+- protocol/rs485-termination — RS-485 termination, fail-safe bias resistors, unit loads and node count, AC termination, stub length and cable length vs data rate.
+- protocol/spi-timing — SPI loop timing: maximum SCLK or longest trace from master and slave delays, setup/hold margins for every CPOL/CPHA mode, daisy chains and throughput.
+- protocol/uart-baud-rate — Divisor, actual rate and error for 16550, STM32 and AVR baud generators, the receiver's sampling window and a both-ends clock budget.
+- protocol/usb-termination — USB 2.0 series resistors and pull-ups, idle levels and driver impedance windows; Type-C CC Rp/Rd values and detection windows.
 - rf/5g-nr-band-lookup — 3GPP NR bands (TS 38.101-1/-2 V20.1.0): band ↔ frequency, NR-ARFCN ↔ F_REF, GSCN ↔ SS block, per-band rasters, channel bandwidths and N_RB.
 - rf/5g-nr-link-budget — 5G NR cell-edge budget: N_RB noise, TR 38.901 UMa/UMi/RMa/InH path loss, shadow and interference margins → SINR, MAPL, peak and estimated throughput; solve cell radius.
 - rf/attenuator-designer — Matched Pi, T, bridged-T and minimum-loss pads with E-series parts, return loss and dissipation.
@@ -166,9 +203,22 @@
 - rf/waveguide-cutoff — Rectangular waveguide TE/TM cutoffs, λg, velocities, wave impedance, wall and dielectric loss; WR sizes; solve width or frequency.
 - rf/wavelength-frequency — f, period, λ and λ₀ in vacuum or a dielectric (εr, µr or velocity factor); λ/2, λ/4, wavenumber; electrical length and delay of a line, or the length for a phase.
 - rf/wilkinson-power-divider — Equal or unequal Wilkinson divider: arm impedances, isolation resistor (E-series), λ/4 output transformers, microstrip widths and lengths, exact S-parameters and bandwidth for a return-loss target.
+- sensor/4-20ma-transmitter — 4–20 mA loop design: process value ↔ current, loop voltage budget, minimum supply and longest cable, NAMUR NE 43 levels, ADC readout and 2-wire power.
+- sensor/accelerometer-sensitivity — MEMS, IEPE and charge accelerometers: output, ADC code, noise and resolution in a bandwidth, tilt angle and resolution, usable band below resonance.
+- sensor/capacitive-proximity — Electrode-to-target capacitance through cover and target layers, guard ring or edge fringing, slope with distance and the distance resolution of a readout.
 - sensor/current-shunt — Shunt sizing for an amp + ADC range: power/rating, ADC code ↔ current, error budget (RSS and worst case), E-series candidates.
+- sensor/hall-effect-sensor — Magnet on a Hall sensor: axial field of a cylinder or block magnet, linear IC, Hall plate or switch output, and the air gap for a target field or output.
+- sensor/load-cell-amplifier — Load cell → in-amp → ADC: gain to fill the ADC, counts per kg, noise-free resolution and OIML R 76 scale intervals.
 - sensor/lvdt-sensitivity — LVDT output, displacement or sensitivity from mV/V/mm, with demodulation, ADC code and resolution.
 - sensor/ntc-thermistor — NTC R↔T with β or Steinhart–Hart (given or fitted), divider/ADC readout, best series resistor, self-heating.
+- sensor/optical-sensor-range — Reflective LED–photodiode link budget: received signal, SNR, margin and maximum range on a diffuse target, with ambient light.
+- sensor/photodiode-transimpedance — Photodiode TIA: feedback resistor for the swing, feedback capacitor for a flat or 45° response, bandwidth, noise, NEP and SNR.
+- sensor/pressure-bridge-output — Piezoresistive pressure sensor: output vs pressure and temperature, voltage or current drive, error band and optional ADC.
+- sensor/rtd-temperature — Pt100/Pt1000 resistance ↔ temperature on the IEC 60751 curve, tolerance class, 2/3/4-wire lead error, self-heating and an error budget.
+- sensor/sensor-accuracy-budget — Error budget of a measurement chain: terms in % FS, % reading, ppm, LSB or absolute units; worst case, RSS and GUM expanded uncertainty.
+- sensor/strain-gauge-bridge — Quarter, half and full strain-gauge bridges: exact output, nonlinearity, lead-wire loss, and strain or gauge factor from a reading.
+- sensor/thermocouple-voltage — Types K, J, T, E, N, R, S, B: NIST ITS-90 voltage ↔ temperature with cold-junction compensation, Seebeck coefficient, IEC 60584-1 tolerance and amplifier gain.
+- sensor/wheatstone-bridge — Any four-arm bridge: output with voltage or current drive, balance or target-output solve, Thévenin resistance, loading, sensitivity and nonlinearity.
 - signal/adc-snr — ADC SNR budget: quantization, thermal noise, jitter, oversampling, SINAD/ENOB; solve bits, max jitter or f_in.
 - signal/am-modulation-index — AM modulation index from a scope envelope, amplitudes or powers; carrier and sideband power, efficiency, bandwidth, DSB-SC/SSB comparison and overmodulation splatter.
 - signal/ber-snr — Exact AWGN bit and symbol error rates for PSK, QAM, FSK, DBPSK and OOK; Eb/N0 ↔ Es/N0 ↔ SNR, the Eb/N0 for a target BER, and the Shannon limit.
@@ -185,7 +235,31 @@
 - signal/snr-calculator — SNR, Eb/N0, C/N0, Es/N0 from a signal and any number of uncorrelated noise sources (dBm, V, densities, NF); dominant source, Shannon limit; solve signal, noise or bandwidth.
 - thermal/heatsink-calculator — Junction–case–interface–heatsink thermal stack; solve for required θSA, max power or max ambient.
 - thermal/heatsink-selection — From required θSA to a heatsink: cooling class and volume (Lee 1995), plate-fin length/fin count, natural or forced air.
+- thermal/junction-temperature — Junction temperature from θJA, a heatsink stack or a measured ΨJT/ΨJB case temperature; max power, ambient, θSA and derating.
+- thermal/thermal-resistance-network — Series and parallel thermal paths from one heat source: node temperatures, heat share, conduction, convection and spreading.
 - unit-conversion/angle-units — Convert degrees, radians, gradians, turns, arcmin/arcsec, DMS and NATO mils; normalise; sin/cos/tan.
+- unit-conversion/capacitance-units — Capacitance across fF…F, legacy mfd/µµF markings and CGS units, with reactance at 1 kHz and 1 MHz.
+- unit-conversion/capacitor-code — Read or make capacitor codes (104, 229, 4R7, 4n7), tolerance letters and EIA dielectric codes such as X7R and C0G.
+- unit-conversion/current-units — Current across pA…kA, abampere (biot) and statampere, with the level in dBµA.
+- unit-conversion/data-rate-units — Data rate in bit/s and B/s with SI and IEC binary prefixes, and transfer time for a file size.
+- unit-conversion/energy-units — Energy in J, Wh/kWh, cal (thermochemical and IT), Btu, eV, erg and ft·lbf; battery mAh ↔ Wh at a voltage.
+- unit-conversion/illuminance-units — Illuminance in lux, footcandles and phots, and why lux is not W/m² (683 lm/W at 555 nm only).
+- unit-conversion/inductance-units — Inductance across pH…H and CGS abhenry/stathenry, with reactance at 1 kHz and 1 MHz.
+- unit-conversion/length-units — Length in m with SI prefixes, mil, inch, ft, yd, mi, nmi, µin, Å and PCB copper weight; light travel time.
+- unit-conversion/magnetic-flux-units — Magnetic flux (Wb, Mx), flux density (T, G, γ) and field strength (A/m, Oe) as separate quantities, with B = µ₀H.
+- unit-conversion/rectangular-polar — Complex a + jb ↔ |z|∠θ with conjugate and reciprocal; impedance extras: admittance, Q and the equivalent L or C.
+- unit-conversion/resistance-units — Resistance across µΩ…GΩ and CGS abohm/statohm, with conductance G = 1/R in S and mho.
+- unit-conversion/temperature-converter — Temperatures and temperature differences between K, °C, °F and °R, with kT/q and the kT noise floor.
+- unit-conversion/time-units — Time from ps to Julian years, with frequency ↔ period and angular frequency.
+- unit-conversion/torque-units — Torque in N·m, mN·m, oz·in, lb·in, lb·ft, kg·cm, gf·cm and dyn·cm; shaft power and force at a radius.
+- unit-conversion/voltage-units — Voltage across nV…MV, abvolt and statvolt, with dBV, dBµV and dBu levels.
 - emc/decoupling-capacitor-emc — opens pcb/decoupling-capacitor
 - emc/pcb-crosstalk-emc — opens pcb/pcb-crosstalk
+- motor/torque-unit-converter — opens unit-conversion/torque-units
 - power/linear-regulator-dropout — opens general/voltage-regulator-dropout
+- sensor/pt100-resistance — opens sensor/rtd-temperature
+- thermal/pcb-trace-temp — opens pcb/trace-width-current
+- thermal/thermal-via-array — opens pcb/via-thermal-resistance
+- unit-conversion/awg-wire — opens general/wire-gauge
+- unit-conversion/dbm-watts — opens rf/db-converter
+- unit-conversion/frequency-wavelength — opens rf/wavelength-frequency
