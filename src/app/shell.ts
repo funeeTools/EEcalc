@@ -26,6 +26,7 @@ import { APP_VERSION } from './version';
 import { setWorkbook, touchRecent, workbook } from './workbook';
 import { WorkbookMenu, type WorkbookHost } from './workbook-menu';
 import { keyTarget } from './keynav';
+import { Finder } from './finder';
 import { addTab, closeTab, groupStarts, loadTabs, pruneTabStores, renameTab, retarget, saveTabs, tabLabels, tabStore, type Tab, type TabSet } from './tabs';
 
 const LAST_CALC_KEY = 'eecalc:lastCalcByCategory';
@@ -594,76 +595,5 @@ function revealInStrip(strip: HTMLElement, el: HTMLElement): void {
   const left = el.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft;
   if (left < strip.scrollLeft || left + el.offsetWidth > strip.scrollLeft + strip.clientWidth) {
     strip.scrollLeft = left - (strip.clientWidth - el.offsetWidth) / 2;
-  }
-}
-
-/** Searchable overlay of every calculator (doubles as the phone menu). */
-class Finder {
-  readonly el: HTMLElement;
-  private input: HTMLInputElement;
-  private list: HTMLElement;
-  private readyOnly: HTMLInputElement;
-
-  constructor(private onPick: (id: string) => void) {
-    this.input = h('input', { class: 'finder-input', type: 'search', placeholder: 'Search 250+ calculators…', autocomplete: 'off', oninput: () => this.render() });
-    this.readyOnly = h('input', { type: 'checkbox', onchange: () => this.render() });
-    this.list = h('div', { class: 'finder-list' });
-    const panel = h(
-      'div',
-      { class: 'finder-panel', role: 'dialog', 'aria-label': 'Find calculator' },
-      h('div', { class: 'finder-top' }, this.input, h('label', { class: 'finder-ready' }, this.readyOnly, 'Ready only'), h('button', { class: 'finder-close', type: 'button', onclick: () => this.close(), 'aria-label': 'Close' }, '✕')),
-      this.list,
-    );
-    this.el = h('div', { class: 'finder', hidden: true, onclick: (e: MouseEvent) => e.target === this.el && this.close() }, panel);
-    this.input.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') this.close();
-      if (e.key === 'Enter') (this.list.querySelector('a') as HTMLAnchorElement | null)?.click();
-    });
-  }
-
-  open(): void {
-    this.el.hidden = false;
-    this.input.value = '';
-    this.render();
-    setTimeout(() => this.input.focus(), 10);
-  }
-
-  close(): void {
-    this.el.hidden = true;
-  }
-
-  private render(): void {
-    const words = this.input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    clear(this.list);
-    const match = (c: CalcEntry, cat: Category) => {
-      if (this.readyOnly.checked && !c.load) return false;
-      const hay = `${c.title} ${c.tab ?? ''} ${c.blurb} ${cat.title} ${c.slug}`.toLowerCase();
-      return words.every((w) => hay.includes(w));
-    };
-    for (const cat of CATEGORIES) {
-      const items = cat.calcs.filter((c) => match(c, cat));
-      if (!items.length) continue;
-      this.list.appendChild(h('div', { class: 'finder-cat' }, `${cat.icon}  ${cat.title}`));
-      for (const c of items) {
-        this.list.appendChild(
-          h(
-            'a',
-            {
-              class: `finder-item${c.load ? '' : ' planned'}`,
-              href: `#/${c.id}`,
-              onclick: (e: MouseEvent) => {
-                e.preventDefault();
-                this.close();
-                this.onPick(c.id);
-              },
-            },
-            h('span', { class: 'finder-title' }, c.title),
-            h('span', { class: 'finder-blurb' }, c.blurb || c.id),
-            c.load ? h('span', { class: 'pill pill-ready' }, 'ready') : h('span', { class: 'pill pill-planned' }, 'planned'),
-          ),
-        );
-      }
-    }
-    if (!this.list.childElementCount) this.list.appendChild(h('div', { class: 'finder-empty' }, 'No match.'));
   }
 }

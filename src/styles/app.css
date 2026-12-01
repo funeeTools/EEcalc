@@ -704,15 +704,20 @@ a.vp-row:hover { background: var(--panel-2); color: var(--accent); }
 .finder-panel { width: min(640px, 94vw); max-height: 78vh; background: var(--panel); border-radius: 12px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3); display: flex; flex-direction: column; overflow: hidden; }
 .finder-top { display: flex; gap: 8px; padding: 10px; border-bottom: 1px solid var(--border); }
 .finder-input { flex: 1; height: 38px; border: 1px solid var(--border-strong); border-radius: 8px; padding: 0 12px; font-size: 16px; background: var(--field-bg); }
-.finder-ready { display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--ink-2); white-space: nowrap; }
 .finder-close { border: none; background: none; font-size: 18px; cursor: pointer; width: 38px; color: var(--ink-2); }
-.finder-list { overflow-y: auto; padding: 4px 6px 12px; }
+.finder-list { overflow-y: scroll; padding: 4px 6px 12px; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+.finder-list::-webkit-scrollbar { width: 8px; }
+.finder-list::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 4px; }
+.finder-count { font-size: 12px; color: var(--muted); padding: 8px 10px 4px; }
 .finder-cat { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--accent); padding: 12px 8px 4px; }
-.finder-item { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; padding: 7px 10px; border-radius: 7px; text-decoration: none; color: var(--ink); }
-.finder-item:hover { background: var(--panel-2); }
-.finder-title { font-weight: 600; }
-.finder-blurb { grid-column: 1; font-size: 12.5px; color: var(--ink-2); }
-.finder-item .pill { grid-column: 2; grid-row: 1 / 3; align-self: center; }
+.finder-item { display: grid; grid-template-columns: 22px 1fr auto; gap: 0 8px; padding: 7px 10px; border-radius: 7px; text-decoration: none; color: var(--ink); }
+.finder-item.sel { background: var(--panel-2); box-shadow: inset 3px 0 0 var(--accent); }
+.finder-caticon { grid-column: 1; grid-row: 1 / 3; align-self: start; padding-top: 1px; color: var(--accent); text-align: center; }
+.finder-title { grid-column: 2; font-weight: 600; }
+.finder-title mark { background: var(--accent-soft); color: inherit; border-radius: 3px; padding: 0 1px; }
+.finder-blurb { grid-column: 2; font-size: 12.5px; color: var(--ink-2); }
+.finder-catname { grid-column: 3; grid-row: 1; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.finder-item .pill { grid-column: 3; grid-row: 2; align-self: center; }
 .finder-item.planned .finder-title { color: var(--ink-2); }
 .finder-empty { padding: 20px; color: var(--muted); text-align: center; }
 

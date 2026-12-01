@@ -49,7 +49,7 @@ src/calculators/<name>/
 ```
 
 Register it in `READY` in `src/app/registry.ts`, using the id `<category>/<slug>` from the roadmap (`src/app/roadmap.ts`), a one-line
-`blurb` and a lazy `load`. Put its tests in `tests/calc-<dir>.test.ts`. At minimum, check one
+`blurb` and a lazy `load`. Give it a search entry in `src/app/search-data.ts` (§13c). Put its tests in `tests/calc-<dir>.test.ts`. At minimum, check one
 published worked example, one round trip of solve → forward per solve option, and that every
 example computes.
 
@@ -697,3 +697,56 @@ reading the old one in `def.load`**, or saved calculations of that calculator st
 The file formats (`eecalc-workbook`, `eecalc-calculation`) carry `formatVersion`; bump it and migrate
 in `parseFile` if their shape changes.
 
+## 13c. Search (Find)
+
+Find (`src/app/finder.ts`, Ctrl+K) ranks every calculator with `src/app/search.ts`. It is built to
+list many calculators for almost any query, the likely ones first, rather than a few exact hits.
+
+**What is searched, and what sets it up:**
+
+| Source | Weight | Set up by |
+|---|---|---|
+| Title, tab label | highest | automatic (registry) |
+| Strong keywords | almost the title | **you**, in `src/app/search-data.ts` |
+| Weak keywords, category name | middle | **you** / automatic |
+| Blurb | low | automatic (registry) |
+| Words on the calculator's own page: input, option, section, result, graph, table and example labels | lowest | automatic, generated into `src/app/search-terms.ts` |
+| Titles of roadmap link entries that open it ("PT100 Resistance" → RTD Temperature) | strong | automatic |
+
+On top of that every query word also matches its word family (resistor/resistance), the start of a
+word (resi…), a part of a longer word (guide → waveguide, 4+ letters), neighbouring query words run
+together (wave guide → waveguide), small typos (5+ letters) and its synonyms (`SYNONYMS` in search.ts:
+gap = spacing = clearance, cap = capacitor, heat = thermal …). A narrow query is followed by the rest of
+its best matches' categories.
+
+**When you add a calculator:**
+
+1. Give it an entry in `src/app/search-data.ts` (a test fails until it exists):
+
+   ```ts
+   'power/voltage-divider': [5, 'resistor divider, potential divider, resistive divider, resistor', 'feedback divider, level shift, adc input scaling'],
+   ```
+
+   - **Popularity 1–5**, how often a working engineer needs it, not how famous the topic is:
+     5 everyday staple (voltage divider, trace width, buck converter) · 4 common · 3 regular ·
+     2 niche, or too simple to need often (Ohm's law, unit converters) · 1 very niche (5G NR band lookup).
+     It only breaks near-ties: a calculator whose words fit the query clearly still comes first, however
+     niche. When unsure, use 3.
+   - **Strong keywords**: other names for it, what people type when they mean exactly this calculator
+     ("resistor divider"), abbreviations ("vswr", "ldo", "i2c"), part numbers it is built around ("lm317",
+     "ne555"), and a broad word whose usual answer this calculator is (Voltage Divider has "resistor",
+     RC Time Constant has "capacitor").
+   - **Weak keywords**: what it is used for and what it computes, in the plain words people search with
+     ("how long will battery last", "12v to 5v", "do i need a heatsink"), related terms, standards.
+     Aim for 10–20; more is fine.
+   - Don't repeat the title or blurb. A keyword says "someone who types this wants this page".
+2. Run `npm run gen:search` to regenerate `src/app/search-terms.ts` from the pages
+   (`tests/search-terms.test.ts` fails while it is stale). Do it again whenever you change a
+   calculator's labels.
+3. Add a line or two to `FIRST` or `TOP` in `tests/search.test.ts`: the query someone would type for the
+   new calculator and where it must rank.
+
+A word that means the same everywhere (a new abbreviation, a British spelling) belongs in `SYNONYMS` in
+`search.ts`, not in every entry. When a search gives a poor result, add the query and the expected answer
+to `tests/search.test.ts` first, then fix it broadly (keywords, synonyms, rarely the weights) until the
+whole file passes.

@@ -12,6 +12,37 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 Versions below 1.0.0 are pre-release. The site is published at https://funeetools.github.io/EEcalc/.
 
+## [0.10.0] - 2026-12-01
+
+### Added
+- **Smarter search.** Find now ranks calculators instead of filtering them in menu order
+  (`src/app/search.ts`), and lists many for almost any query, the likely ones first. A query word
+  matches its word family (resistor, resistance), the start of a word (resi…), part of a longer word
+  (guide → waveguide), the next query word run together with it (wave guide → waveguide), small typos
+  (resitor, capcitor) and words that mean the same in electronics (gap, spacing, clearance; cap,
+  capacitor; heat, thermal). Symbols work too (Ω, Z₀, I²C, Ohm's).
+- What is searched, strongest first: the title and tab label; hand-written keywords for every
+  calculator (`src/app/search-data.ts`); the category name, so "pcb" lists every PCB calculator; the
+  blurb; and the words on each calculator's own page (input, option, result, graph, table and example
+  labels), generated into `src/app/search-terms.ts` by `npm run gen:search` and loaded when Find
+  first opens.
+- Each calculator has a popularity score, so "resistor" brings Series/Parallel Resistor, Voltage Divider
+  and LED Resistor to the top, while a precise word such as "wilkinson" or "backdrill" still goes straight
+  to its niche calculator. Calculators you used recently move up a little. A narrow query is followed by
+  the rest of its best matches' categories.
+- Find shows one ranked list with its length, each result's category icon and name, the matched words
+  highlighted in titles, and an always-visible scroll bar; ↑/↓ move and Enter opens the selected one.
+  With an empty box it shows your recent calculators, the most popular ones, then every category.
+- `tests/search.test.ts`: about 100 real queries and where their answer must rank, plus checks that every
+  calculator has a search entry and every category name lists its whole category;
+  `tests/search-terms.test.ts` checks the generated page words are current. Style guide §13c says how
+  to set up search for a new calculator.
+
+### Changed
+- Find lists each calculator once: roadmap entries that only open another calculator no longer appear
+  as separate results (their titles now find the calculator they open). The "Ready only" switch and
+  the "ready" badges are gone, since every listed calculator is built.
+
 ## [0.9.0] - 2026-12-01
 
 ### Added
