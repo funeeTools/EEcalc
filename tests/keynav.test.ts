@@ -29,8 +29,9 @@ describe('Ctrl+arrow stepping through the calculators', () => {
     const links = CATEGORIES.flatMap((c) => c.calcs.filter((x) => x.aliasOf).map((x) => x.id));
     for (const id of all) expect(links).not.toContain(stepCalc(id, 1));
     expect(stepCalc(`${all[3]}@old`, 1)).toBe(all[4]);
-    const cat = CATEGORIES.find((c) => c.calcs.some((x) => !x.load) && ready(c.id).length)!;
-    const planned = cat.calcs.find((x) => !x.load)!.id;
+    // A planned page (or, once every page is built, an unknown one) steps by its category.
+    const cat = CATEGORIES.find((c) => c.calcs.some((x) => !x.load) && ready(c.id).length) ?? CATEGORIES.find((c) => ready(c.id).length)!;
+    const planned = cat.calcs.find((x) => !x.load)?.id ?? `${cat.id}/not-yet-built`;
     const i = cats.indexOf(cat.id);
     expect(stepCalc(planned, -1)).toBe(last(ready(cat.id)));
     expect(stepCalc(planned, 1)).toBe(ready(cats[(i + 1) % cats.length])[0]);

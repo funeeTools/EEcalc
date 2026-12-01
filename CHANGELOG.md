@@ -12,6 +12,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 Versions below 1.0.0 are pre-release. The site is published at https://funeetools.github.io/EEcalc/.
 
+## [0.8.0] - 2026-12-01
+
+### Added
+- **12 new calculators**, each built, independently reviewed against a second implementation and
+  primary sources, fixed and re-checked (0.1.x, with NOTES.md). Every roadmap page is now built.
+  - IoT & LPWAN (now complete): LoRa link budget (SX1276 time on air, EU868 sub-bands), Bluetooth LE
+    link budget (1M/2M/Coded PHYs, ITU-R P.1238 indoor path loss).
+  - Audio Electronics (now complete): headphone power, speaker sensitivity, amplifier clipping,
+    class-D efficiency, room modes, audio delay time, subwoofer box (sealed and vented alignments),
+    audio transformer (incl. 70/100 V lines), cable capacitance roll-off, equalizer Q factor.
+    Op-Amp Slew Rate, Audio ADC SNR, Audio Power Amplifier and Tweeter Capacitor open the existing
+    op-amp bandwidth, audio SNR, power amplifier gain and speaker crossover pages.
+
+### Fixed
+- SI formatting moves to the next prefix only when the value rounds to 1000 at the digits shown
+  (999.7 Ω at 4 digits no longer reads "0.9997 kΩ").
+
 ## [0.7.0] - 2026-11-30
 
 ### Added

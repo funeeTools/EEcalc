@@ -47,8 +47,10 @@ export function si(value: number, unit = '', digits = 3): string {
   if (value === 0) return `0 ${unit}`.trim();
   const av = Math.abs(value);
   const sign = value < 0 ? '−' : '';
+  // Move up a prefix only when the value would round to 1000 at these digits (999.7 at 4 digits stays "999.7").
+  const up = 1 - 0.5 * 10 ** -digits;
   for (const [scale, prefix] of PREFIXES) {
-    if (av >= scale * 0.9995) {
+    if (av >= scale * up) {
       return `${sign}${trimZeros((av / scale).toPrecision(digits))} ${prefix}${unit}`.trim();
     }
   }

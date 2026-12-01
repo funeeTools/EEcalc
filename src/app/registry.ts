@@ -1023,6 +1023,54 @@ const READY: Record<string, Ready> = {
     blurb: 'Idler sizing for three-phase loads (manufacturer guideline) and the generated-leg voltages and balancing capacitor.',
     load: () => import('@/calculators/rotary-phase-converter'),
   },
+  'iot/lora-link-budget': {
+    blurb: 'LoRa SF/BW/CR → bit rate, time on air and sensitivity; link budget with fade margin, maximum range or the SF needed, and the EU868 duty cycle.',
+    load: () => import('@/calculators/lora-link-budget'),
+  },
+  'iot/ble-link-budget': {
+    blurb: 'Bluetooth LE link budget for LE 1M, 2M and Coded S=2/S=8: spec or chip sensitivity, indoor path loss, air time; range for a fade margin or Tx power for a range.',
+    load: () => import('@/calculators/ble-link-budget'),
+  },
+  'audio/headphone-power': {
+    blurb: 'Headphone drive from dB SPL/mW or dB SPL/V: voltage, current and power for a listening level with peaks, output-impedance loss, and the loudest clean level an amp allows.',
+    load: () => import('@/calculators/headphone-power'),
+  },
+  'audio/speaker-sensitivity': {
+    blurb: 'SPL at a listening distance from 1 W or 2.83 V sensitivity; power or distance for a target level, several speakers, and the amplifier rating for programme peaks.',
+    load: () => import('@/calculators/speaker-sensitivity'),
+  },
+  'audio/amplifier-clipping': {
+    blurb: 'Where an amplifier clips: rails, dropout (SE/BTL) and current limit → clip level and max power; headroom of a signal, the rail, input or gain for a target; THD of the clipped sine.',
+    load: () => import('@/calculators/amplifier-clipping'),
+  },
+  'audio/class-d-efficiency': {
+    blurb: 'Class-D loss budget (R_DS(on), switching, gate charge, inductor DCR, idle) → efficiency and heat vs output, largest R_DS(on) for a target, and class AB on the same supply.',
+    load: () => import('@/calculators/class-d-efficiency'),
+  },
+  'audio/room-modes': {
+    blurb: 'Rectangular room modes by type (axial, tangential, oblique), Bonello and ITU-R BS.1116 checks, Schroeder frequency and mode bandwidth.',
+    load: () => import('@/calculators/room-modes'),
+  },
+  'audio/audio-delay-time': {
+    blurb: 'Loudspeaker alignment delay from path lengths and air temperature with a precedence (Haas) offset, in samples and phase; tempo-synced note delays.',
+    load: () => import('@/calculators/audio-delay-time'),
+  },
+  'audio/subwoofer-box': {
+    blurb: 'Sealed and vented (QB3/B4/C4 with box losses) subwoofer boxes from Thiele–Small parameters: volume, tuning, f3, port length and velocity, Xmax-limited output.',
+    load: () => import('@/calculators/subwoofer-box'),
+  },
+  'audio/audio-transformer': {
+    blurb: 'Audio and 70/100 V speaker-line transformers: turns ratio ↔ impedances, level, insertion loss and the −3 dB band from L_p, leakage and capacitance.',
+    load: () => import('@/calculators/audio-transformer'),
+  },
+  'audio/cable-capacitance-rolloff': {
+    blurb: 'Treble loss of a cable against its source (line or guitar pickup) and load: −3 dB point, pickup resonance, and the longest cable for a bandwidth.',
+    load: () => import('@/calculators/cable-capacitance-rolloff'),
+  },
+  'audio/equalizer-q-factor': {
+    blurb: 'EQ band width: Q ↔ octaves ↔ Hz, band edges, RBJ-cookbook bell (analog or biquad with coefficients) and ISO 266 graphic-EQ bands.',
+    load: () => import('@/calculators/equalizer-q-factor'),
+  },
 };
 
 /**
@@ -1040,6 +1088,10 @@ const ALIASES: Record<string, string> = {
   'thermal/pcb-trace-temp': 'pcb/trace-width-current',
   'thermal/thermal-via-array': 'pcb/via-thermal-resistance',
   'motor/torque-unit-converter': 'unit-conversion/torque-units',
+  'audio/op-amp-slew-rate': 'general/opamp-bandwidth',
+  'audio/audio-adc-snr': 'audio/audio-snr',
+  'audio/audio-power-amplifier': 'audio/power-amplifier-gain',
+  'audio/tweeter-capacitor': 'audio/speaker-crossover',
 };
 
 /** Every calculator that is not the default version, keyed by its "<category>/<slug>@<key>" id */

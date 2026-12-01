@@ -32,10 +32,20 @@
 - antenna/parabolic-dish-antenna — Prime-focus dish gain, beamwidth and sidelobes from the feed taper, spillover, Ruze surface loss, and diameter for a target gain or beamwidth.
 - antenna/patch-antenna — Rectangular microstrip patch: width and length for a frequency, edge resistance, inset, probe or λ/4 feed, bandwidth, efficiency and gain.
 - antenna/yagi-antenna — Yagi–Uda element lengths and spacings from the six NBS TN 688 designs, corrected for your element and boom diameter.
+- audio/amplifier-clipping — Where an amplifier clips: rails, dropout (SE/BTL) and current limit → clip level and max power; headroom of a signal, the rail, input or gain for a target; THD of the clipped sine.
+- audio/audio-delay-time — Loudspeaker alignment delay from path lengths and air temperature with a precedence (Haas) offset, in samples and phase; tempo-synced note delays.
 - audio/audio-snr — SNR and dynamic range from EIN or noise density, IEC 61672 A/C-weighting and ADC bits; solve for level, noise or bits.
+- audio/audio-transformer — Audio and 70/100 V speaker-line transformers: turns ratio ↔ impedances, level, insertion loss and the −3 dB band from L_p, leakage and capacitance.
+- audio/cable-capacitance-rolloff — Treble loss of a cable against its source (line or guitar pickup) and load: −3 dB point, pickup resonance, and the longest cable for a bandwidth.
+- audio/class-d-efficiency — Class-D loss budget (R_DS(on), switching, gate charge, inductor DCR, idle) → efficiency and heat vs output, largest R_DS(on) for a target, and class AB on the same supply.
+- audio/equalizer-q-factor — EQ band width: Q ↔ octaves ↔ Hz, band edges, RBJ-cookbook bell (analog or biquad with coefficients) and ISO 266 graphic-EQ bands.
+- audio/headphone-power — Headphone drive from dB SPL/mW or dB SPL/V: voltage, current and power for a listening level with peaks, output-impedance loss, and the loudest clean level an amp allows.
 - audio/power-amplifier-gain — Gain, sensitivity, supply rails and class-B dissipation for a rated power into a speaker, single-ended or BTL.
+- audio/room-modes — Rectangular room modes by type (axial, tangential, oblique), Bonello and ITU-R BS.1116 checks, Schroeder frequency and mode bandwidth.
 - audio/rt60-reverberation — Octave-band reverberation time (Sabine, Eyring, Millington–Sette) with air absorption; sizes treatment for a target RT60.
 - audio/speaker-crossover — Two-way passive crossover L/C values (1st–4th order Butterworth / Linkwitz–Riley), polarity and summed response.
+- audio/speaker-sensitivity — SPL at a listening distance from 1 W or 2.83 V sensitivity; power or distance for a target level, several speakers, and the amplifier rating for programme peaks.
+- audio/subwoofer-box — Sealed and vented (QB3/B4/C4 with box losses) subwoofer boxes from Thiele–Small parameters: volume, tuning, f3, port length and velocity, Xmax-limited output.
 - emc/cable-shield-effectiveness — Transfer impedance of braid (Vance), foil or tube shields, coupled noise voltage from shield current and the pigtail penalty; solve cable length, pigtail length or current.
 - emc/chassis-resonance — Enclosure cavity modes (TE/TM, dielectric fill), mode table and count below f_max, slot resonance and λ/20 ground stitching; solve the largest box dimension.
 - emc/common-mode-choke — Common-mode choke: turns or core A_L for L, CM/DM impedance with self-resonance, CISPR 17 insertion loss, CM core flux.
@@ -74,6 +84,8 @@
 - general/voltage-regulator-dropout — Linear-regulator headroom: dropout vs load (R_DS(on), two data-sheet points or fixed), ripple valley or battery end-of-discharge, margin, power and efficiency.
 - general/wire-gauge — AWG ↔ mm² ↔ diameter, Cu/Al resistance at temperature, voltage drop and loss, smallest size for a drop limit, NEC 310.16 ampacity guide.
 - general/zener-diode — Shunt zener regulator: series R for an input and load range, worst-case zener/resistor power, line and load regulation (1N47xxA, BZX84C).
+- iot/ble-link-budget — Bluetooth LE link budget for LE 1M, 2M and Coded S=2/S=8: spec or chip sensitivity, indoor path loss, air time; range for a fade margin or Tx power for a range.
+- iot/lora-link-budget — LoRa SF/BW/CR → bit rate, time on air and sensitivity; link budget with fade margin, maximum range or the SF needed, and the EU868 duty cycle.
 - motor/battery-runtime-motor — Runtime of a battery-powered motor system: PWM-driven loads, duty, depth of discharge, Peukert and cutoff; size the pack.
 - motor/bldc-efficiency — BLDC/PMSM loss breakdown: copper, iron, friction, inverter; efficiency map slices, top speed on the DC bus.
 - motor/bldc-motor — BLDC operating point from Kv or Kt, resistance and supply: speed, current, efficiency, stall and peak efficiency; solve voltage or Kv.
@@ -253,6 +265,10 @@
 - unit-conversion/time-units — Time from ps to Julian years, with frequency ↔ period and angular frequency.
 - unit-conversion/torque-units — Torque in N·m, mN·m, oz·in, lb·in, lb·ft, kg·cm, gf·cm and dyn·cm; shaft power and force at a radius.
 - unit-conversion/voltage-units — Voltage across nV…MV, abvolt and statvolt, with dBV, dBµV and dBu levels.
+- audio/audio-adc-snr — opens audio/audio-snr
+- audio/audio-power-amplifier — opens audio/power-amplifier-gain
+- audio/op-amp-slew-rate — opens general/opamp-bandwidth
+- audio/tweeter-capacitor — opens audio/speaker-crossover
 - emc/decoupling-capacitor-emc — opens pcb/decoupling-capacitor
 - emc/pcb-crosstalk-emc — opens pcb/pcb-crosstalk
 - motor/torque-unit-converter — opens unit-conversion/torque-units
