@@ -12,6 +12,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 Versions below 1.0.0 are pre-release. The site is published at https://funeetools.github.io/EEcalc/.
 
+## [0.9.0] - 2026-12-01
+
+### Added
+- **Calculator tabs.** A row of open calculators sits under the category bar. Opening a calculator
+  from a category menu, Find or a link opens a fresh copy in a new tab, so one calculator can be open
+  several times with different inputs. Copies of one calculator sit together, and so do the
+  calculators of one category. The tab on screen shows rename (✎, or double-click / F2), copy (⧉,
+  same inputs) and close (✕) buttons; the others stay plain to cut clutter, and middle-click closes
+  any tab. Tabs, their names and their inputs are kept in this browser and come back on the next
+  visit (`src/app/tabs.ts`). Every tab shows its category's icon. A renamed tab's name also follows
+  the calculator's title on the page ("Differential Pair – Board A").
+- **Debug mode** (Settings → Debug, on by default for now).
+
+### Changed
+- Ctrl+←/→ and Ctrl+↑/↓ now switch the open tab to the previous/next calculator or category, and
+  only in debug mode.
+- The category menu hangs from the category row and lies over the tab row as well as the page.
+- The category of the page on screen is no longer underlined in the category bar.
+- A saved calculation from the workbook opens in a new tab. The AI API's `open(id)` shows a tab that
+  already holds that calculator, or opens one from its last-used inputs.
+- Each page can keep its inputs under its own storage key (`PageInfo.store`); every edit is still also
+  stored as the calculator's last-used inputs, which the AI API reads.
+
 ## [0.8.0] - 2026-12-01
 
 ### Added

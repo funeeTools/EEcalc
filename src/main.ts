@@ -43,6 +43,8 @@ const syncChrome = () => {
   document.documentElement.style.setProperty('--header-h', `${hh}px`);
   document.documentElement.style.setProperty('--chrome-h', `${hh}px`);
 };
-new ResizeObserver(syncChrome).observe(document.body);
+const chrome = new ResizeObserver(syncChrome);
+chrome.observe(document.body);
+chrome.observe(document.querySelector('.app-header')!);
 window.addEventListener('hashchange', () => requestAnimationFrame(syncChrome));
 syncChrome();

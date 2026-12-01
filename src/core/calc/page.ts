@@ -66,6 +66,12 @@ export interface PageInfo {
   versions?: VersionLink[];
   /** Save the open calculation (the title bar's Save button); `from` is the button, for the animation */
   onSave?: (from: HTMLElement) => void;
+  /** Storage prefix of this page's inputs and graph choice (an app tab); the calculator's own when absent */
+  store?: string;
+  /** Inputs to start from instead of the stored ones (switching back to a tab) */
+  state?: Record<string, any>;
+  /** The name the user gave this page's tab, shown after the title */
+  tabName?: string;
 }
 
 /** Floppy-disk save icon (draws in the button's text colour) */
@@ -253,6 +259,7 @@ export class CalcController {
   private resultsPane: HTMLElement;
   private tablesPane: HTMLElement;
   private notesPane: HTMLElement;
+  private titleEl = h('h1', { class: 'calc-title' });
   private cleanups: (() => void)[] = [];
   private persist: () => void;
   readonly schedule: () => void;
@@ -268,7 +275,7 @@ export class CalcController {
   ) {
     this.def = mod.def;
     this.slots = buildCalcPage(container);
-    this.state = loadSavedState(this.def, calcId);
+    this.state = info.state ? normalizeState(this.def, structuredClone(info.state)) : info.store ? normalizeState(this.def, settings().remember ? storage.get<unknown>(`${info.store}:state`, null) : null) : loadSavedState(this.def, calcId);
     if (initial && Object.keys(initial).length) {
       const errs = applyDefValues(this.def, this.state, initial);
       if (errs.length) console.warn('URL inputs ignored:', errs);
@@ -345,7 +352,10 @@ export class CalcController {
   }
 
   private save(): void {
-    if (settings().remember) storage.set(stateKeyFor(this.calcId), this.state);
+    if (!settings().remember) return;
+    // A tab's inputs go under its own key, and also become the calculator's last-used inputs (the API's saved state).
+    if (this.info.store) storage.set(`${this.info.store}:state`, this.state);
+    storage.set(stateKeyFor(this.calcId), this.state);
   }
 
   destroy(): void {
@@ -444,7 +454,7 @@ export class CalcController {
     if (!this.report?.graphs.some((g) => g.id === id)) return false;
     this.graphId = id;
     this.view = 'graph';
-    storage.set(`eecalc:${this.calcId}:graph`, id);
+    storage.set(`${this.info.store ?? `eecalc:${this.calcId}`}:graph`, id);
     this.renderGraph(this.report);
     return true;
   }
@@ -463,13 +473,22 @@ export class CalcController {
 
   // ───────────────────────────────── UI ─────────────────────────────────
 
+  /** Show the tab's own name after the title ("Differential Pair – Board A"); none clears it. */
+  setTabName(name?: string): void {
+    clear(this.titleEl);
+    this.titleEl.append(this.title);
+    if (name) this.titleEl.append(h('span', { class: 'calc-title-name' }, ` – ${name}`));
+    this.titleEl.title = name ? `${this.title} – ${name}` : this.title;
+  }
+
   /** Title bar: the calculator's name, its version label when it has others, and the version button. */
   private buildTitleBar(): void {
     const bar = this.slots.titleBar;
     const others = this.info.versions ?? [];
     const alt = this.info.isDefault === false;
     const v = this.def.version;
-    bar.append(h('h1', { class: 'calc-title', title: this.title }, this.title));
+    bar.append(this.titleEl);
+    this.setTabName(this.info.tabName);
     // Only a version other than the default is tagged; the version menu names the default.
     if (alt && this.info.versionLabel) bar.append(h('span', { class: 'version-tag alt', title: 'Not the default version of this calculator' }, this.info.versionLabel));
     const pop = h('div', { class: 'version-pop', role: 'menu', hidden: true });
@@ -607,7 +626,7 @@ export class CalcController {
     }
     bar.hidden = false;
     if (!graphs.some((g) => g.id === this.graphId)) {
-      const saved = storage.get<string>(`eecalc:${this.calcId}:graph`, '');
+      const saved = storage.get<string>(`${this.info.store ?? `eecalc:${this.calcId}`}:graph`, '');
       this.graphId = graphs.some((g) => g.id === saved) ? saved : graphs[0].id;
     }
     const g = graphs.find((x) => x.id === this.graphId)!;

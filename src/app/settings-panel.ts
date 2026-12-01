@@ -57,7 +57,7 @@ export class SettingsPanel {
       );
     const row = (label: string, help: string, control: HTMLElement) =>
       h('div', { class: 'set-row' }, h('div', { class: 'set-label' }, h('div', null, label), help ? h('div', { class: 'set-help' }, help) : null), control);
-    const check = (key: 'remember' | 'confirmReset' | 'history') =>
+    const check = (key: 'remember' | 'confirmReset' | 'history' | 'debug') =>
       h('input', { type: 'checkbox', class: 'set-check', checked: s[key], onchange: (e: Event) => updateSettings({ [key]: (e.target as HTMLInputElement).checked } as Partial<Settings>) });
 
     this.body.append(
@@ -124,6 +124,9 @@ export class SettingsPanel {
           'Clear saved inputs',
         ),
       ),
+
+      h('h3', { class: 'set-title' }, 'Debug'),
+      row('Debug mode', 'Tools for checking many pages quickly. Ctrl+← / Ctrl+→ switch the open tab to the previous / next calculator; Ctrl+↑ / Ctrl+↓ to the first calculator of the previous / next category.', check('debug')),
     );
   }
 }

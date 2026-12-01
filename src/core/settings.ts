@@ -23,6 +23,8 @@ export interface Settings {
   inputDigits: number;
   /** Keep the recent-calculators history in the workbook */
   history: boolean;
+  /** Debug tools: Ctrl+arrows step the open tab through every calculator */
+  debug: boolean;
 }
 
 export const UNIT_FAMILIES: { key: UnitFamily; label: string; help: string; options: string[] }[] = [
@@ -41,6 +43,7 @@ export const DEFAULT_SETTINGS: Settings = {
   confirmReset: true,
   inputDigits: 6,
   history: true,
+  debug: true,
 };
 
 function load(): Settings {
