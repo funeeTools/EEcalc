@@ -2,12 +2,19 @@
  * The Workbook menu (header, right): save the open calculation, reopen, rename, download or delete
  * saved ones, reopen recent calculators, and download / upload the whole workbook. The same file
  * actions are in Settings → Workbook. Storage and file formats live in workbook.ts.
+ *
+ * Saved groups (all the open tabs, saved by the Save group button at the end of the tab strip) sit in
+ * the same list as single calculations, drawn as a stack of cards that unfolds to show its tabs.
  */
 
 import { h, clear, downloadFile, pickTextFile } from '@/core/ui/dom';
 import { settings } from '@/core/settings';
 import { APP_VERSION } from './version';
-import { addSaved, calcFile, fileNameFor, mergeWorkbooks, onWorkbook, parseFile, removeSaved, renameSaved, setWorkbook, workbook, workbookFile, type SavedCalc } from './workbook';
+import { askChoice, askName } from './dialog';
+import {
+  addGroup, addSaved, calcFile, fileNameFor, mergeWorkbooks, onWorkbook, parseFile, removeGroup, removeSaved, renameGroup, renameGroupTab, renameSaved, setWorkbook, workbook, workbookFile,
+  type GroupTab, type SavedCalc, type SavedGroup, type Workbook,
+} from './workbook';
 
 export interface WorkbookHost {
   /** The open calculator, or null on a planned page */
@@ -16,9 +23,23 @@ export interface WorkbookHost {
   load(calc: string, inputs: Record<string, unknown>): Promise<void>;
   /** "Voltage Divider" / "Voltage Divider (Basic)", or null if this site has no such calculator */
   titleOf(calc: string): string | null;
+  /** The category icon of a calculator */
+  iconOf(calc: string): string;
+  /** How many calculator tabs are open (the app's own pages not counted) */
+  openCount(): number;
+  /** The open calculator tabs in strip order, each with its inputs, graph and name, and the label it shows */
+  openTabs(): Promise<{ label: string; tab: Omit<GroupTab, 'id'> }[]>;
+  /** Open these tabs (after closing the open calculator tabs when `replace`); resolves with how many opened */
+  loadGroup(tabs: GroupTab[], replace: boolean): Promise<number>;
 }
 
+/** A deleted entry and where it was in its list */
+type Undo = { kind: 'calc'; entry: SavedCalc; at: number } | { kind: 'group'; entry: SavedGroup; at: number };
+
 const SHOW_SAVED = 6;
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+/** "2 Dec, 11:30", for default names */
+const stamp = () => new Date().toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const SHOW_RECENT = 6;
 
 export function downloadWorkbook(): void {
@@ -42,10 +63,10 @@ export async function uploadFile(host: WorkbookHost): Promise<string | null> {
       if (host.titleOf(saved.calc)) await host.load(saved.calc, saved.inputs);
       return `Added “${saved.name}”${host.titleOf(saved.calc) ? ' and opened it' : ', but this site has no calculator with its id'}.${stored ? '' : STORE_FAIL}`;
     }
-    const { wb, added } = mergeWorkbooks(workbook(), p.wb);
+    const { wb, added, addedGroups } = mergeWorkbooks(workbook(), p.wb);
     const stored = setWorkbook(wb);
-    const same = p.wb.saved.length - added;
-    return `Merged “${p.wb.name}”: ${added} saved calculation${added === 1 ? '' : 's'} added${same ? `, ${same} already here` : ''}${p.skipped ? `, ${p.skipped} damaged skipped` : ''}.${stored ? '' : STORE_FAIL}`;
+    const same = p.wb.saved.length + p.wb.groups.length - added - addedGroups;
+    return `Merged “${p.wb.name}”: ${plural(added, 'saved calculation')}${addedGroups ? ` and ${plural(addedGroups, 'group')}` : ''} added${same ? `, ${same} already here` : ''}${p.skipped ? `, ${p.skipped} damaged skipped` : ''}.${stored ? '' : STORE_FAIL}`;
   } catch (e) {
     return (e as Error).message;
   }
@@ -67,9 +88,9 @@ export function ago(iso: string, now = Date.now()): string {
 
 /**
  * A small workbook token flies in an arc from `from` to `to`, then `to` pulses. With reduced motion
- * (or when `to` is hidden) only the pulse plays.
+ * (or when `to` is hidden) only the pulse plays. A group flies as a stack of tokens.
  */
-function flyTo(from: HTMLElement, to: HTMLElement): void {
+function flyTo(from: HTMLElement, to: HTMLElement, group = false): void {
   const pulse = () => {
     to.classList.remove('wb-got');
     void to.offsetWidth; // restart the CSS animation
@@ -78,7 +99,7 @@ function flyTo(from: HTMLElement, to: HTMLElement): void {
   const a = from.getBoundingClientRect();
   const b = to.getBoundingClientRect();
   if (!b.width || matchMedia('(prefers-reduced-motion: reduce)').matches || typeof document.body.animate !== 'function') return pulse();
-  const token = h('div', { class: 'wb-fly', 'aria-hidden': 'true' }, '▤');
+  const token = h('div', { class: `wb-fly${group ? ' wb-fly-group' : ''}`, 'aria-hidden': 'true' }, '▤');
   document.body.appendChild(token);
   const [sx, sy, ex, ey] = [a.left + a.width / 2, a.top + a.height / 2, b.left + b.width / 2, b.top + b.height / 2];
   const at = (x: number, y: number, k: number) => `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${k})`;
@@ -89,7 +110,7 @@ function flyTo(from: HTMLElement, to: HTMLElement): void {
       { transform: at((sx + ex) / 2, Math.max(8, Math.min(sy, ey) - 40), 1.05), opacity: 1, offset: 0.55 },
       { transform: at(ex, ey, 0.55), opacity: 0.85 },
     ],
-    { duration: 700, easing: 'cubic-bezier(0.45, 0, 0.35, 1)' },
+    { duration: group ? 850 : 700, easing: 'cubic-bezier(0.45, 0, 0.35, 1)' },
   );
   anim.onfinish = anim.oncancel = () => {
     token.remove();
@@ -101,13 +122,15 @@ export class WorkbookMenu {
   readonly button: HTMLButtonElement;
   readonly el: HTMLElement;
   private status = '';
-  /** Saved entry whose name is being edited */
+  /** Saved entry whose name is being edited ("groupId/tabId" for a tab of a group) */
   private editing = '';
   /** Saved entry waiting for its delete to be confirmed */
   private confirming = '';
   private showAll = false;
+  /** Groups unfolded to show their tabs */
+  private expanded = new Set<string>();
   /** Last deleted entry and where it was, for Undo */
-  private undo: { entry: SavedCalc; at: number } | null = null;
+  private undo: Undo | null = null;
 
   constructor(private host: WorkbookHost) {
     this.button = h(
@@ -152,8 +175,7 @@ export class WorkbookMenu {
   private save(): { saved: SavedCalc; stored: boolean } | null {
     const cur = this.host.current();
     if (!cur) return null;
-    const stamp = new Date().toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-    const { wb, saved } = addSaved(workbook(), { name: `${cur.title} · ${stamp}`, calc: cur.calc, calcVersion: cur.version, inputs: cur.inputs });
+    const { wb, saved } = addSaved(workbook(), { name: `${cur.title} · ${stamp()}`, calc: cur.calc, calcVersion: cur.version, inputs: cur.inputs });
     return { saved, stored: setWorkbook(wb) };
   }
 
@@ -177,6 +199,57 @@ export class WorkbookMenu {
     }
   }
 
+  /**
+   * The tab strip's Save group button: name the group in a dialog, save every open calculator tab
+   * into it, and fly a stack of tokens from the button to the Workbook button.
+   */
+  async saveGroupFrom(from: HTMLElement): Promise<void> {
+    const tabs = await this.host.openTabs();
+    if (!tabs.length) return;
+    const fallback = `Tab group · ${stamp()}`;
+    const name = await askName({
+      title: 'Save these tabs as a group',
+      body: [
+        h('p', { class: 'dlg-text' }, `The ${plural(tabs.length, 'calculator tab')} open now go into the workbook together, each with its inputs:`),
+        h('ul', { class: 'dlg-tabs' }, ...tabs.map((t) => h('li', null, h('span', { class: 'dlg-tab-icon', 'aria-hidden': 'true' }, this.host.iconOf(t.tab.calc)), t.label))),
+      ],
+      label: 'Group name',
+      value: fallback,
+      ok: 'Save group',
+    });
+    if (name == null) return;
+    const stored = setWorkbook(addGroup(workbook(), name || fallback, tabs.map((t) => t.tab)).wb);
+    flyTo(from, this.button, true);
+    if (!stored) {
+      this.open();
+      this.say(STORE_FAIL.trim());
+    }
+  }
+
+  /** Open a saved group, asking first whether it joins the open tabs or takes their place. */
+  private async openGroup(g: SavedGroup): Promise<void> {
+    this.close();
+    const have = this.host.openCount();
+    let replace = false;
+    if (have) {
+      const pick = await askChoice({
+        title: `Open “${g.name}”`,
+        body: [h('p', { class: 'dlg-text' }, `This group holds ${plural(g.tabs.length, 'tab')}, and you have ${plural(have, 'calculator tab')} open.`)],
+        choices: [
+          { value: 'add', label: 'Open alongside my tabs', detail: `Your ${plural(have, 'tab')} stay open and the group’s ${g.tabs.length} join them.` },
+          { value: 'replace', label: 'Open in place of my tabs', detail: `Your ${plural(have, 'tab')} close first. Save them as a group if you want them back.` },
+        ],
+      });
+      if (!pick) return;
+      replace = pick === 'replace';
+    }
+    const opened = await this.host.loadGroup(g.tabs, replace);
+    if (opened < g.tabs.length) {
+      this.open();
+      this.say(`${plural(g.tabs.length - opened, 'tab')} of “${g.name}” left out: this site has no such calculator.`);
+    }
+  }
+
   private render(): void {
     const wb = workbook();
     clear(this.el);
@@ -194,13 +267,13 @@ export class WorkbookMenu {
       h('button', { class: 'btn btn-small wb-save', type: 'button', disabled: !cur, title: cur ? `Save the inputs of ${cur.title}` : 'Open a calculator to save it', onclick: () => this.saveCurrent() }, '＋ Save this calculation'),
     );
 
-    // ── saved
-    this.el.append(h('div', { class: 'wb-section' }, `Saved${wb.saved.length ? ` (${wb.saved.length})` : ''}`));
-    if (!wb.saved.length) this.el.append(h('p', { class: 'wb-empty' }, 'Nothing saved yet. Saved calculations keep their inputs until you delete them.'));
-    const list = this.showAll ? wb.saved : wb.saved.slice(0, SHOW_SAVED);
-    for (const s of list) this.el.append(this.savedRow(s));
-    if (wb.saved.length > SHOW_SAVED) {
-      this.el.append(h('button', { class: 'wb-more', type: 'button', onclick: () => ((this.showAll = !this.showAll), this.render()) }, this.showAll ? 'Show fewer' : `Show all ${wb.saved.length}`));
+    // ── saved: single calculations and groups, newest first
+    const items = [...wb.saved.map((s) => ({ at: s.savedAt, row: () => this.savedRow(s) })), ...wb.groups.map((g) => ({ at: g.savedAt, row: () => this.groupRow(g) }))].sort((a, b) => b.at.localeCompare(a.at));
+    this.el.append(h('div', { class: 'wb-section' }, `Saved${items.length ? ` (${items.length})` : ''}`));
+    if (!items.length) this.el.append(h('p', { class: 'wb-empty' }, 'Nothing saved yet. Saved calculations keep their inputs until you delete them. Save group, at the end of the tab strip, saves all your open tabs at once.'));
+    for (const it of this.showAll ? items : items.slice(0, SHOW_SAVED)) this.el.append(it.row());
+    if (items.length > SHOW_SAVED) {
+      this.el.append(h('button', { class: 'wb-more', type: 'button', onclick: () => ((this.showAll = !this.showAll), this.render()) }, this.showAll ? 'Show fewer' : `Show all ${items.length}`));
     }
 
     // ── recent
@@ -242,36 +315,8 @@ export class WorkbookMenu {
   private savedRow(s: SavedCalc): HTMLElement {
     const title = this.host.titleOf(s.calc);
     const meta = h('span', { class: 'wb-meta' }, `${title ?? `${s.calc} (not on this site)`} · ${ago(s.savedAt)}`);
-    if (this.editing === s.id) {
-      const input = h('input', { class: 'wb-rename', value: s.name, maxlength: 120, 'aria-label': 'Name' });
-      const done = (keep: boolean) => {
-        if (this.editing !== s.id) return;
-        this.editing = '';
-        if (keep) setWorkbook(renameSaved(workbook(), s.id, input.value));
-        else this.render();
-      };
-      input.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') done(true);
-        if (e.key === 'Escape') done(false);
-      });
-      input.addEventListener('blur', () => done(true));
-      return h('div', { class: 'wb-row editing' }, h('div', { class: 'wb-main' }, input, meta));
-    }
-    if (this.confirming === s.id) {
-      const cancel = () => ((this.confirming = ''), this.render());
-      return h(
-        'div',
-        { class: 'wb-row confirming', role: 'alertdialog', 'aria-label': `Delete ${s.name}?` },
-        h('span', { class: 'wb-confirm-text' }, 'Delete ', h('b', null, `“${s.name}”`), ' from the workbook?'),
-        h(
-          'div',
-          { class: 'wb-confirm-btns' },
-          h('button', { class: 'btn btn-small wb-cancel', type: 'button', onclick: cancel }, 'Cancel'),
-          h('button', { class: 'btn btn-small btn-danger', type: 'button', onclick: () => ((this.confirming = ''), this.remove(s)) }, 'Delete'),
-        ),
-      );
-    }
-    const icon = (label: string, text: string, fn: () => void, cls = '') => h('button', { class: `wb-icon-btn ${cls}`.trim(), type: 'button', title: label, 'aria-label': label, onclick: (e: MouseEvent) => (e.stopPropagation(), fn()) }, text);
+    if (this.editing === s.id) return h('div', { class: 'wb-row editing' }, h('div', { class: 'wb-main' }, this.renameBox(s.id, s.name, 120, (v) => renameSaved(workbook(), s.id, v)), meta));
+    if (this.confirming === s.id) return this.confirmRow(s.name, '', () => this.remove({ kind: 'calc', entry: s, at: workbook().saved.findIndex((x) => x.id === s.id) }));
     return h(
       'div',
       { class: 'wb-row' },
@@ -281,27 +326,111 @@ export class WorkbookMenu {
         h('span', { class: 'wb-title' }, s.name),
         meta,
       ),
-      icon('Rename', '✎', () => ((this.editing = s.id), this.render())),
-      icon('Download this calculation', '⤓', () => downloadFile(fileNameFor(s.name, '.eecalc.json'), calcFile(s, APP_VERSION), 'application/json')),
-      icon('Delete', '✕', () => ((this.confirming = s.id), (this.editing = ''), this.render()), 'wb-del'),
+      iconBtn('Rename', '✎', () => ((this.editing = s.id), this.render())),
+      iconBtn('Download this calculation', '⤓', () => downloadFile(fileNameFor(s.name, '.eecalc.json'), calcFile(s, APP_VERSION), 'application/json')),
+      iconBtn('Delete', '✕', () => ((this.confirming = s.id), (this.editing = ''), this.render()), 'wb-del'),
     );
   }
 
-  private remove(s: SavedCalc): void {
-    const at = workbook().saved.findIndex((x) => x.id === s.id);
-    this.undo = { entry: s, at };
-    this.status = `Deleted “${s.name}”.`;
-    setWorkbook(removeSaved(workbook(), s.id));
+  /** A saved group: a stack of cards with a fold-out list of its tabs. Clicking the group opens all of them. */
+  private groupRow(g: SavedGroup): HTMLElement {
+    if (this.confirming === g.id) return this.confirmRow(g.name, ` (${plural(g.tabs.length, 'tab')})`, () => this.remove({ kind: 'group', entry: g, at: workbook().groups.findIndex((x) => x.id === g.id) }));
+    const open = this.expanded.has(g.id);
+    const toggle = () => {
+      if (open) this.expanded.delete(g.id);
+      else this.expanded.add(g.id);
+      this.render();
+    };
+    const icons = [...new Set(g.tabs.map((t) => this.host.iconOf(t.calc)))].slice(0, 5).join(' ');
+    const meta = h('span', { class: 'wb-meta' }, h('span', { class: 'wb-group-count' }, plural(g.tabs.length, 'tab')), ` ${icons} · ${ago(g.savedAt)}`);
+    const twisty = h('button', { class: 'wb-twisty', type: 'button', 'aria-expanded': String(open), title: open ? 'Hide its tabs' : 'Show its tabs', 'aria-label': open ? 'Hide its tabs' : 'Show its tabs', onclick: toggle }, '▸');
+    const head =
+      this.editing === g.id
+        ? h('div', { class: 'wb-row editing' }, twisty, h('div', { class: 'wb-main' }, this.renameBox(g.id, g.name, 120, (v) => renameGroup(workbook(), g.id, v)), meta))
+        : h(
+            'div',
+            { class: 'wb-row' },
+            twisty,
+            h('button', { class: 'wb-main', type: 'button', title: `Open all ${plural(g.tabs.length, 'tab')} of this group`, onclick: () => void this.openGroup(g) }, h('span', { class: 'wb-title' }, g.name), meta),
+            iconBtn('Rename', '✎', () => ((this.editing = g.id), this.render())),
+            iconBtn('Delete', '✕', () => ((this.confirming = g.id), (this.editing = ''), this.render()), 'wb-del'),
+          );
+    // Unnamed copies of one calculator are numbered as in the tab strip: "Microstrip", "Microstrip 2".
+    const count = new Map<string, number>();
+    for (const t of g.tabs) if (!t.name) count.set(t.calc, (count.get(t.calc) ?? 0) + 1);
+    const seen = new Map<string, number>();
+    const label = (t: GroupTab) => {
+      const title = this.host.titleOf(t.calc) ?? t.calc;
+      if (t.name) return t.name;
+      const n = (seen.get(t.calc) ?? 0) + 1;
+      seen.set(t.calc, n);
+      return (count.get(t.calc) ?? 0) > 1 && n > 1 ? `${title} ${n}` : title;
+    };
+    return h('div', { class: `wb-group${open ? ' open' : ''}` }, head, open ? h('div', { class: 'wb-gtabs' }, ...g.tabs.map((t) => this.groupTabRow(g, t, label(t)))) : null);
+  }
+
+  /** One tab inside an unfolded group: opens on its own, can be renamed. */
+  private groupTabRow(g: SavedGroup, t: GroupTab, label: string): HTMLElement {
+    const title = this.host.titleOf(t.calc);
+    const key = `${g.id}/${t.id}`;
+    const icon = h('span', { class: 'wb-gtab-icon', 'aria-hidden': 'true' }, this.host.iconOf(t.calc));
+    const meta = t.name && title ? h('span', { class: 'wb-meta' }, title) : !title ? h('span', { class: 'wb-meta' }, `${t.calc} (not on this site)`) : null;
+    if (this.editing === key) return h('div', { class: 'wb-row wb-gtab editing' }, h('div', { class: 'wb-main' }, icon, this.renameBox(key, label, 60, (v) => renameGroupTab(workbook(), g.id, t.id, v)), meta));
+    return h(
+      'div',
+      { class: 'wb-row wb-gtab' },
+      h('button', { class: 'wb-main', type: 'button', disabled: !title, title: title ? 'Open just this tab' : 'This site has no calculator with this id', onclick: () => (this.close(), void this.host.loadGroup([t], false)) }, icon, h('span', { class: 'wb-title' }, label), meta),
+      iconBtn('Rename this tab', '✎', () => ((this.editing = key), this.render())),
+    );
+  }
+
+  /** In-place name box: Enter or leaving it keeps the name, Escape cancels. */
+  private renameBox(key: string, value: string, max: number, commit: (name: string) => Workbook): HTMLInputElement {
+    const input = h('input', { class: 'wb-rename', value, maxlength: max, 'aria-label': 'Name' });
+    const done = (keep: boolean) => {
+      if (this.editing !== key) return;
+      this.editing = '';
+      if (keep) setWorkbook(commit(input.value));
+      else this.render();
+    };
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') done(true);
+      if (e.key === 'Escape') done(false);
+    });
+    input.addEventListener('blur', () => done(true));
+    return input;
+  }
+
+  private confirmRow(name: string, extra: string, del: () => void): HTMLElement {
+    const cancel = () => ((this.confirming = ''), this.render());
+    return h(
+      'div',
+      { class: 'wb-row confirming', role: 'alertdialog', 'aria-label': `Delete ${name}?` },
+      h('span', { class: 'wb-confirm-text' }, 'Delete ', h('b', null, `“${name}”`), `${extra} from the workbook?`),
+      h(
+        'div',
+        { class: 'wb-confirm-btns' },
+        h('button', { class: 'btn btn-small wb-cancel', type: 'button', onclick: cancel }, 'Cancel'),
+        h('button', { class: 'btn btn-small btn-danger', type: 'button', onclick: () => ((this.confirming = ''), del()) }, 'Delete'),
+      ),
+    );
+  }
+
+  private remove(u: Undo): void {
+    this.undo = u;
+    this.status = `Deleted “${u.entry.name}”.`;
+    setWorkbook(u.kind === 'calc' ? removeSaved(workbook(), u.entry.id) : removeGroup(workbook(), u.entry.id));
     this.render();
   }
 
   private restore(): void {
-    if (!this.undo) return;
-    const saved = [...workbook().saved];
-    saved.splice(Math.max(0, this.undo.at), 0, this.undo.entry);
-    this.status = `Restored “${this.undo.entry.name}”.`;
+    const u = this.undo;
+    if (!u) return;
+    const wb = workbook();
+    const put = <T,>(list: T[], x: T) => [...list.slice(0, Math.max(0, u.at)), x, ...list.slice(Math.max(0, u.at))];
+    this.status = `Restored “${u.entry.name}”.`;
     this.undo = null;
-    setWorkbook({ ...workbook(), saved });
+    setWorkbook(u.kind === 'calc' ? { ...wb, saved: put(wb.saved, u.entry) } : { ...wb, groups: put(wb.groups, u.entry) });
     this.render();
   }
 
@@ -312,3 +441,6 @@ export class WorkbookMenu {
     if (!this.el.hidden) this.render();
   }
 }
+
+const iconBtn = (label: string, text: string, fn: () => void, cls = '') =>
+  h('button', { class: `wb-icon-btn ${cls}`.trim(), type: 'button', title: label, 'aria-label': label, onclick: (e: MouseEvent) => (e.stopPropagation(), fn()) }, text);

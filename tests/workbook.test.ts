@@ -2,13 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { ago } from '@/app/workbook-menu';
 import {
   RECENT_MAX,
+  addGroup,
   addSaved,
   calcFile,
   emptyWorkbook,
   fileNameFor,
   mergeWorkbooks,
   parseFile,
+  removeGroup,
   removeSaved,
+  renameGroup,
+  renameGroupTab,
   renameSaved,
   touchRecent,
   workbookFile,
@@ -127,5 +131,64 @@ describe('workbook files', () => {
     expect(ago(T0.toISOString(), now + 5 * 60e3)).toBe('5 min ago');
     expect(ago(T0.toISOString(), now + 3 * 3600e3)).toBe('3 h ago');
     expect(ago(T0.toISOString(), now + 30 * 3600e3)).toBe('yesterday');
+  });
+
+  it('groups: saved newest first with copies of each tab, renamed, a tab renamed and reset, deleted', () => {
+    const inputs = { vin: 5 };
+    const tabs = [
+      { calc: 'power/voltage-divider', calcVersion: '0.1.0', inputs, name: 'Rail' },
+      { calc: 'rf/microstrip-impedance', calcVersion: '1.0.0', inputs: {}, graph: 'smith' },
+    ];
+    let { wb, group: a } = addGroup(emptyWorkbook(), '  Bench   setup ', tabs, T0);
+    const { wb: wb2, group: b } = addGroup(wb, '', tabs.slice(1), at(1));
+    wb = wb2;
+    inputs.vin = 9;
+    expect(wb.groups.map((g) => g.id)).toEqual([b.id, a.id]);
+    expect(a.name).toBe('Bench setup');
+    expect(b.name).toBe('Tab group');
+    expect(a.tabs[0].inputs).toEqual({ vin: 5 });
+    expect(new Set(a.tabs.map((t) => t.id)).size).toBe(2);
+    expect(a.tabs[1].graph).toBe('smith');
+
+    wb = renameGroup(wb, a.id, 'Bench');
+    wb = renameGroupTab(wb, a.id, a.tabs[1].id, '  Feed line ');
+    expect(wb.groups[1].name).toBe('Bench');
+    expect(wb.groups[1].tabs[1].name).toBe('Feed line');
+    wb = renameGroupTab(wb, a.id, a.tabs[0].id, '   ');
+    expect('name' in wb.groups[1].tabs[0]).toBe(false);
+    expect(removeGroup(wb, a.id).groups.map((g) => g.id)).toEqual([b.id]);
+  });
+
+  it('groups go through a workbook file and merge without duplicates', () => {
+    const tabs = [{ calc: 'power/voltage-divider', calcVersion: '0.1.0', inputs: { vin: 3 } }];
+    const mine = addGroup(emptyWorkbook(), 'G', tabs, T0).wb;
+    const p = parseFile(workbookFile(mine, '9.9.9', T0), T0);
+    if (p.kind !== 'workbook') throw new Error('not a workbook');
+    expect(p.wb.groups).toEqual(mine.groups);
+    // the same group again (new ids) is a duplicate; a renamed one is not
+    const theirs = addGroup(addGroup(emptyWorkbook(), 'G', tabs, at(2)).wb, 'Other', tabs, at(3)).wb;
+    const { wb, addedGroups } = mergeWorkbooks(mine, theirs);
+    expect(addedGroups).toBe(1);
+    expect(wb.groups.map((g) => g.name)).toEqual(['Other', 'G']);
+  });
+
+  it('damaged groups and tabs are dropped; an old file without groups still loads', () => {
+    const text = JSON.stringify({
+      format: 'eecalc-workbook',
+      name: 'X',
+      saved: [],
+      groups: [
+        { name: 'ok', tabs: [{ calc: 'power/voltage-divider', inputs: { vin: 1 } }, { calc: '../x' }, 'junk'] },
+        { name: 'empty', tabs: [{ calc: 7 }] },
+        { name: 'no tabs' },
+      ],
+    });
+    const p = parseFile(text, T0);
+    if (p.kind !== 'workbook') throw new Error('not a workbook');
+    expect(p.skipped).toBe(2);
+    expect(p.wb.groups).toHaveLength(1);
+    expect(p.wb.groups[0].tabs.map((t) => t.calc)).toEqual(['power/voltage-divider']);
+    const old = parseFile(JSON.stringify({ format: 'eecalc-workbook', name: 'Old', saved: [], recent: [] }), T0);
+    expect(old.kind === 'workbook' && old.wb.groups).toEqual([]);
   });
 });

@@ -18,7 +18,7 @@ export function renderHome(ctx: PageCtx, query: Record<string, string>): HTMLEle
     { class: 'home-search' },
     h('div', { class: 'sheet-dim', 'aria-hidden': 'true' }, h('span', null, `${READY} calculators`)),
     box.el,
-    h('p', { class: 'home-try' }, 'For example: ', ...EXAMPLES.map((q, i) => h('span', { class: 'home-eg-item' }, h('button', { class: 'home-eg', type: 'button', onclick: () => box.set(q) }, q), i < EXAMPLES.length - 1 ? ', ' : ''))),
+    h('p', { class: 'home-try' }, 'For example: ', ...EXAMPLES.flatMap((q, i) => [h('span', { class: 'home-eg-item' }, h('button', { class: 'home-eg', type: 'button', onclick: () => box.set(q) }, q), i < EXAMPLES.length - 1 ? ',' : ''), i < EXAMPLES.length - 1 ? ' ' : ''])),
   );
   const notes = h('div', null, h('div', { class: 'sheet-cl' }, 'Notes: page badges'), h('ol', null, ...BADGES.map((b) => h('li', null, badge(b.kind), ' ', b.short))));
   const el = drawingSheet({ ctx, page: 'home', title: 'EEcalc, electronics calculators', dwg: 'EEC-HOME', body, notes, cls: 'home' });

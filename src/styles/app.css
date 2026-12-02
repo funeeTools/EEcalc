@@ -808,6 +808,66 @@ a.vp-row:hover { background: var(--panel-2); color: var(--accent); }
 .wb-recent.here .wb-title::after { content: ' · open'; color: var(--muted); font-weight: 400; font-size: 11.5px; }
 .wb-foot { display: flex; gap: 6px; justify-content: space-between; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line-soft); }
 .wb-status { margin: 8px 4px 0; font-size: 12.5px; color: var(--ink); background: var(--panel-2); border-radius: 6px; padding: 6px 8px; }
+/* A saved group: a stack of cards (two more peek out behind it) that unfolds to list its tabs */
+.wb-group {
+  margin: 6px 10px 14px 0; border: 1px solid var(--border-strong); border-left: 3px solid var(--amber); border-radius: 8px; background: var(--panel);
+  box-shadow: 4px 4px 0 -1px var(--panel-2), 4px 4px 0 0 var(--border-strong), 8px 8px 0 -1px var(--panel-2), 8px 8px 0 0 var(--border-strong);
+}
+.wb-group > .wb-row { border-radius: 7px; }
+.wb-group .wb-title { font-weight: 650; }
+.wb-twisty {
+  flex: 0 0 auto; align-self: stretch; width: 24px; padding: 0 0 0 4px; border: 0; background: none; cursor: pointer;
+  color: var(--amber); font-size: 12px; line-height: 1; transition: transform 0.15s ease;
+}
+.wb-group.open .wb-twisty { transform: rotate(90deg); padding: 4px 0 0; }
+.wb-group-count { display: inline-block; padding: 0 6px; margin-right: 2px; border-radius: 9px; background: var(--amber-soft); color: var(--ink); font-weight: 600; }
+.wb-gtabs { margin: 0 6px 6px 16px; padding: 2px 0 0 8px; border-left: 1px dashed var(--border-strong); }
+.wb-gtab .wb-main { display: grid; grid-template-columns: 18px minmax(0, 1fr); column-gap: 4px; align-items: baseline; padding: 3px 6px; }
+.wb-gtab .wb-main > :not(.wb-gtab-icon) { grid-column: 2; }
+.wb-group .wb-gtab .wb-title { font-weight: 500; }
+.wb-gtab-icon { grid-row: 1; color: var(--muted); text-align: center; }
+.wb-gtab .wb-icon-btn { width: 26px; height: 26px; font-size: 14px; }
+.wb-gtab.editing .wb-main { align-items: center; }
+/* The group's token flies as a stack */
+.wb-fly-group {
+  box-shadow: 4px -4px 0 0 color-mix(in srgb, var(--amber) 70%, var(--panel)), 8px -8px 0 0 color-mix(in srgb, var(--amber) 45%, var(--panel)), 0 4px 14px rgba(0, 0, 0, 0.3);
+}
+
+/* ───────────── Save group (right end of the open-tabs strip) ───────────── */
+.tabs-row { display: flex; background: var(--bg-sub); }
+.tabs-row > .open-tabs { flex: 1; min-width: 0; }
+.tabs-tools { flex: 0 0 auto; display: flex; align-items: center; padding: 3px 10px 0 8px; border-bottom: 1px solid var(--border-strong); }
+.group-btn {
+  display: flex; align-items: center; gap: 6px; height: 27px; padding: 0 10px; cursor: pointer; white-space: nowrap;
+  font: 550 12.5px var(--font); color: var(--ink-2); background: none; border: 1px dashed var(--border-strong); border-radius: 7px;
+}
+.group-btn:hover:not(:disabled), .group-btn:focus-visible { color: var(--accent); background: var(--panel); border: 1px solid var(--accent); outline: none; }
+.group-btn:disabled { opacity: 0.45; cursor: default; }
+.group-icon { display: grid; }
+
+/* ───────────── Dialogs (dialog.ts) ───────────── */
+.dlg-overlay { position: fixed; inset: 0; z-index: 110; display: flex; justify-content: center; align-items: flex-start; padding: 12vh 12px 12px; background: rgba(10, 16, 20, 0.55); }
+.dlg { width: min(460px, 100%); max-height: 76vh; overflow-y: auto; padding: 16px 18px 14px; background: var(--panel); color: var(--ink); border-radius: 12px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3); }
+.dlg-title { margin: 0 0 8px; font-size: 17px; color: var(--accent); overflow-wrap: anywhere; }
+.dlg-text { margin: 0 0 8px; font-size: 13.5px; line-height: 1.45; color: var(--ink-2); }
+/* the tabs going into a group, drawn as little tabs */
+.dlg-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 14px; padding: 0; list-style: none; }
+.dlg-tabs li { display: flex; align-items: center; gap: 5px; padding: 3px 9px; font-size: 12.5px; background: var(--bg-sub); border: 1px solid var(--border-strong); border-bottom-width: 2px; border-radius: 7px 7px 0 0; }
+.dlg-tab-icon { opacity: 0.75; }
+.dlg-label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.dlg-input { height: 36px; padding: 0 10px; font: 14.5px var(--font); color: var(--ink); background: var(--field-bg); border: 1px solid var(--border-strong); border-radius: 6px; }
+.dlg-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus-ring); }
+.dlg-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.btn.btn-go { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.btn.btn-go:hover { background: var(--accent); filter: brightness(1.12); }
+.dlg-choices { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.dlg-choice {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; text-align: left; cursor: pointer;
+  font: inherit; color: var(--ink); background: var(--panel-2); border: 1px solid var(--border-strong); border-radius: 8px;
+}
+.dlg-choice:hover, .dlg-choice:focus-visible { background: var(--panel); border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus-ring); outline: none; }
+.dlg-choice-label { font-size: 14px; font-weight: 650; color: var(--accent); }
+.dlg-choice-detail { font-size: 12.5px; color: var(--ink-2); }
 .set-text { flex: 0 0 200px; height: 30px; text-align: left; }
 .set-buttons { display: flex; gap: 6px; flex: 0 0 auto; }
 
@@ -827,6 +887,9 @@ a.vp-row:hover { background: var(--panel-2); color: var(--accent); }
   .cat-label-short { display: inline; }
   .calc-tabs { padding: 6px 8px 8px; }
   .open-tabs { padding: 4px 6px 0; min-height: 41px; }
+  .group-label { display: none; }
+  .group-btn { padding: 0 8px; height: 30px; }
+  .tabs-tools { padding: 3px 6px 0 4px; }
   .otab { height: 35px; padding: 0 10px; }
   .otab.active { height: 36px; padding-right: 2px; }
   .otab-btn { width: 30px; height: 30px; font-size: 15px; }

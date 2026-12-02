@@ -56,7 +56,8 @@ src/
   app/keynav.ts          debug mode: Ctrl+←/→ next/previous calculator, Ctrl+↑/↓ next/previous category
   app/tabs.ts            open calculator tabs: order, grouping, names, stored inputs
   app/api.ts             window.eeCalc (the AI API)
-  app/workbook.ts        saved calculations and history (localStorage), file import/export; workbook-menu.ts its menu
+  app/workbook.ts        saved calculations, tab groups and history (localStorage), file import/export; workbook-menu.ts its menu
+  app/dialog.ts          small modal questions: a name to type, or a choice between a few ways to go on
   core/calc/types.ts     CalcDef (pure: fields, defaults, compute → CalcReport) and the report format
   core/calc/page.ts      CalcController: form → compute → graph pane + Results / Tables / Notes tabs
   core/calc/fields.ts    form spec → machine-readable schema; path-based value setting with units

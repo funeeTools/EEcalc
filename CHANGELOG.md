@@ -12,6 +12,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 Versions below 1.0.0 are pre-release. The site is published at https://funeetools.github.io/EEcalc/.
 
+## [0.12.0] - 2026-12-02
+
+### Added
+- **Save group.** A button at the right end of the tab strip saves every open calculator tab (Home and
+  About are left out) to the Workbook as one group. A dialog lists the tabs and asks for a name,
+  "Tab group · <date, time>" by default; a stack of tokens then flies to the Workbook. Each tab keeps its
+  inputs, its own name and the graph that was showing.
+- Groups in the Workbook: drawn as a stack of cards with an amber edge, a tab count and the icons of
+  their categories, mixed with single saves newest first. ▸ unfolds the tabs inside; each can be renamed
+  or opened on its own. Groups can be renamed and deleted (with Undo).
+- Opening a group with calculator tabs already open asks whether to open it alongside them or in place
+  of them; Home and About are never closed.
+- Groups are part of the workbook file (download, upload and merge without duplicates; older files
+  without groups still load), Settings → "Delete all saved", and `getWorkbook()` in the AI API (a new
+  `groups` list; nothing existing changed).
+- `src/app/dialog.ts`: small modal questions (a name, or a choice), used by Save group.
+
+### Changed
+- Home: the search bar is centred in the drawing area, raised 50px so its results have room below; the
+  results list fits the space under it, and the example searches wrap between items on a phone.
+
 ## [0.11.0] - 2026-12-01
 
 ### Added

@@ -11,6 +11,9 @@
  * Besides calculators a tab can hold one of the app's own pages (home/: Home, About). A first visit,
  * and a click on the EEcalc name, shows Home.
  *
+ * Save group, at the right end of the tab strip, saves all open calculator tabs to the workbook as
+ * one group (workbook-menu.ts); loading a group opens its tabs again.
+ *
  * The URL hash names the calculator on screen (#/rf/microstrip-impedance), so every page is
  * linkable; opening such a link opens a new tab. Inputs may be given in the hash query
  * (#/rf/microstrip-impedance?W=0.3mm&solveFor=W) — handy for links and for agents that can only
@@ -18,7 +21,7 @@
  */
 
 import { CalcController, stateKeyFor, type PageInfo } from '@/core/calc/page';
-import { h, clear, debounce, storage } from '@/core/ui/dom';
+import { h, clear, debounce, html, storage } from '@/core/ui/dom';
 import { currentTheme } from '@/core/ui/theme';
 import { settings, updateSettings } from '@/core/settings';
 import { renderPlanned } from './planned';
@@ -34,6 +37,8 @@ import { isPage, PAGES, renderPage, type PageId } from './home/pages';
 import { addTab, closeTab, groupStarts, loadTabs, pruneTabStores, renameTab, retarget, saveTabs, tabLabels, tabStore, type Tab, type TabSet } from './tabs';
 
 const LAST_CALC_KEY = 'eecalc:lastCalcByCategory';
+/** Save group's icon: two tabs stacked */
+const GROUP_ICON = '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M5.5 4.5v-2h4l1 1.5h3.5v7.5h-2"/><path d="M2 6.5h4l1 1.5h4.5v6H2z"/></svg>';
 const TABS_KEY = 'eecalc:tabs';
 
 /** The calculator a hash names (links resolved to what they open), with any inputs in its query; null for none. */
@@ -71,6 +76,8 @@ export class Shell {
   private menuCat = '';
   /** The strip of open calculator tabs */
   private tabBar!: HTMLElement;
+  /** Save group, at the right end of the strip */
+  private groupBtn!: HTMLButtonElement;
   private tabs: TabSet = { tabs: [], active: '' };
   /** Key of the tab being renamed, or '' */
   private renaming = '';
@@ -161,7 +168,50 @@ export class Shell {
       const hit = lookupCalc(calc);
       return hit?.calc.id === calc && hit.calc.load ? displayTitle(hit.calc) : null;
     },
+    iconOf: (calc) => entryOf(calc)?.cat.icon ?? '·',
+    openCount: () => this.calcTabs().length,
+    openTabs: () => {
+      const labels = tabLabels(this.tabs, tabTitle);
+      return Promise.all(
+        this.calcTabs().map(async (t) => {
+          const calc = entryOf(t.calc)!.calc;
+          const inputs = t.key === this.mountedKey && this.controller ? this.controller.state : this.tabState.get(t.key) ?? storage.get<Record<string, any> | null>(`${tabStore(t.key)}:state`, null) ?? {};
+          const graph = storage.get<string>(`${tabStore(t.key)}:graph`, '');
+          const calcVersion = (await calc.load!()).default.def.version;
+          return { label: labels.get(t.key) ?? t.calc, tab: { calc: t.calc, calcVersion, inputs: structuredClone(inputs), ...(t.name ? { name: t.name } : {}), ...(graph ? { graph } : {}) } };
+        }),
+      );
+    },
+    // A group's tabs open after the open ones, by the usual placing rules; the first of them shows.
+    loadGroup: async (tabs, replace) => {
+      if (replace) {
+        for (const t of this.calcTabs()) this.closeStores(t.key);
+        const pages = this.tabs.tabs.filter((t) => isPage(t.calc));
+        this.tabs = { tabs: pages, active: pages.some((t) => t.key === this.tabs.active) ? this.tabs.active : pages[0]?.key ?? '' };
+      }
+      let first = '';
+      let opened = 0;
+      for (const g of tabs) {
+        const hit = lookupCalc(g.calc);
+        if (!hit?.calc.load) continue;
+        const { set, tab } = addTab(this.tabs, hit.calc.id, g.name);
+        this.tabs = set;
+        this.seed(tab.key, structuredClone(g.inputs) as Record<string, any>);
+        if (g.graph) storage.set(`${tabStore(tab.key)}:graph`, g.graph);
+        first ||= tab.key;
+        opened++;
+      }
+      if (first) this.tabs = { ...this.tabs, active: first };
+      this.showActive();
+      await this.mounted;
+      return opened;
+    },
   };
+
+  /** Open tabs that hold a calculator (not one of the app's pages, nor a planned page) */
+  private calcTabs(): Tab[] {
+    return this.tabs.tabs.filter((t) => !!entryOf(t.calc)?.calc.load);
+  }
 
   /**
    * Show a calculator and resolve once it is mounted (the API): the tab on screen if it holds that
@@ -281,6 +331,12 @@ export class Shell {
     this.catBar = h('nav', { class: 'cat-tabs', 'aria-label': 'Categories' });
     this.calcBar = h('nav', { class: 'calc-tabs', 'aria-label': 'Calculators', hidden: true });
     this.tabBar = h('div', { class: 'open-tabs', role: 'tablist', 'aria-label': 'Open calculators' });
+    this.groupBtn = h(
+      'button',
+      { class: 'group-btn', type: 'button', onclick: () => void this.workbookMenu.saveGroupFrom(this.groupBtn) },
+      h('span', { class: 'group-icon', 'aria-hidden': 'true' }, html(GROUP_ICON)),
+      h('span', { class: 'group-label' }, 'Save group'),
+    );
     this.content = h('main', { class: 'content' });
     this.crumb = h('span', { class: 'crumb' });
     this.finder = new Finder((id) => this.openNew(lookupCalc(id)?.calc.id ?? id));
@@ -323,7 +379,7 @@ export class Shell {
       ),
       // The menu hangs from the category row, so it lies over the open tabs as well as the page.
       h('div', { class: 'cat-wrap' }, this.catBar, this.calcBar),
-      this.tabBar,
+      h('div', { class: 'tabs-row' }, this.tabBar, h('div', { class: 'tabs-tools' }, this.groupBtn)),
     );
     this.root.append(header, this.content, this.finder.el, this.settingsPanel.el, this.preview.el);
     // Draw the hover cards' diagrams as soon as the mouse comes near the tab strip.
@@ -366,6 +422,9 @@ export class Shell {
   /** The strip of open tabs. Only the tab on screen shows its rename / copy / close buttons. */
   private renderStrip(): void {
     clear(this.tabBar);
+    const n = this.calcTabs().length;
+    this.groupBtn.disabled = !n;
+    this.groupBtn.title = n ? `Save the ${n} open calculator tab${n === 1 ? '' : 's'} to the workbook as one group` : 'Open some calculators to save them as a group';
     if (!this.tabs.tabs.length) {
       this.tabBar.appendChild(h('span', { class: 'otab-empty' }, 'No calculator open. Pick one from a category above.'));
       return;

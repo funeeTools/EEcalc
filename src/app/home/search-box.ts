@@ -30,7 +30,10 @@ export function searchBox(o: { placeholder: string; label: string; onPick: (id: 
     oninput: () => render(),
     onfocus: () => {
       void loadPageTerms().then(() => input.value.trim() && render());
-      if (showList && input.value.trim()) list.hidden = false;
+      if (showList && input.value.trim()) {
+        list.hidden = false;
+        fit();
+      }
     },
   });
   const el = h('div', { class: 'hsearch' }, h('label', { class: 'hsearch-field' }, o.prefix ? h('span', { class: 'hsearch-prefix' }, o.prefix) : null, input), list);
@@ -63,6 +66,13 @@ export function searchBox(o: { placeholder: string; label: string; onPick: (id: 
       list.appendChild(row);
     }
     select(0);
+    fit();
+  }
+
+  // Keep the list inside the window: up to 560px, ending just above the bottom edge.
+  function fit(): void {
+    const below = innerHeight - el.getBoundingClientRect().bottom - 22;
+    list.style.maxHeight = `${Math.max(200, Math.min(560, below))}px`;
   }
 
   input.addEventListener('keydown', (e) => {

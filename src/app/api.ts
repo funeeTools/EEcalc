@@ -104,7 +104,7 @@ export function createApi(shell: Shell) {
         'getResults(id?, opts) → report for the open or saved state. getGraphData(id, graphId?, {maxPoints?, format:"json"|"csv"}).',
         'open(id, {graph?, view?:"diagram"|"graph", tab?}) navigates the UI. reset(id). current() → open calculator. loadExample(id, exampleId).',
         'Other versions of a calculator have ids "<id>@<key>" (listed under versions in listCalculators/describe) and work in every call.',
-        'Workbook: getWorkbook() → saved calculations and recent calculators. saveCalculation(id?, name?) saves inputs; loadSaved(savedIdOrName) opens one.',
+        'Workbook: getWorkbook() → saved calculations, saved tab groups and recent calculators. saveCalculation(id?, name?) saves inputs; loadSaved(savedIdOrName) opens one.',
         'Solve-for-X: values {solveFor:"W", Z0:50} makes W the unknown and Z0 a target input.',
       ].join('\n');
     },
@@ -227,6 +227,7 @@ export function createApi(shell: Shell) {
       return {
         name: wb.name,
         saved: wb.saved.map(({ id, name, calc, calcVersion, savedAt }) => ({ id, name, calc, calcVersion, savedAt })),
+        groups: wb.groups.map(({ id, name, savedAt, tabs }) => ({ id, name, savedAt, tabs: tabs.map(({ calc, name: tab }) => ({ calc, ...(tab ? { name: tab } : {}) })) })),
         recent: wb.recent.map(({ calc, at }) => ({ calc, at })),
       };
     },

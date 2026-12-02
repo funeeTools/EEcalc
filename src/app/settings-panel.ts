@@ -80,7 +80,7 @@ export class SettingsPanel {
         name.addEventListener('change', () => name.value.trim() && setWorkbook({ ...workbook(), name: name.value.trim() }));
         return name;
       })()),
-      row('Workbook file', `${workbook().saved.length} saved calculation${workbook().saved.length === 1 ? '' : 's'}. Uploading merges a file into this workbook; nothing is overwritten.`, h(
+      row('Workbook file', `${workbook().saved.length} saved calculation${workbook().saved.length === 1 ? '' : 's'}${workbook().groups.length ? `, ${workbook().groups.length} group${workbook().groups.length === 1 ? '' : 's'}` : ''}. Uploading merges a file into this workbook; nothing is overwritten.`, h(
         'div',
         { class: 'set-buttons' },
         h('button', { class: 'btn btn-small', type: 'button', onclick: () => downloadWorkbook() }, 'Download'),
@@ -95,11 +95,11 @@ export class SettingsPanel {
         setWorkbook({ ...workbook(), recent: [] });
         this.status.textContent = 'History cleared.';
       } }, 'Clear history')),
-      row('Delete saved calculations', 'Remove every saved calculation from this browser. Download the workbook first if you may want them back.', h('button', { class: 'btn btn-small', type: 'button', disabled: !workbook().saved.length, onclick: () => {
-        const n = workbook().saved.length;
-        if (!confirm(`Delete all ${n} saved calculation${n === 1 ? '' : 's'}? This cannot be undone unless you downloaded the workbook.`)) return;
-        setWorkbook({ ...workbook(), saved: [] });
-        this.status.textContent = `Deleted ${n} saved calculation${n === 1 ? '' : 's'}.`;
+      row('Delete saved calculations', 'Remove every saved calculation and group from this browser. Download the workbook first if you may want them back.', h('button', { class: 'btn btn-small', type: 'button', disabled: !workbook().saved.length && !workbook().groups.length, onclick: () => {
+        const n = workbook().saved.length + workbook().groups.length;
+        if (!confirm(`Delete all ${n} saved item${n === 1 ? '' : 's'}? This cannot be undone unless you downloaded the workbook.`)) return;
+        setWorkbook({ ...workbook(), saved: [], groups: [] });
+        this.status.textContent = `Deleted ${n} saved item${n === 1 ? '' : 's'}.`;
         this.render();
       } }, 'Delete all saved')),
 
