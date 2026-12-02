@@ -12,6 +12,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 Versions below 1.0.0 are pre-release. The site is published at https://funeetools.github.io/EEcalc/.
 
+## [0.11.0] - 2026-12-01
+
+### Added
+- **Home page.** A first visit, and a click on the EEcalc name, opens a Home tab instead of a
+  calculator. It is drawn as sheet 1 of an engineering drawing: a large search bar ("Probe for a
+  calculator…") with the same ranked results as Find, a few example searches, the page badges explained
+  in the notes block, and a title block with links to the source on GitHub, the complaint hotline (not
+  connected yet) and sheet 2. `#/home?q=…` opens it with a search already typed.
+- **About page** (sheet 2, `#/about`): what EEcalc is, how the calculators are made and checked, the
+  badges in full, where your data stays, the AI agent page, and links to the code, changelog and issues.
+- Home and About open in tabs like calculators, kept at the front of the tab strip; clicking the name
+  again goes to the open Home tab rather than opening another (`src/app/home/`).
+
 ## [0.10.0] - 2026-12-01
 
 ### Added

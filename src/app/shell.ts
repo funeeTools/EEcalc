@@ -8,6 +8,9 @@
  * and their inputs are kept in this browser and come back on the next visit. Only one tab's page is
  * built at a time; switching tabs rebuilds the page from that tab's inputs.
  *
+ * Besides calculators a tab can hold one of the app's own pages (home/: Home, About). A first visit,
+ * and a click on the EEcalc name, shows Home.
+ *
  * The URL hash names the calculator on screen (#/rf/microstrip-impedance), so every page is
  * linkable; opening such a link opens a new tab. Inputs may be given in the hash query
  * (#/rf/microstrip-impedance?W=0.3mm&solveFor=W) — handy for links and for agents that can only
@@ -21,12 +24,13 @@ import { settings, updateSettings } from '@/core/settings';
 import { renderPlanned } from './planned';
 import { SettingsPanel } from './settings-panel';
 import { CalcPreview } from './preview';
-import { CATEGORIES, DEFAULT_ROUTE, type CalcEntry, type Category, findCalc, lookupCalc } from './registry';
+import { CATEGORIES, type CalcEntry, type Category, findCalc, lookupCalc } from './registry';
 import { APP_VERSION } from './version';
 import { setWorkbook, touchRecent, workbook } from './workbook';
 import { WorkbookMenu, type WorkbookHost } from './workbook-menu';
 import { keyTarget } from './keynav';
 import { Finder } from './finder';
+import { isPage, PAGES, renderPage, type PageId } from './home/pages';
 import { addTab, closeTab, groupStarts, loadTabs, pruneTabStores, renameTab, retarget, saveTabs, tabLabels, tabStore, type Tab, type TabSet } from './tabs';
 
 const LAST_CALC_KEY = 'eecalc:lastCalcByCategory';
@@ -37,12 +41,13 @@ function parseHash(): { id: string; query: Record<string, string> } | null {
   // The slug may name another version of a calculator: #/power/voltage-divider@basic
   const m = location.hash.match(/^#\/([\w-]+)(?:\/([\w-]+(?:@[\w.-]+)?))?\/?(?:\?(.*))?$/);
   if (!m) return null;
+  const query: Record<string, string> = {};
+  if (m[3]) for (const [k, v] of new URLSearchParams(m[3])) query[k] = v;
+  if (!m[2] && isPage(m[1])) return { id: m[1], query };
   const cat = CATEGORIES.find((c) => c.id === m[1]);
   if (!cat) return null;
   const hit = findCalc(cat.id, m[2] && findCalc(cat.id, m[2]) ? m[2] : firstCalcFor(cat));
   if (!hit) return null;
-  const query: Record<string, string> = {};
-  if (m[3]) for (const [k, v] of new URLSearchParams(m[3])) query[k] = v;
   return { id: hit.calc.aliasOf ?? hit.calc.id, query };
 }
 
@@ -89,18 +94,20 @@ export class Shell {
 
   start(): void {
     this.build();
-    const saved = loadTabs((id) => !!entryOf(id));
+    const saved = loadTabs(known);
     if (saved) this.tabs = saved;
     pruneTabStores(this.tabs);
     const r = parseHash();
-    // A link to a calculator other than the tab on screen opens it in a new tab; a first visit opens the default.
-    if (r && (r.id !== this.activeTab()?.calc || Object.keys(r.query).length)) this.openNew(r.id, { query: r.query });
-    else if (!saved && !r) this.openNew(`${DEFAULT_ROUTE.cat}/${DEFAULT_ROUTE.calc}`);
+    // A link to a calculator other than the tab on screen opens it in a new tab; a first visit shows Home.
+    if (r && isPage(r.id)) this.showPage(r.id, r.query);
+    else if (r && (r.id !== this.activeTab()?.calc || Object.keys(r.query).length)) this.openNew(r.id, { query: r.query });
+    else if (!saved && !r) this.showPage('home');
     else this.showActive();
 
     window.addEventListener('hashchange', () => {
       const to = parseHash();
-      if (to && (to.id !== this.activeTab()?.calc || Object.keys(to.query).length)) this.openNew(to.id, { query: to.query });
+      if (to && isPage(to.id)) this.showPage(to.id, to.query);
+      else if (to && (to.id !== this.activeTab()?.calc || Object.keys(to.query).length)) this.openNew(to.id, { query: to.query });
       else this.syncHash();
     });
     window.addEventListener('keydown', (e) => {
@@ -120,7 +127,7 @@ export class Shell {
     // Another browser window changed the tabs: take its list, keeping this window's tab on screen if still open.
     window.addEventListener('storage', (e) => {
       if (e.key !== TABS_KEY) return;
-      const other = loadTabs((id) => !!entryOf(id));
+      const other = loadTabs(known);
       if (!other) return;
       const keep = other.tabs.some((t) => t.key === this.tabs.active);
       this.tabs = { tabs: other.tabs, active: keep ? this.tabs.active : other.active };
@@ -167,6 +174,14 @@ export class Shell {
       else this.openNew(id, { state: (settings().remember ? storage.get<Record<string, any> | null>(stateKeyFor(id), null) : null) ?? undefined });
     }
     await this.mounted;
+  }
+
+  /** Show one of the app's pages: its open tab, else a new one. */
+  showPage(id: PageId, query: Record<string, string> = {}): void {
+    const t = this.tabs.tabs.find((x) => x.calc === id);
+    if (!t) return this.openNew(id, { query });
+    this.tabs = { ...this.tabs, active: t.key };
+    this.showActive(query);
   }
 
   /** Open a calculator in a new tab (fresh inputs unless `state` is given; `query` applies URL inputs). */
@@ -244,7 +259,8 @@ export class Shell {
     clear(this.crumb);
     const name = hit ? displayTitle(hit.calc)! : '';
     if (hit) this.crumb.append(h('span', { class: 'crumb-cat' }, `${hit.cat.title} › `), h('span', { class: 'crumb-calc' }, name));
-    const label = hit ? tabLabels(this.tabs, tabTitle).get(this.tabs.active) : '';
+    const page = this.activeTab()?.calc;
+    const label = hit ? tabLabels(this.tabs, tabTitle).get(this.tabs.active) : page && isPage(page) && page !== 'home' ? PAGES[page].title : '';
     document.title = label ? `${label} · EEcalc` : 'EEcalc';
     this.mounted = this.mount(query);
   }
@@ -290,7 +306,7 @@ export class Shell {
       h(
         'div',
         { class: 'brand-row' },
-        h('a', { class: 'brand', href: '#/' }, h('span', { class: 'brand-mark' }, 'EE'), h('span', { class: 'brand-name' }, 'EEcalc'), h('span', { class: 'brand-version', title: `EEcalc version ${APP_VERSION} (calculators carry their own version)` }, `v${APP_VERSION}`)),
+        h('a', { class: 'brand', href: '#/home', title: 'Home', onclick: (e: MouseEvent) => { e.preventDefault(); this.showPage('home'); } }, h('span', { class: 'brand-mark' }, 'EE'), h('span', { class: 'brand-name' }, 'EEcalc'), h('span', { class: 'brand-version', title: `EEcalc version ${APP_VERSION} (calculators carry their own version)` }, `v${APP_VERSION}`)),
         this.crumb,
         themeBtn,
         h('a', { class: 'ai-btn', href: './ai.html', target: '_blank', title: 'How AI agents can drive EEcalc (window.eeCalc)' }, 'AI API'),
@@ -359,6 +375,7 @@ export class Shell {
     let activeEl: HTMLElement | null = null;
     for (const t of this.tabs.tabs) {
       const hit = entryOf(t.calc);
+      const page = isPage(t.calc) ? PAGES[t.calc] : null;
       const on = t.key === this.tabs.active;
       const label = labels.get(t.key)!;
       const btn = (icon: string, title: string, fn: () => void) =>
@@ -371,9 +388,9 @@ export class Shell {
           role: 'tab',
           tabindex: on ? 0 : -1,
           'aria-selected': String(on),
-          title: hit ? `${hit.cat.title} › ${displayTitle(hit.calc)}${t.name ? ` (“${t.name}”)` : ''}` : t.calc,
+          title: hit ? `${hit.cat.title} › ${displayTitle(hit.calc)}${t.name ? ` (“${t.name}”)` : ''}` : page?.title ?? t.calc,
           onclick: () => this.activate(t.key),
-          ondblclick: () => this.startRename(t.key),
+          ondblclick: () => !page && this.startRename(t.key),
           onkeydown: (e: KeyboardEvent) => {
             if (e.target !== e.currentTarget) return;
             if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') this.focusNeighbour(e.currentTarget as HTMLElement, e.key === 'ArrowRight' ? 1 : -1);
@@ -388,10 +405,12 @@ export class Shell {
           onauxclick: (e: MouseEvent) => e.button === 1 && this.closeTabKey(t.key),
           onmousedown: (e: MouseEvent) => e.button === 1 && e.preventDefault(),
         },
-        hit ? h('span', { class: 'otab-cat', 'aria-hidden': 'true' }, hit.cat.icon) : null,
+        hit || page ? h('span', { class: 'otab-cat', 'aria-hidden': 'true' }, hit?.cat.icon ?? page!.icon) : null,
         text,
         on && this.renaming !== t.key
-          ? h('span', { class: 'otab-btns' }, btn('✎', 'Rename this tab', () => this.startRename(t.key)), btn('⧉', 'Copy this tab (same inputs)', () => this.copyTab(t.key)), btn('✕', 'Close this tab', () => this.closeTabKey(t.key)))
+          ? page
+            ? h('span', { class: 'otab-btns' }, btn('✕', 'Close this tab', () => this.closeTabKey(t.key)))
+            : h('span', { class: 'otab-btns' }, btn('✎', 'Rename this tab', () => this.startRename(t.key)), btn('⧉', 'Copy this tab (same inputs)', () => this.copyTab(t.key)), btn('✕', 'Close this tab', () => this.closeTabKey(t.key)))
           : null,
       );
       if (on) activeEl = el;
@@ -521,6 +540,17 @@ export class Shell {
     this.mountedKey = tab?.key ?? '';
     const found = tab && entryOf(tab.calc);
     this.currentId = found ? found.calc.id : '';
+    if (tab && isPage(tab.calc)) {
+      clear(this.content);
+      this.content.appendChild(
+        renderPage(tab.calc, query, {
+          find: () => this.finder.open(),
+          openCalc: (id) => this.openNew(lookupCalc(id)?.calc.id ?? id),
+          showPage: (id) => this.showPage(id),
+        }),
+      );
+      return;
+    }
     if (!tab || !found) {
       clear(this.content);
       this.content.appendChild(renderEmpty(() => this.finder.open()));
@@ -566,8 +596,12 @@ function renderEmpty(find: () => void): HTMLElement {
   );
 }
 
+/** Tabs may hold a calculator or one of the app's pages */
+const known = (id: string): boolean => isPage(id) || !!entryOf(id);
+
 /** A tab's name: the calculator's short menu label, with the version for a non-default version */
 function tabTitle(id: string): string {
+  if (isPage(id)) return PAGES[id].title;
   const c = entryOf(id)?.calc;
   if (!c) return id;
   return c.baseId ? `${c.tab ?? c.title} (${c.versionLabel})` : c.tab ?? c.title;

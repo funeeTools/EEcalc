@@ -1138,8 +1138,6 @@ for (const cat of CATEGORIES) {
 
 export const ALL_CALCS: { cat: Category; calc: CalcEntry }[] = CATEGORIES.flatMap((cat) => cat.calcs.map((calc) => ({ cat, calc })));
 
-export const DEFAULT_ROUTE = { cat: 'rf', calc: 'microstrip-impedance' };
-
 /** Find by category and slug; the slug may name another version ("voltage-divider@basic"). */
 /** The calculator a link entry opens (or the entry itself). */
 export function resolveAlias(hit: { cat: Category; calc: CalcEntry } | null): { cat: Category; calc: CalcEntry } | null {

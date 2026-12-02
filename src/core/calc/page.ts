@@ -82,7 +82,7 @@ const FLOPPY =
   '<svg class="save-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 1.5h9l3 3v9a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M4.5 1.5v4h6v-4" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="4" y="9" width="8" height="5.5" rx="0.6" fill="currentColor"/></svg>';
 
 /** The title-bar status badges and what they say on hover (wording to be refined by the user). */
-const BADGE_TEXT = {
+export const BADGE_TEXT = {
   slop: { cls: 'sb-slop', icon: '◌', label: 'Slop', tip: 'Built by AI and checked automatically (tests, a second implementation, an independent AI review), but no person has gone over its layout, wording and behaviour yet. Expect rough edges.' },
   polished: { cls: 'sb-polished', icon: '★', label: 'Polished', tip: 'A person has gone over this page by hand: inputs, defaults, wording, drawings and behaviour have been tweaked until they are right.' },
   unverified: { cls: 'sb-unverified', icon: '?', label: 'Unverified', tip: 'No person has yet checked the results against a trusted reference such as a published worked example, a measurement or a proven tool. Automated tests and an AI review have checked them.' },

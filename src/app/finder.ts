@@ -15,10 +15,10 @@ import { workbook } from './workbook';
 const RECENT_SHOWN = 5;
 const POPULAR_SHOWN = 8;
 
-const byId = new Map(ALL_CALCS.map((x) => [x.calc.id, x]));
+export const byId = new Map(ALL_CALCS.map((x) => [x.calc.id, x]));
 
 /** Recent calculators from the workbook, other versions folded into their default, newest first. */
-function recentIds(): string[] {
+export function recentIds(): string[] {
   if (!settings().history) return [];
   const out: string[] = [];
   for (const r of workbook().recent) {
@@ -115,29 +115,36 @@ export class Finder {
   }
 
   private add(cat: Category, c: CalcEntry, marks: [number, number][], showCat = true): void {
-    const row = h(
-      'a',
-      {
-        class: `finder-item${c.load ? '' : ' planned'}`,
-        role: 'option',
-        href: `#/${c.id}`,
-        onclick: (e: MouseEvent) => {
-          e.preventDefault();
-          this.close();
-          this.onPick(c.id);
-        },
-      },
-      h('span', { class: 'finder-caticon', title: cat.title }, cat.icon),
-      h('span', { class: 'finder-title' }, ...highlight(c.title, marks)),
-      h('span', { class: 'finder-blurb' }, c.blurb || c.id),
-      showCat ? h('span', { class: 'finder-catname' }, cat.short) : null,
-      c.load ? null : h('span', { class: 'pill pill-planned' }, 'planned'),
-    );
+    const row = calcRow(cat, c, marks, showCat, () => {
+      this.close();
+      this.onPick(c.id);
+    });
     const i = this.rows.length;
     row.addEventListener('pointermove', () => i !== this.sel && this.select(i));
     this.rows.push(row);
     this.list.appendChild(row);
   }
+}
+
+/** One result row: category icon, title with the matched words marked, blurb, category name. */
+export function calcRow(cat: Category, c: CalcEntry, marks: [number, number][], showCat: boolean, pick: () => void): HTMLAnchorElement {
+  return h(
+    'a',
+    {
+      class: `finder-item${c.load ? '' : ' planned'}`,
+      role: 'option',
+      href: `#/${c.id}`,
+      onclick: (e: MouseEvent) => {
+        e.preventDefault();
+        pick();
+      },
+    },
+    h('span', { class: 'finder-caticon', title: cat.title }, cat.icon),
+    h('span', { class: 'finder-title' }, ...highlight(c.title, marks)),
+    h('span', { class: 'finder-blurb' }, c.blurb || c.id),
+    showCat ? h('span', { class: 'finder-catname' }, cat.short) : null,
+    c.load ? null : h('span', { class: 'pill pill-planned' }, 'planned'),
+  );
 }
 
 /** The title with the marked ranges wrapped in <mark>. */

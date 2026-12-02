@@ -5,7 +5,7 @@
  *
  * Order: a new tab goes after the last open copy of the same calculator; failing that after the last
  * tab of the same category; failing that at the end. Copies therefore sit together, and so do the
- * calculators of one category.
+ * calculators of one category. The app's own pages (Home, About: ids without a "/") go first.
  *
  * Pure functions on a TabSet (unit tested) plus load/save to localStorage.
  */
@@ -41,9 +41,10 @@ function newKey(tabs: Tab[]): string {
   return k;
 }
 
-/** Where a new tab for `calc` goes: after its copies, else after its category, else at the end. */
+/** Where a new tab for `calc` goes: after its copies, else after its category, else at the end; app pages first. */
 export function insertIndex(tabs: Tab[], calc: string): number {
   const lastWhere = (ok: (t: Tab) => boolean) => tabs.reduce((at, t, i) => (ok(t) ? i : at), -1);
+  if (!calc.includes('/')) return lastWhere((t) => !t.calc.includes('/')) + 1;
   const same = lastWhere((t) => t.calc === calc);
   if (same >= 0) return same + 1;
   const cat = lastWhere((t) => catOf(t.calc) === catOf(calc));

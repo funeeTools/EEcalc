@@ -19,6 +19,9 @@ describe('open tabs: where a new tab goes', () => {
     expect(insertIndex(open('rf/a', 'pcb/x').tabs, 'audio/z')).toBe(2);
     expect(calcs(open('power/v', 'power/v@basic', 'power/v'))).toEqual(['power/v', 'power/v', 'power/v@basic']);
   });
+  it('the app pages (Home, About) go first, in the order opened', () => {
+    expect(calcs(open('rf/a', 'home', 'pcb/x', 'about'))).toEqual(['home', 'about', 'rf/a', 'pcb/x']);
+  });
   it('the new tab is the one shown; keys are unique', () => {
     const s = open('rf/a', 'rf/a', 'rf/a');
     expect(s.active).toBe(s.tabs[2].key);

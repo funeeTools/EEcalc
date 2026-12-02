@@ -49,6 +49,7 @@ src/
   app/registry.ts        which ones are built (lazy imports); everything else is a placeholder page
   app/shell.ts           category tabs → calculator tabs (+ "Planned" menu), routing
   app/finder.ts          Find (Ctrl+K): ranked search results, recent and popular calculators
+  app/home/              the app's own pages in tabs: Home (front page) and About, drawn as drawing sheets
   app/search.ts          the search engine: word families, typos, shorthand, field weights, popularity
   app/search-data.ts     per calculator: popularity 1–5 and the keywords people search for it by
   app/search-terms.ts    generated (npm run gen:search): the words on each calculator's page, for search

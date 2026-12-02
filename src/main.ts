@@ -1,5 +1,6 @@
 import './styles/app.css';
 import './styles/pcb.css';
+import './styles/home.css';
 import './core/settings'; // applies the saved theme before first paint
 import { createApi, registerWebMcp } from './app/api';
 import { Shell } from './app/shell';
