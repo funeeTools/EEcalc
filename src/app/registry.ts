@@ -54,6 +54,7 @@ interface Ready {
 
 const READY: Record<string, Ready> = {
   'rf/microstrip-impedance': {
+    title: 'Microstrip Impedance (old)',
     blurb: 'Z₀ and εeff of a microstrip line; solve for width, height, εr or Z₀.',
     load: () => import('@/calculators/microstrip'),
   },
@@ -81,12 +82,14 @@ const READY: Record<string, Ready> = {
     load: () => import('@/calculators/attenuator-designer'),
   },
   'rf/skin-depth': {
+    title: 'Skin Depth (old)',
     blurb: 'Skin depth, surface resistance and exact round-wire Rac/Rdc for common metals.',
     load: () => import('@/calculators/skin-depth'),
   },
   'rf/free-space-path-loss': {
+    title: 'Free Space Path Loss (old)',
     blurb: 'Friis free-space path loss with a link budget: received power, margin and maximum range.',
-    tab: 'Path loss',
+    tab: 'Path loss (old)',
     load: () => import('@/calculators/free-space-path-loss'),
   },
   'general/rc-time-constant': {
@@ -116,12 +119,14 @@ const READY: Record<string, Ready> = {
     load: () => import('@/calculators/ldo-thermal'),
   },
   'thermal/heatsink-calculator': {
+    title: 'Heatsink Calculator (old)',
     blurb: 'Junction–case–interface–heatsink thermal stack; solve for required θSA, max power or max ambient.',
     load: () => import('@/calculators/heatsink-calculator'),
   },
   'pcb/trace-width-current': {
+    title: 'Trace Width Current (old)',
     blurb: 'IPC-2221 trace width vs current and temperature rise, with DC resistance, voltage drop and loss.',
-    tab: 'Trace Width',
+    tab: 'Trace Width (old)',
     load: () => import('@/calculators/trace-width-current'),
   },
   'antenna/dipole-antenna': {
@@ -180,11 +185,12 @@ const READY: Record<string, Ready> = {
   },
   // ── batch 3 (2026-11-23)
   'rf/waveguide-cutoff': {
-    title: 'Rectangular Waveguide',
+    title: 'Rectangular Waveguide (old)',
     blurb: 'Rectangular waveguide TE/TM cutoffs, λg, velocities, wave impedance, wall and dielectric loss; WR sizes; solve width or frequency.',
     load: () => import('@/calculators/waveguide-cutoff'),
   },
   'rf/circular-waveguide': {
+    title: 'Circular Waveguide (old)',
     blurb: 'Circular waveguide modes from Bessel zeros: cutoffs, λg, impedance, TE₁₁/TM₀₁/TE₀₁ wall loss; solve radius or frequency.',
     load: () => import('@/calculators/circular-waveguide'),
   },
@@ -215,7 +221,8 @@ const READY: Record<string, Ready> = {
     load: () => import('@/calculators/angle-units'),
   },
   'pcb/edge-coupled-internal-symmetric': {
-    tab: 'Edge-Coupled Stripline',
+    title: 'Edge Coupled Internal Symmetric (old)',
+    tab: 'Edge-Coupled Stripline (old)',
     blurb: 'Differential and common-mode impedance of a centred edge-coupled stripline pair; solve W, S or b (Cohn).',
     load: () => import('@/calculators/stripline-diff'),
   },
@@ -269,22 +276,27 @@ const READY: Record<string, Ready> = {
   },
   // PCB batch (2026-11-24): blurbs and tab labels are filled in when each calculator is done.
   'pcb/controlled-impedance': {
+    title: 'Controlled Impedance (old)',
     blurb: 'Single-ended Z₀ of bare, solder-mask-coated and embedded microstrip, stripline and grounded CPW; solve W, H, εr or the CPWG gap.',
     load: () => import('@/calculators/controlled-impedance'),
   },
   'pcb/differential-pair': {
+    title: 'Differential Pair (old)',
     blurb: 'Edge-coupled microstrip pair: Zdiff, Zcm, odd/even modes and coupling (Kirschning–Jansen); solve W, S or H.',
     load: () => import('@/calculators/differential-pair'),
   },
   'pcb/asymmetric-stripline': {
+    title: 'Asymmetric Stripline (old)',
     blurb: 'Offset stripline between two planes at unequal distances, with the dual-stripline second layer; solve W, H₁, H₂ or εr.',
     load: () => import('@/calculators/asymmetric-stripline'),
   },
   'pcb/broadside-coupled-pair': {
+    title: 'Broadside Coupled Pair (old)',
     blurb: 'Broadside-coupled stripline pair (traces stacked across a core): Zdiff, Zcm, coupling; solve W, S or H.',
     load: () => import('@/calculators/broadside-coupled'),
   },
   'pcb/edge-coupled-embedded': {
+    title: 'Edge Coupled Embedded (old)',
     blurb: 'Differential pair buried under prepreg or mask over one plane: Zdiff, Zcm, odd/even modes, and solve for W or S.',
     load: () => import('@/calculators/edge-coupled-embedded'),
   },
@@ -317,6 +329,7 @@ const READY: Record<string, Ready> = {
     load: () => import('@/calculators/annular-ring'),
   },
   'pcb/trace-resistance': {
+    title: 'Trace Resistance (old)',
     blurb: 'DC and AC resistance of a PCB trace (copper weight, temperature, skin effect, roughness), its drop and loss, and the width or length for a resistance or drop limit.',
     load: () => import('@/calculators/trace-resistance'),
   },
@@ -350,14 +363,17 @@ const READY: Record<string, Ready> = {
   },
   // PCB batch 2 (2026-11-25): blurbs are filled in when each calculator is done.
   'pcb/dual-stripline': {
+    title: 'Dual Stripline (old)',
     blurb: 'Impedance of traces on both signal layers between one pair of planes, with layer spacing, delay and the broadside coupling of parallel runs.',
     load: () => import('@/calculators/dual-stripline'),
   },
   'pcb/edge-coupled-internal-asymmetric': {
+    title: 'Edge Coupled Internal Asymmetric (old)',
     blurb: 'Differential and common-mode impedance of an edge-coupled pair off-centre between two planes; solve W, S or either height.',
     load: () => import('@/calculators/stripline-diff-asym'),
   },
   'pcb/effective-dielectric-constant': {
+    title: 'Effective Dielectric Constant (old)',
     blurb: 'εeff, delay, velocity and wavelength for microstrip (with dispersion), coated or embedded microstrip, stripline and CPWG; εr from a measured delay.',
     load: () => import('@/calculators/eff-dielectric'),
   },
@@ -386,6 +402,7 @@ const READY: Record<string, Ready> = {
     load: () => import('@/calculators/microvia-current'),
   },
   'pcb/skin-depth-percentage': {
+    title: 'Skin Depth Percentage (old)',
     blurb: 'How much of a trace\'s copper carries current at f: skin depth, share of current or loss within any depth, copper used and Rac/Rdc; solve depth or frequency.',
     load: () => import('@/calculators/skin-depth-percent'),
   },
@@ -403,10 +420,12 @@ const READY: Record<string, Ready> = {
     load: () => import('@/calculators/ohms-law'),
   },
   'general/series-parallel-resistor': {
+    title: 'Series Parallel Resistor (old)',
     blurb: 'Up to 8 resistors in series or parallel: R_eq, each part\'s V, I and P, the tolerance spread, and the one resistor that hits a target R_eq, snapped to E-series.',
     load: () => import('@/calculators/series-parallel'),
   },
   'general/current-divider': {
+    title: 'Current Divider (old)',
     blurb: 'Up to 8 parallel branches fed by a current source, or a voltage source through R_s: branch currents, shares and powers; solve a branch R for a target share or current.',
     load: () => import('@/calculators/current-divider'),
   },
@@ -595,10 +614,12 @@ const READY: Record<string, Ready> = {
     load: () => import('@/calculators/ferrite-bead'),
   },
   'emc/esd-tvs-diode': {
+    title: 'ESD TVS Diode (old)',
     blurb: "IEC 61000-4-2 discharge into a TVS: clamp voltage with stub inductance, ratings, 8/20 µs energy and the capacitance load on the signal.",
     load: () => import('@/calculators/esd-tvs-diode'),
   },
   'emc/esd-clamp-selection': {
+    title: 'ESD Clamp Selection (old)',
     blurb: "Compare TVS, polymer and steering-diode protection on clamping, capacitance budget, standoff and leakage, and size the series resistor that protects the IC.",
     load: () => import('@/calculators/esd-clamp-selection'),
   },
@@ -607,6 +628,7 @@ const READY: Record<string, Ready> = {
     load: () => import('@/calculators/ground-plane-impedance'),
   },
   'rf/rf-link-budget': {
+    title: 'RF Link Budget (old)',
     blurb: 'Full Tx → Rx chain with free-space, log-distance or plane-earth path loss, extra losses, noise floor, SNR, sensitivity and margin; solve range, Tx power or antenna gain.',
     load: () => import('@/calculators/rf-link-budget'),
   },
@@ -659,10 +681,12 @@ const READY: Record<string, Ready> = {
     load: () => import('@/calculators/return-loss-error'),
   },
   'rf/fresnel-zone': {
+    title: 'Fresnel Zone (old)',
     blurb: 'Fresnel-zone radius and clearance over an obstacle with earth bulge (k-factor), ITU-R P.526 knife-edge loss, and the antenna or obstacle height for a clearance target.',
     load: () => import('@/calculators/fresnel-zone'),
   },
   'rf/line-of-sight': {
+    title: 'Line of Sight (old)',
     blurb: 'Radio horizon and line-of-sight distance over a k-factor earth, antenna height for a distance, and bulge, ray height and Fresnel clearance at a point.',
     load: () => import('@/calculators/line-of-sight'),
   },
@@ -939,6 +963,7 @@ const READY: Record<string, Ready> = {
     load: () => import('@/calculators/thermal-resistance-network'),
   },
   'thermal/junction-temperature': {
+    title: 'Junction Temperature (old)',
     blurb: 'Junction temperature from θJA, a heatsink stack or a measured ΨJT/ΨJB case temperature; max power, ambient, θSA and derating.',
     load: () => import('@/calculators/junction-temperature'),
   },
@@ -1071,6 +1096,84 @@ const READY: Record<string, Ready> = {
     blurb: 'EQ band width: Q ↔ octaves ↔ Hz, band edges, RBJ-cookbook bell (analog or biquad with coefficients) and ISO 266 graphic-EQ bands.',
     load: () => import('@/calculators/equalizer-q-factor'),
   },
+  // ── merged calculators (Tier 1, 2026-12-05); the pages they replace are titled “(old)”
+  'pcb/trace-width-resistance': {
+    title: 'Trace Resistance',
+    tab: 'Trace Ω',
+    blurb: 'IPC-2221 trace width ↔ current and temperature rise, DC/AC resistance, voltage drop and loss; width or length for a drop limit.',
+    load: () => import('@/calculators/trace-width-resistance'),
+    extra: true,
+  },
+  'rf/waveguide': {
+    title: 'Waveguide',
+    blurb: 'Rectangular or circular waveguide: mode cutoffs, guide wavelength, impedance and wall loss; WR sizes; solve size or frequency.',
+    load: () => import('@/calculators/waveguide'),
+    extra: true,
+  },
+  'pcb/differential-impedance': {
+    title: 'Differential Pair Impedance',
+    tab: 'Diff Pair Z',
+    blurb: 'Zdiff and Zcm of edge-coupled microstrip, embedded, symmetric or offset stripline and broadside pairs; solve W, S or H.',
+    load: () => import('@/calculators/differential-impedance'),
+    extra: true,
+  },
+  'pcb/trace-impedance': {
+    title: 'Trace Impedance',
+    tab: 'Trace Z₀',
+    blurb: 'Single-ended Z₀, εeff and delay of microstrip (bare, masked, embedded), stripline (symmetric, offset, dual) and CPWG; solve W, H or εr.',
+    load: () => import('@/calculators/trace-impedance'),
+    extra: true,
+  },
+  'thermal/junction-heatsink': {
+    title: 'Junction Temperature & Heatsink',
+    tab: 'Junction & Heatsink',
+    blurb: 'Junction temperature from θJA, a junction–case–interface–heatsink stack or a measured Ψ; max power, ambient or required θSA.',
+    load: () => import('@/calculators/junction-heatsink'),
+    extra: true,
+  },
+  'general/resistor-network': {
+    title: 'Series & Parallel Resistors',
+    tab: 'Series/Parallel R',
+    blurb: 'Resistors in series or parallel, driven by a voltage, a current or a source through R_s: R_eq, each part’s V, I, P and share; solve one resistor.',
+    load: () => import('@/calculators/resistor-network'),
+    extra: true,
+  },
+  'rf/skin-effect': {
+    title: 'Skin Depth & AC Resistance',
+    tab: 'Skin Depth',
+    blurb: 'Skin depth, surface resistance and Rac/Rdc of a round wire or a PCB trace, and the share of current within any depth.',
+    load: () => import('@/calculators/skin-effect'),
+    extra: true,
+  },
+  'rf/radio-path': {
+    title: 'Line of Sight & Fresnel Clearance',
+    tab: 'LOS & Fresnel',
+    blurb: 'Radio horizon and line of sight over a k-factor earth, Fresnel-zone clearance over an obstacle and knife-edge loss; solve heights.',
+    load: () => import('@/calculators/radio-path'),
+    extra: true,
+  },
+  'emc/esd-protection': {
+    title: 'ESD Protection (TVS)',
+    tab: 'ESD TVS',
+    blurb: 'IEC 61000-4-2 discharge into one TVS in detail, or several clamps compared: clamp voltage, IC current, capacitance and series resistor.',
+    load: () => import('@/calculators/esd-protection'),
+    extra: true,
+  },
+  'rf/link-budget': {
+    title: 'RF Link Budget',
+    blurb: 'Tx → Rx link budget with free-space, log-distance or plane-earth path loss, noise floor, SNR, sensitivity and margin; solve range, power or gain.',
+    load: () => import('@/calculators/link-budget'),
+    extra: true,
+    versionLabel: 'Standard',
+    versions: [
+      {
+        key: 'basic',
+        label: 'Basic',
+        blurb: 'Free-space path loss (Friis) with received power, margin and the longest range for a sensitivity.',
+        load: () => import('@/calculators/link-budget/versions/basic'),
+      },
+    ],
+  },
 };
 
 /**
@@ -1085,7 +1188,7 @@ const ALIASES: Record<string, string> = {
   'unit-conversion/frequency-wavelength': 'rf/wavelength-frequency',
   'unit-conversion/dbm-watts': 'rf/db-converter',
   'unit-conversion/awg-wire': 'general/wire-gauge',
-  'thermal/pcb-trace-temp': 'pcb/trace-width-current',
+  'thermal/pcb-trace-temp': 'pcb/trace-width-resistance',
   'thermal/thermal-via-array': 'pcb/via-thermal-resistance',
   'motor/torque-unit-converter': 'unit-conversion/torque-units',
   'audio/op-amp-slew-rate': 'general/opamp-bandwidth',

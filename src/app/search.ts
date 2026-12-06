@@ -38,6 +38,8 @@ export interface SearchDoc {
   page?: string;
   /** 1 (niche or trivial) … 5 (everyday) */
   pop: number;
+  /** A page kept beside the calculator that replaced it (title ends "(old)"): ranked below every new page */
+  old?: boolean;
 }
 
 export interface SearchHit {
@@ -65,6 +67,8 @@ const TITLE_COVER_BONUS = 1.5;
 /** Popularity factor: POP_BASE + POP_STEP × pop (pop 1 → 0.86, pop 5 → 1.30) */
 const POP_BASE = 0.75;
 const POP_STEP = 0.11;
+/** Score factor for a page marked "(old)" */
+const OLD_FACTOR = 0.3;
 /** The newest recent calculator gets up to this much extra */
 const RECENT_BOOST = 0.12;
 /** Hits below this share of the best score are dropped (only stray matches) */
@@ -469,6 +473,7 @@ export function searchDocs(index: SearchIndex, query: string, opts: SearchOption
     const coverage = covered / idfSum;
     let score = (rel + bonus) * coverage * coverage;
     score *= POP_BASE + POP_STEP * d.doc.pop;
+    if (d.doc.old) score *= OLD_FACTOR;
     const r = recent.indexOf(d.doc.id);
     if (r >= 0) score *= 1 + RECENT_BOOST * (1 - r / Math.max(recent.length, 10));
     hits.push({ id: d.doc.id, score, marks: [] });
@@ -542,6 +547,7 @@ export function registryDocs(calcs: { cat: Category; calc: CalcEntry }[] = ALL_C
         weak: s?.weak ?? [],
         page: pageTerms[calc.id],
         pop: s?.pop ?? 3,
+        old: calc.title.endsWith('(old)'),
       };
     });
 }

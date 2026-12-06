@@ -54,6 +54,7 @@
 - emc/emi-filter-lc — Single LC, CL, π or T low-pass with parasitics between a source and load: insertion loss, resonance peak, R–C damping, and L or C sized for a target attenuation.
 - emc/emi-margin-budget — dB budget from receiver readings: antenna or LISN factor, cable, preamp, detector, distance scaling, uncertainty and allowances against CISPR / FCC limits; margin per frequency.
 - emc/esd-clamp-selection — Compare TVS, polymer and steering-diode protection on clamping, capacitance budget, standoff and leakage, and size the series resistor that protects the IC.
+- emc/esd-protection — IEC 61000-4-2 discharge into one TVS in detail, or several clamps compared: clamp voltage, IC current, capacitance and series resistor.
 - emc/esd-tvs-diode — IEC 61000-4-2 discharge into a TVS: clamp voltage with stub inductance, ratings, 8/20 µs energy and the capacitance load on the signal.
 - emc/ferrite-bead — Ferrite bead impedance fitted to datasheet values, DC-bias derating, peaking with the decoupling capacitor and the damping that removes it.
 - emc/ground-plane-impedance — Return-path impedance in a ground plane: skin-effect resistance, partial inductance of a strip or a slot detour, ground bounce L·ΔI/t_r.
@@ -78,6 +79,7 @@
 - general/opamp-gain — Inverting, non-inverting and difference amplifiers: resistor values, bandwidth from GBW, Bode plot, CMRR.
 - general/rc-time-constant — RC charge/discharge between any two voltages: τ, time to a threshold, R or C for a target, corner frequency.
 - general/resistor-color-code — Read or make IEC 60062 colour bands (3–6 bands, tolerance, TCR) and SMD codes (3/4-digit, R/K/M, EIA-96), with an E-series check.
+- general/resistor-network — Resistors in series or parallel, driven by a voltage, a current or a source through R_s: R_eq, each part’s V, I, P and share; solve one resistor.
 - general/schmitt-trigger — Schmitt RC oscillator: frequency and duty from 74HC14/74LVC1G14 data-sheet thresholds or an op-amp Schmitt trigger; solve R or C, with the part-to-part spread.
 - general/series-parallel-resistor — Up to 8 resistors in series or parallel: R_eq, each part's V, I and P, the tolerance spread, and the one resistor that hits a target R_eq, snapped to E-series.
 - general/transistor-switch — Low-side BJT or MOSFET switch for a relay, LED or resistive load: base resistor and overdrive, or R_DS(on), losses and gate-resistor edge times.
@@ -118,6 +120,7 @@
 - pcb/controlled-impedance — Single-ended Z₀ of bare, solder-mask-coated and embedded microstrip, stripline and grounded CPW; solve W, H, εr or the CPWG gap.
 - pcb/critical-trace-length — When a trace becomes a transmission line: L_crit = t_r/(k·t_pd), knee frequency, solve for the length or rise time.
 - pcb/decoupling-capacitor — Capacitor bank vs target impedance: ESR, ESL and mounting inductance, anti-resonances, and how many capacitors you need.
+- pcb/differential-impedance — Zdiff and Zcm of edge-coupled microstrip, embedded, symmetric or offset stripline and broadside pairs; solve W, S or H.
 - pcb/differential-pair — Edge-coupled microstrip pair: Zdiff, Zcm, odd/even modes and coupling (Kirschning–Jansen); solve W, S or H.
 - pcb/differential-via — Differential via pair: barrel impedance for three return-path models, stub resonance and stub loss, Johnson L/C.
 - pcb/dual-stripline — Impedance of traces on both signal layers between one pair of planes, with layer spacing, delay and the broadside coupling of parallel runs.
@@ -138,8 +141,10 @@
 - pcb/skin-depth-percentage — How much of a trace's copper carries current at f: skin depth, share of current or loss within any depth, copper used and Rac/Rdc; solve depth or frequency.
 - pcb/solder-paste-volume — Stencil aperture area and aspect ratio (IPC-7525), paste volume and solder volume after reflow; solve foil or reduction.
 - pcb/stackup-builder — Build a 2–16 layer stack: thickness against a target, symmetry and copper-balance checks, reference planes and Z₀ per signal layer; solve one dielectric to hit the target.
+- pcb/trace-impedance — Single-ended Z₀, εeff and delay of microstrip (bare, masked, embedded), stripline (symmetric, offset, dual) and CPWG; solve W, H or εr.
 - pcb/trace-resistance — DC and AC resistance of a PCB trace (copper weight, temperature, skin effect, roughness), its drop and loss, and the width or length for a resistance or drop limit.
 - pcb/trace-width-current — IPC-2221 trace width vs current and temperature rise, with DC resistance, voltage drop and loss.
+- pcb/trace-width-resistance — IPC-2221 trace width ↔ current and temperature rise, DC/AC resistance, voltage drop and loss; width or length for a drop limit.
 - pcb/via-calculator — Plated via: current capacity, resistance, θ, impedance, L/C and aspect ratio; size the drill, plating or antipad.
 - pcb/via-step-response — A via as a lumped L–C in a Z₀ line: Johnson & Graham C and L, TDR dip and peak, simulated step and rise-time slowdown; solve for the fastest edge or the smallest antipad.
 - pcb/via-stub-resonance — Via stub quarter-wave resonance vs Nyquist (NRZ/PAM4), back-drill target, fastest data rate and the loss notch.
@@ -195,6 +200,7 @@
 - rf/intermodulation-distortion — Two-tone IM2/IM3 products: frequencies, levels from IP2/IP3, IP3 from a two-tone test, max drive for an IM3 limit, SFDR, band check.
 - rf/ism-coexistence — 2.4 GHz Wi-Fi, Bluetooth, BLE and 802.15.4 channel plans and masks: overlaps, gaps, which Zigbee/Thread and BLE advertising channels are clear, hop-collision estimate.
 - rf/line-of-sight — Radio horizon and line-of-sight distance over a k-factor earth, antenna height for a distance, and bulge, ray height and Fresnel clearance at a point.
+- rf/link-budget — Tx → Rx link budget with free-space, log-distance or plane-earth path loss, noise floor, SNR, sensitivity and margin; solve range, power or gain.
 - rf/link-margin — Fade margin ↔ availability for Rayleigh, Rician (K) and log-normal fading and their combination, with selection / MRC diversity and the margin a link budget leaves over.
 - rf/microstrip-impedance — Z₀ and εeff of a microstrip line; solve for width, height, εr or Z₀.
 - rf/microstrip-mitered-bend — Optimum miter of a 90° microstrip bend (Douville & James): cut depth, chamfer and remaining diagonal, line width from Z₀, and the reflection of unmitered and 50 % mitered bends.
@@ -205,13 +211,16 @@
 - rf/power-density — RF power density, E/H fields and FCC/ICNIRP exposure limits, with compliance distance.
 - rf/q-factor — Q of an inductor or capacitor (X/ESR, 1/tan δ), series ↔ parallel equivalent; resonator Q_L/Q_U/Q_E, bandwidth and insertion loss, unloaded Q from a measured response.
 - rf/radar-range-equation — Monostatic radar equation with coherent or non-coherent integration and Albersheim P_d/P_fa; solve maximum range, power, smallest RCS or SNR.
+- rf/radio-path — Radio horizon and line of sight over a k-factor earth, Fresnel-zone clearance over an obstacle and knife-edge loss; solve heights.
 - rf/reactance-calculator — Reactance of an inductor or capacitor, or an L–C pair in series or parallel with loss; solve L, C or f for a target reactance; impedance, Q and the X_L = X_C frequency.
 - rf/return-loss-error — Return-loss measurement band and worst-case error from coupler directivity, source match, test cable and adapter; directivity needed or largest RL for a target error.
 - rf/rf-link-budget — Full Tx → Rx chain with free-space, log-distance or plane-earth path loss, extra losses, noise floor, SNR, sensitivity and margin; solve range, Tx power or antenna gain.
 - rf/skin-depth — Skin depth, surface resistance and exact round-wire Rac/Rdc for common metals.
+- rf/skin-effect — Skin depth, surface resistance and Rac/Rdc of a round wire or a PCB trace, and the share of current within any depth.
 - rf/smith-chart — Load reflection, VSWR, and L-network matching on a Smith chart.
 - rf/vibration-phase-noise — Oscillator g-sensitivity to phase noise: sine-vibration sidebands, random-vibration ℒ(f) from a PSD, ×N multiplication, vs static noise.
 - rf/vswr-return-loss — Convert VSWR, |Γ|, return loss, mismatch loss and reflected or delivered power; both resistive loads for a |Γ|; mismatch uncertainty with a source of given VSWR.
+- rf/waveguide — Rectangular or circular waveguide: mode cutoffs, guide wavelength, impedance and wall loss; WR sizes; solve size or frequency.
 - rf/waveguide-cutoff — Rectangular waveguide TE/TM cutoffs, λg, velocities, wave impedance, wall and dielectric loss; WR sizes; solve width or frequency.
 - rf/wavelength-frequency — f, period, λ and λ₀ in vacuum or a dielectric (εr, µr or velocity factor); λ/2, λ/4, wavenumber; electrical length and delay of a line, or the length for a phase.
 - rf/wilkinson-power-divider — Equal or unequal Wilkinson divider: arm impedances, isolation resistor (E-series), λ/4 output transformers, microstrip widths and lengths, exact S-parameters and bandwidth for a return-loss target.
@@ -247,6 +256,7 @@
 - signal/snr-calculator — SNR, Eb/N0, C/N0, Es/N0 from a signal and any number of uncorrelated noise sources (dBm, V, densities, NF); dominant source, Shannon limit; solve signal, noise or bandwidth.
 - thermal/heatsink-calculator — Junction–case–interface–heatsink thermal stack; solve for required θSA, max power or max ambient.
 - thermal/heatsink-selection — From required θSA to a heatsink: cooling class and volume (Lee 1995), plate-fin length/fin count, natural or forced air.
+- thermal/junction-heatsink — Junction temperature from θJA, a junction–case–interface–heatsink stack or a measured Ψ; max power, ambient or required θSA.
 - thermal/junction-temperature — Junction temperature from θJA, a heatsink stack or a measured ΨJT/ΨJB case temperature; max power, ambient, θSA and derating.
 - thermal/thermal-resistance-network — Series and parallel thermal paths from one heat source: node temperatures, heat share, conduction, convection and spreading.
 - unit-conversion/angle-units — Convert degrees, radians, gradians, turns, arcmin/arcsec, DMS and NATO mils; normalise; sin/cos/tan.
@@ -274,7 +284,7 @@
 - motor/torque-unit-converter — opens unit-conversion/torque-units
 - power/linear-regulator-dropout — opens general/voltage-regulator-dropout
 - sensor/pt100-resistance — opens sensor/rtd-temperature
-- thermal/pcb-trace-temp — opens pcb/trace-width-current
+- thermal/pcb-trace-temp — opens pcb/trace-width-resistance
 - thermal/thermal-via-array — opens pcb/via-thermal-resistance
 - unit-conversion/awg-wire — opens general/wire-gauge
 - unit-conversion/dbm-watts — opens rf/db-converter

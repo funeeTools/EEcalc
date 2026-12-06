@@ -12,6 +12,45 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 Versions below 1.0.0 are pre-release. The site is published at https://funeetools.github.io/EEcalc/.
 
+## [0.13.0] - 2026-12-05
+
+### Added
+- **Ten merged calculators**, each one page that covers what several older pages did, built afresh
+  (from a feature list, not from the old code), then checked against the old pages and by an
+  independent review:
+  - **Trace Resistance** (Trace Ω): IPC-2221 width ↔ current ↔ rise with DC/AC resistance, voltage
+    drop and loss at the copper temperature; width or length for a resistance or drop limit.
+    Replaces Trace Width and Trace Resistance.
+  - **Trace Impedance** (Trace Z₀): bare, masked or embedded microstrip; centred, off-centre or dual
+    stripline; grounded CPW. Replaces Microstrip Impedance, Controlled Impedance, Asymmetric Stripline,
+    Dual Stripline and Effective Dielectric Constant.
+  - **Differential Pair Impedance**: surface or embedded microstrip, centred, off-centre or broadside
+    stripline, with the model's accuracy band on each result. Replaces the five pair pages.
+  - **Waveguide**: rectangular or circular, exact Bessel zeros and exact mode counts.
+  - **Skin Depth & AC Resistance**: round wire or PCB trace, one material model.
+  - **Junction Temperature & Heatsink**: θJA, a heatsink stack (several devices, board path) or a
+    measured Ψ; says when no heatsink is needed.
+  - **Series & Parallel Resistors**: now also driven by a voltage, a current or a source with R_s,
+    with current division and one resistor solved for a target R_eq, share or branch current.
+  - **Line of Sight & Fresnel Clearance**: exact geometry over a k-factor earth, required clearance,
+    knife-edge loss.
+  - **ESD Protection (TVS)**: one IEC 61000-4-2 circuit for a single part in detail or several compared.
+  - **RF Link Budget**, with **Basic** (free-space path loss) as a second version; "margin" is always
+    received power − sensitivity, and a separate required margin is the target and the pass line.
+- Search: pages marked "(old)" rank below every new page; more names for the merged pages.
+
+### Changed
+- The 26 pages these replace stay for now, titled "(old)". "PCB trace temperature" opens Trace
+  Resistance.
+
+### Fixed (in the new pages, compared with the old ones)
+- Skin-effect onset of a trace with no plane nearby uses min(W, T)/2, not T/2 (wrong by up to 500×
+  for traces narrower than they are thick); the AC temperature rise uses the current with the same loss.
+- Waveguide mode counts are exact (the old rectangular page stopped at index 10, the circular one at
+  80 modes).
+- Line of sight compares ground distances with ground distances (the old page used tangent lengths).
+- A heatsink test example cited to TI SLVA118A that is not in that document was not carried over.
+
 ## [0.12.0] - 2026-12-02
 
 ### Added
